@@ -520,6 +520,7 @@ endif()
 
 if(TURBOSCXML_ENABLE_CHTTP_EVENT_IO)
   add_library(turbo_scxml_chttp_event_io STATIC
+    src/chttp_event_io_app.c
     src/chttp_event_io_codec.c
     src/chttp_event_io_egress.c
     src/chttp_event_io_ingress.c
@@ -536,7 +537,7 @@ if(TURBOSCXML_ENABLE_CHTTP_EVENT_IO)
       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(turbo_scxml_chttp_event_io
-    PUBLIC TurboSCXML::SCXML CHttp::Client CHttp::Server
+    PUBLIC TurboSCXML::SCXML CHttp::Client CHttp::App
     PRIVATE Salts::Core)
 endif()
 
@@ -749,7 +750,7 @@ if(BUILD_TESTING)
       TURBOSCXML_CHTTP_EVENT_IO_PUBLIC_LINKS
       turbo_scxml_chttp_event_io INTERFACE_LINK_LIBRARIES)
     set(TURBOSCXML_CHTTP_EVENT_IO_EXPECTED_LINKS
-      "TurboSCXML::SCXML;CHttp::Client;CHttp::Server;$<LINK_ONLY:Salts::Core>")
+      "TurboSCXML::SCXML;CHttp::Client;CHttp::App;$<LINK_ONLY:Salts::Core>")
     if(NOT TURBOSCXML_CHTTP_EVENT_IO_PUBLIC_LINKS STREQUAL
        TURBOSCXML_CHTTP_EVENT_IO_EXPECTED_LINKS)
       message(FATAL_ERROR

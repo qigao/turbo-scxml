@@ -1,3 +1,5 @@
+#include "chttp_event_io_app.h"
+#include <chttp_app/application.h>
 #include <scxml/chttp_event_io.h>
 
 #include "scxml_impl.h"
@@ -44,7 +46,8 @@ typedef struct egress_fixture {
     wire_probe wire;
     resolver_probe resolver;
     downstream_probe downstream;
-    chttp_server peer;
+    scxml_chttp_app peer;
+    chttp_action peer_action;
     scxml_chttp_processor processor;
     scxml_chttp_binding binding;
     scxml_program program;
@@ -110,10 +113,10 @@ static chttp_client_config test_client_config(size_t capacity) {
         .max_informational_responses = 1u};
 }
 
-static int peer_handler(
-    void *user, const chttp_server_request_view *request,
-    chttp_server_response *response) {
-    wire_probe *probe = (wire_probe *)user;
+CHTTP_ACTION(scxml_test_peer_handler);
+int scxml_test_peer_handler(void *self, const chttp_invocation *invocation) {
+    wire_probe *probe = ((scxml_chttp_app_receiver *)self)->user;
+    const chttp_server_request_view *request = chttp_invocation_request(invocation);
     const char *host = chttp_server_request_header(request, "Host");
     const char *media_type =
         chttp_server_request_header(request, "Content-Type");
@@ -139,7 +142,7 @@ static int peer_handler(
     delay_ms = probe->response_delay_ms;
     sync_mutex_unlock(&probe->lock);
     if (delay_ms != 0u) sleep_ms(delay_ms);
-    return chttp_server_reply(response, response_status, NULL, NULL, 0u);
+    return chttp_invocation_respond(invocation, response_status, NULL, NULL, 0u);
 }
 
 static int resolve_target(
@@ -219,12 +222,12 @@ static bool fixture_init_source(
     sync_mutex_init(&fixture->wire.lock);
     if (fixture->wire.lock == NULL) return false;
     fixture->wire.response_status = 204u;
-    if (chttp_server_init(&fixture->peer, &peer_config) != SALTS_OK ||
-        chttp_server_post(
-            &fixture->peer, "/sink", peer_handler, &fixture->wire) !=
-            SALTS_OK ||
-        chttp_server_start(&fixture->peer) != SALTS_OK ||
-        chttp_server_port(&fixture->peer, &port) != SALTS_OK)
+    const chttp_worker_config workers = chttp_application_config_default().workers;
+    fixture->peer_action = (chttp_action)CHTTP_POST("/sink", scxml_test_peer_handler);
+    if (scxml_chttp_app_init(&fixture->peer, &peer_config, &workers,
+            &fixture->wire, &fixture->peer_action, 1u) != SALTS_OK ||
+        chttp_application_start(&fixture->peer.application) != SALTS_OK ||
+        chttp_application_port(&fixture->peer.application, &port) != SALTS_OK)
         return false;
     (void)snprintf(fixture->resolver.connection_uri,
                    sizeof(fixture->resolver.connection_uri),
@@ -238,6 +241,7 @@ static bool fixture_init_source(
         .abi_version = SCXML_CHTTP_ABI_V1,
         .struct_size = sizeof(processor_config),
         .server = test_server_config(),
+        .ingress_workers = chttp_application_config_default().workers,
         .client = test_client_config(egress_capacity),
         .advertised_authority = "127.0.0.1",
         .base_path = "/scxml",
@@ -314,10 +318,8 @@ static void fixture_destroy(egress_fixture *fixture) {
         (void)scxml_chttp_processor_stop(&fixture->processor, 1000u);
         (void)scxml_chttp_processor_destroy(&fixture->processor);
     }
-    if (fixture->peer.impl != NULL) {
-        (void)chttp_server_stop(&fixture->peer, 1000u);
-        (void)chttp_server_destroy(&fixture->peer);
-    }
+    if (fixture->peer.application.impl != NULL)
+        check_equal(chttp_application_close(&fixture->peer.application, 1000u), SALTS_OK);
     if (fixture->executor_live) cflow_executor_destroy(&fixture->executor);
     if (fixture->program.impl != NULL) scxml_program_destroy(&fixture->program);
     if (fixture->wire.lock != NULL) sync_mutex_destroy(&fixture->wire.lock);

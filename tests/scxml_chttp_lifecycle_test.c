@@ -1,3 +1,4 @@
+#include <chttp_app/application.h>
 #include <scxml/chttp_event_io.h>
 
 #include "chttp_event_io_internal.h"
@@ -102,6 +103,7 @@ static scxml_chttp_processor_config_v1 test_processor_config(void) {
         .abi_version = SCXML_CHTTP_ABI_V1,
         .struct_size = sizeof(scxml_chttp_processor_config_v1),
         .server = test_server_config(),
+        .ingress_workers = chttp_application_config_default().workers,
         .client = test_client_config(),
         .advertised_authority = "127.0.0.1",
         .base_path = "/scxml",
@@ -254,6 +256,10 @@ spec("TurboSCXML CHTTP processor and binding lifecycle") {
         config = test_processor_config();
         config.server.route_capacity = 0u;
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
+        config = test_processor_config();
+        config.ingress_workers.workers = 2u;
+        check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
+        check_null(processor.impl);
         config = test_processor_config();
         config.server.max_route_param_count = 0u;
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);

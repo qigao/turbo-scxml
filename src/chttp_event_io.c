@@ -104,6 +104,7 @@ static bool processor_config_valid(
         config->max_form_name_bytes == 0u ||
         config->max_form_value_bytes == 0u ||
         config->max_encoded_body_bytes == 0u ||
+        config->ingress_workers.workers != 1u ||
         config->server.route_capacity == 0u ||
         config->server.max_route_param_count == 0u ||
         config->server.max_route_param_bytes <
@@ -480,16 +481,19 @@ int scxml_chttp_processor_init(
         free(impl);
         return SALTS_ENOMEM;
     }
-    status = chttp_server_init(&impl->server, &config->server);
-    if (status != SALTS_OK) goto fail;
-    status = scxml_chttp_ingress_register(impl);
-    if (status != SALTS_OK) {
-        (void)chttp_server_destroy(&impl->server);
-        goto fail;
-    }
     /* The client is created on its progress owner during start(). */
     impl->client_stopped = true;
     impl->client_destroyed = true;
+    status = scxml_chttp_ingress_init(impl);
+    if (status != SALTS_OK) {
+        if (impl->server.application.impl != NULL) {
+            /* CHttp App retains ownership when init rollback is incomplete. */
+            impl->state = SCXML_CHTTP_PROCESSOR_STOPPING;
+            processor->impl = impl;
+            return status;
+        }
+        goto fail;
+    }
     impl->state = SCXML_CHTTP_PROCESSOR_INITIALIZED;
     processor->impl = impl;
     return SALTS_OK;
@@ -515,13 +519,9 @@ int scxml_chttp_processor_start(scxml_chttp_processor *processor) {
         sync_mutex_unlock(&impl->lock);
         return status;
     }
-    status = chttp_server_start(&impl->server);
-    if (status != SALTS_OK) {
-        sync_mutex_unlock(&impl->lock);
-        return status;
-    }
-    impl->server_started = true;
-    status = chttp_server_port(&impl->server, &impl->bound_port);
+    status = chttp_application_start(&impl->server.application);
+    if (status != SALTS_OK) goto stop_server;
+    status = chttp_application_port(&impl->server.application, &impl->bound_port);
     if (status != SALTS_OK) goto stop_server;
     impl->stop_requested = false;
     impl->worker_exited = false;
@@ -547,14 +547,21 @@ int scxml_chttp_processor_start(scxml_chttp_processor *processor) {
     return SALTS_OK;
 
 stop_server:
+    /* App close drains worker callbacks, which can take the processor lock.
+     * Publish STOPPING before dropping it; retain the App on an incomplete close. */
+    impl->state = SCXML_CHTTP_PROCESSOR_STOPPING;
+    impl->stop_active = true;
+    sync_mutex_unlock(&impl->lock);
     {
-        const int server_status = chttp_server_stop(
-            &impl->server, impl->config.request_timeout_ms);
-        if (server_status == SALTS_OK) impl->server_stopped = true;
-        impl->state = server_status == SALTS_OK &&
-                      impl->client_destroyed && !impl->worker_started
-            ? SCXML_CHTTP_PROCESSOR_STOPPED
-            : SCXML_CHTTP_PROCESSOR_STOPPING;
+        const int server_status = chttp_application_close(
+            &impl->server.application, impl->config.request_timeout_ms);
+        sync_mutex_lock(&impl->lock);
+        impl->server_stopped = impl->server.application.impl == NULL;
+        if (impl->server_stopped && server_status != SALTS_OK)
+            impl->shutdown_terminal_status = server_status;
+        if (impl->server_stopped && impl->client_destroyed && !impl->worker_started)
+            impl->state = SCXML_CHTTP_PROCESSOR_STOPPED;
+        impl->stop_active = false;
     }
     sync_mutex_unlock(&impl->lock);
     return status;
@@ -589,8 +596,7 @@ int scxml_chttp_processor_stop(
     impl->stop_active = true;
     impl->state = SCXML_CHTTP_PROCESSOR_STOPPING;
     sync_mutex_unlock(&impl->lock);
-    if (impl->server_started && !impl->server_stopped) {
-        chttp_server_stats server_stats;
+    if (!impl->server_stopped) {
         const bool force_terminal_error = atomic_exchange_explicit(
             &FORCE_NEXT_SERVER_TERMINAL_ERROR, false,
             memory_order_acq_rel);
@@ -598,14 +604,11 @@ int scxml_chttp_processor_stop(
             status = SALTS_ETIMEDOUT;
             goto finish;
         }
-        status = chttp_server_stop(&impl->server, remaining_ms);
+        status = chttp_application_close(&impl->server.application, remaining_ms);
+        if (impl->server.application.impl != NULL) goto finish;
         if (status == SALTS_OK && force_terminal_error)
             status = SALTS_EIO;
         if (status != SALTS_OK) {
-            if (chttp_server_get_stats(&impl->server, &server_stats) !=
-                    SALTS_OK ||
-                server_stats.running || server_stats.stopping)
-                goto finish;
             if (impl->shutdown_terminal_status == SALTS_OK)
                 impl->shutdown_terminal_status = status;
             first_status = impl->shutdown_terminal_status;
@@ -668,7 +671,6 @@ finish:
 
 int scxml_chttp_processor_destroy(scxml_chttp_processor *processor) {
     scxml_chttp_processor_impl *impl;
-    int server_status;
     if (processor == NULL) return SALTS_EINVAL;
     if (processor->impl == NULL) return SALTS_OK;
     impl = (scxml_chttp_processor_impl *)processor->impl;
@@ -680,8 +682,6 @@ int scxml_chttp_processor_destroy(scxml_chttp_processor *processor) {
         return SALTS_EBUSY;
     }
     sync_mutex_unlock(&impl->lock);
-    server_status = chttp_server_destroy(&impl->server);
-    if (server_status != SALTS_OK) return server_status;
     sync_cond_destroy(&impl->wake);
     sync_mutex_destroy(&impl->lock);
     free(impl->storage);

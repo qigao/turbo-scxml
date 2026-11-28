@@ -1,3 +1,4 @@
+#include "chttp_event_io_app.h"
 #include <scxml/chttp_resource.h>
 #include <http_server/http.h>
 
@@ -378,34 +379,28 @@ static chttp_client_config loopback_client_config(void) {
         .max_informational_responses = 1u};
 }
 
-static int loopback_ok(
-    void *user, const chttp_server_request_view *request,
-    chttp_server_response *response) {
-    (void)user;
-    (void)request;
-    return chttp_server_reply(
-        response, 200u, "application/json", "7", 1u);
+CHTTP_ACTION(scxml_test_loopback_ok);
+int scxml_test_loopback_ok(void *self, const chttp_invocation *invocation) {
+    (void)self;
+    return chttp_invocation_respond(
+        invocation, 200u, "application/json", "7", 1u);
 }
 
-static int loopback_large(
-    void *user, const chttp_server_request_view *request,
-    chttp_server_response *response) {
+CHTTP_ACTION(scxml_test_loopback_large);
+int scxml_test_loopback_large(void *self, const chttp_invocation *invocation) {
     static const char body[] = "0123456789abcdef";
-    (void)user;
-    (void)request;
-    return chttp_server_reply(
-        response, 200u, "application/json", body, sizeof(body) - 1u);
+    (void)self;
+    return chttp_invocation_respond(
+        invocation, 200u, "application/json", body, sizeof(body) - 1u);
 }
 
-static int loopback_slow(
-    void *user, const chttp_server_request_view *request,
-    chttp_server_response *response) {
+CHTTP_ACTION(scxml_test_loopback_slow);
+int scxml_test_loopback_slow(void *self, const chttp_invocation *invocation) {
     const uint64_t deadline = monotonic_ms() + 50u;
-    (void)user;
-    (void)request;
+    (void)self;
     while (monotonic_ms() < deadline) sync_thread_yield();
-    return chttp_server_reply(
-        response, 200u, "application/json", "7", 1u);
+    return chttp_invocation_respond(
+        invocation, 200u, "application/json", "7", 1u);
 }
 
 spec("TurboSCXML optional CHTTP resource adapter") {
@@ -833,7 +828,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
     }
 
     it("uses a real loopback CHTTP client and enforces its response bound") {
-        chttp_server server = {0};
+        scxml_chttp_app server = {0};
         chttp_client client = {0};
         chttp_server_config server_config = loopback_server_config();
         chttp_client_config client_config = loopback_client_config();
@@ -846,18 +841,15 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         uint16_t port = 0u;
         int uri_size;
 
-        check_equal(chttp_server_init(&server, &server_config), SALTS_OK);
-        check_equal(chttp_server_get(
-                        &server, "/ok", loopback_ok, NULL),
-                    SALTS_OK);
-        check_equal(chttp_server_get(
-                        &server, "/large", loopback_large, NULL),
-                    SALTS_OK);
-        check_equal(chttp_server_get(
-                        &server, "/slow", loopback_slow, NULL),
-                    SALTS_OK);
-        check_equal(chttp_server_start(&server), SALTS_OK);
-        check_equal(chttp_server_port(&server, &port), SALTS_OK);
+        const chttp_worker_config workers = chttp_application_config_default().workers;
+        const chttp_action actions[] = {
+            CHTTP_GET("/ok", scxml_test_loopback_ok),
+            CHTTP_GET("/large", scxml_test_loopback_large),
+            CHTTP_GET("/slow", scxml_test_loopback_slow)};
+        check_equal(scxml_chttp_app_init(&server, &server_config, &workers,
+                        NULL, actions, sizeof(actions) / sizeof(actions[0])), SALTS_OK);
+        check_equal(chttp_application_start(&server.application), SALTS_OK);
+        check_equal(chttp_application_port(&server.application, &port), SALTS_OK);
         uri_size = snprintf(
             connection_uri, sizeof(connection_uri),
             "tcp://127.0.0.1:%u", (unsigned int)port);
@@ -905,7 +897,6 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         check_equal(scxml_chttp_resource_destroy(&resource), SCXML_OK);
 
         check_equal(chttp_client_destroy(&client, 1000u), SALTS_OK);
-        check_equal(chttp_server_stop(&server, 1000u), SALTS_OK);
-        check_equal(chttp_server_destroy(&server), SALTS_OK);
+        check_equal(chttp_application_close(&server.application, 1000u), SALTS_OK);
     }
 }

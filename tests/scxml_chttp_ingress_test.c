@@ -1,8 +1,10 @@
+#include <chttp_app/application.h>
 #include <scxml/chttp_event_io.h>
 
 #include <cflow/executor.h>
 #include <tinytest.h>
 #include <core/error_codes.h>
+#include <core/clock.h>
 #include <threads/threads.h>
 
 #include <stdatomic.h>
@@ -262,7 +264,8 @@ static bool fixture_init(
     processor_config = (scxml_chttp_processor_config_v1){
         .abi_version = SCXML_CHTTP_ABI_V1,
         .struct_size = sizeof(processor_config),
-        .server = test_server_config(), .client = test_client_config(),
+        .server = test_server_config(),
+        .ingress_workers = chttp_application_config_default().workers, .client = test_client_config(),
         .advertised_authority = "127.0.0.1", .base_path = "/scxml",
         .endpoint_capacity = 2u, .egress_capacity = 2u,
         .max_access_uri_bytes = 256u, .max_event_name_bytes = 64u,

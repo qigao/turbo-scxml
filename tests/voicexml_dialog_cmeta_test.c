@@ -8,7 +8,7 @@
 #include "voicexml_internal.h"
 #include <ccxml/quickjs.h>
 #include <cmeta/data_reflect.h>
-#include <cmeta_cmeta_data.h>
+#include <cmeta/core_data.h>
 #endif
 
 typedef struct dialog_value { int value; } dialog_value;
@@ -323,7 +323,7 @@ static void complete(collect_probe *probe) {
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
 typedef struct language_state { tstr id; int count; } language_state;
 cmeta_reflect_value(language_state, "test.dialog.language",
-    cmeta_data_field(tstr, id, SALTS_TSTR_CMETA_DATA_REF, SALTS_TSTR_CMETA_TYPE_REF)
+    cmeta_data_field(tstr, id, CMETA_TSTR_DATA_REF, CMETA_TSTR_TYPE_REF)
     cmeta_field(int, count)
 );
 typedef struct language_probe {

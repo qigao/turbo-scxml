@@ -558,8 +558,10 @@ if(TURBOSCXML_ENABLE_CHTTP_RESOURCE)
   turboscxml_add_test(
     scxml_chttp_resource_test
     scxml_chttp_resource_test.c
-    LIBS TurboSCXML::CHttpResource CHttp::Server
+    LIBS TurboSCXML::CHttpResource CHttp::App
     INCLUDES ${PROJECT_SOURCE_DIR}/src)
+  target_sources(scxml_chttp_resource_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/chttp_event_io_app.c)
 
   turboscxml_add_test(
     voicexml_chttp_resource_test
