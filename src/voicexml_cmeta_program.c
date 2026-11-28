@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <tstr.h>
+#include <core/tstr.h>
 
 #define VXML_NAMESPACE "http://www.w3.org/2001/vxml"
 
