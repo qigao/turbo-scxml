@@ -2,9 +2,9 @@
 #define SCXML_IMPL_H
 
 #include <scxml/scxml.h>
-#include <tlog.h>
-#include <salts/thread.h>
-#include <cmeta_uuid.h>
+#include <core/tlog.h>
+#include <threads/threads.h>
+#include <core/uuid.h>
 
 #include "scxml_expr.h"
 #include "scxml_assign.h"
@@ -733,7 +733,7 @@ struct scxml_session_impl {
     scxml_expr_system_values system_values;
     scxml_event_io_adapter event_io;
     void *adapter_user;
-    cmeta_mutex_t registry_lock;
+    sync_mutex_t registry_lock;
     scxml_delayed_send *delayed_sends;
     size_t delayed_send_capacity;
     scxml_prepared_effect *prepared_effects;

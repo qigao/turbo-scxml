@@ -1,6 +1,6 @@
 #include <scxml/cnet_frame_ingress.h>
 
-#include <salts/error_codes.h>
+#include <core/error_codes.h>
 
 #include <stdlib.h>
 #include <string.h>

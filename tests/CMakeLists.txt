@@ -331,7 +331,7 @@ if(TURBOSCXML_ENABLE_CNET_EVENT_IO)
   turboscxml_add_test(
     scxml_cnet_request_generation_test
     scxml_cnet_request_generation_test.c
-    LIBS TurboSCXML::CNetEventIO Salts::NativeIO Salts::Core)
+    LIBS TurboSCXML::CNetEventIO Salts::NativeIO Salts::Core CMeta::Provider)
   set_tests_properties(scxml_cnet_request_generation_test
     PROPERTIES TIMEOUT 40)
   if(WIN32)

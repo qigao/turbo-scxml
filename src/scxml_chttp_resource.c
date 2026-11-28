@@ -2,8 +2,8 @@
 
 #include "scxml_chttp_resource_internal.h"
 
-#include <salts/error_codes.h>
-#include <vstr.h>
+#include <core/error_codes.h>
+#include <core/vstr.h>
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -1,7 +1,7 @@
 #include <scxml/cnet_egress.h>
 
 #include <cflow/executor.h>
-#include <salts/clock.h>
+#include <core/clock.h>
 #include <tinytest.h>
 
 #include <stdint.h>
@@ -231,8 +231,8 @@ spec("CNet transactional outbound raw-byte profile") {
         options.observer = scxml_cnet_egress_observer(&egress);
         check_equal(cnet_connect(&sender, &options, &outgoing), SALTS_OK);
         check_equal(scxml_cnet_egress_bind(&egress, outgoing), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
-        while (cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
+        while (monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_egress_get_stats(&egress, &stats));
             if (stats.connected) break;
@@ -243,8 +243,8 @@ spec("CNet transactional outbound raw-byte profile") {
         check_equal(ready, 1);
         check_equal(cnet_listener_accept(
             &listener, &receiver, &receiver_observer, &incoming), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
-        while (cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
+        while (monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             if (probe.connected) break;
         }
@@ -264,8 +264,8 @@ spec("CNet transactional outbound raw-byte profile") {
         check_equal(scxml_cnet_egress_pump(&egress, 1u, &submitted),
                     SALTS_OK);
         check_equal(submitted, (size_t)1u);
-        deadline = cmeta_monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
-        while (cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
+        while (monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_egress_get_stats(&egress, &stats));
@@ -283,8 +283,8 @@ spec("CNet transactional outbound raw-byte profile") {
            attempts close/quiescence. Requesting exit is not I/O terminal. */
         check_equal(cnet_close(&sender, outgoing), SALTS_OK);
         check_equal(cnet_close(&receiver, incoming), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
-        while (cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + EGRESS_TEST_TIMEOUT_MS;
+        while (monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_egress_get_stats(&egress, &stats));

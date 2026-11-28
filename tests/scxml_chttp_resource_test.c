@@ -4,9 +4,9 @@
 #include "scxml_chttp_resource_internal.h"
 
 #include <tinytest.h>
-#include <salts/error_codes.h>
-#include <salts/clock.h>
-#include <salts/thread.h>
+#include <core/error_codes.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -400,10 +400,10 @@ static int loopback_large(
 static int loopback_slow(
     void *user, const chttp_server_request_view *request,
     chttp_server_response *response) {
-    const uint64_t deadline = cmeta_monotonic_ms() + 50u;
+    const uint64_t deadline = monotonic_ms() + 50u;
     (void)user;
     (void)request;
-    while (cmeta_monotonic_ms() < deadline) cmeta_thread_yield();
+    while (monotonic_ms() < deadline) sync_thread_yield();
     return chttp_server_reply(
         response, 200u, "application/json", "7", 1u);
 }

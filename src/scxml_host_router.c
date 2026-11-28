@@ -2,7 +2,7 @@
 
 #include <cflow/clock.h>
 
-#include <salts/thread.h>
+#include <threads/threads.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -69,7 +69,7 @@ typedef struct scxml_host_cancel_row {
 } scxml_host_cancel_row;
 
 struct scxml_host_router_impl {
-    cmeta_mutex_t lock;
+    sync_mutex_t lock;
     scxml_host_endpoint *endpoints;
     scxml_host_row *rows;
     scxml_host_invoke_route *invoke_routes;
@@ -246,9 +246,9 @@ static void ticket_commit(void *user) {
     scxml_host_router_impl *impl;
     if (row == NULL || row->owner == NULL) return;
     impl = row->owner;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     commit_locked(impl, row);
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 static void ticket_discard(void *user) {
@@ -256,14 +256,14 @@ static void ticket_discard(void *user) {
     scxml_host_router_impl *impl;
     if (row == NULL || row->owner == NULL) return;
     impl = row->owner;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (row->state != SCXML_HOST_ROW_RESERVED) {
         ++impl->invariant_failures;
     } else {
         ++impl->discarded;
         release_locked(impl, row);
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 int scxml_host_router_init(scxml_host_router *router,
@@ -311,7 +311,7 @@ int scxml_host_router_init(scxml_host_router *router,
         free(impl);
         return SALTS_ENOMEM;
     }
-    cmeta_mutex_init(&impl->lock);
+    sync_mutex_init(&impl->lock);
     if (impl->lock == NULL) {
         free(impl->endpoints);
         free(impl->rows);
@@ -338,9 +338,9 @@ int scxml_host_router_reserve(scxml_host_router *router,
     size_t i;
     if (out_ref != NULL) *out_ref = (scxml_host_session_ref){0};
     if (impl == NULL || out_ref == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     for (i = 0u; i < impl->endpoint_capacity; ++i) {
@@ -353,11 +353,11 @@ int scxml_host_router_reserve(scxml_host_router *router,
             p->active = false;
             ++impl->endpoint_count;
             *out_ref = (scxml_host_session_ref){(uint32_t)i, new_generation};
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_OK;
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_ENOBUFS;
 }
 
@@ -374,19 +374,19 @@ int scxml_host_router_activate(scxml_host_router *router,
                                     &required) != SCXML_LOCATION_OK ||
         required <= 1u || required > sizeof(location))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!matches(impl, ref)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     p = &impl->endpoints[ref.slot];
     if (p->active || p->session != NULL) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EALREADY;
     }
     for (i = 0u; i < impl->endpoint_capacity; ++i) {
@@ -395,7 +395,7 @@ int scxml_host_router_activate(scxml_host_router *router,
             (other->session == session ||
              (other->location_size == required - 1u &&
               memcmp(other->location, location, required - 1u) == 0))) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EALREADY;
         }
     }
@@ -403,7 +403,7 @@ int scxml_host_router_activate(scxml_host_router *router,
     p->active = true;
     p->location_size = required - 1u;
     memcpy(p->location, location, required);
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -412,14 +412,14 @@ int scxml_host_router_abort(scxml_host_router *router,
     scxml_host_router_impl *impl = router_impl(router);
     size_t i;
     if (impl == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, ref)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     if (impl->endpoints[ref.slot].active) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
     /* Check BEFORE dropping anything so a live move-only ticket is never
@@ -431,7 +431,7 @@ int scxml_host_router_abort(scxml_host_router *router,
             (row->state == SCXML_HOST_ROW_RESERVED ||
              row->state == SCXML_HOST_ROW_INFLIGHT ||
              row->state == SCXML_HOST_ROW_FIRING)) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EBUSY;
         }
     }
@@ -447,7 +447,7 @@ int scxml_host_router_abort(scxml_host_router *router,
             ++impl->cancelled;
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     /* Caller must first unlink parent/invoke bindings; detach enforces it. */
     return scxml_host_router_detach(router, ref);
 }
@@ -472,9 +472,9 @@ int scxml_host_router_attach(scxml_host_router *router,
         return SALTS_EINVAL;
     location_size = required - 1u;
 
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     for (i = 0u; i < impl->endpoint_capacity; ++i) {
@@ -483,7 +483,7 @@ int scxml_host_router_attach(scxml_host_router *router,
             (p->session == session ||
              (p->location_size == location_size &&
               memcmp(p->location, location, location_size) == 0))) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EALREADY;
         }
     }
@@ -505,11 +505,11 @@ int scxml_host_router_attach(scxml_host_router *router,
             *out_ref = (scxml_host_session_ref){
                 (uint32_t)i, endpoint->generation
             };
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_OK;
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_ENOBUFS;
 }
 
@@ -519,10 +519,10 @@ int scxml_host_router_detach(scxml_host_router *router,
     scxml_host_endpoint *endpoint;
     size_t i;
     if (impl == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, target)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     for (i = 0u; i < impl->event_capacity; ++i) {
@@ -530,21 +530,21 @@ int scxml_host_router_detach(scxml_host_router *router,
         if (row->state != SCXML_HOST_ROW_FREE &&
             (refs_equal(row->target, target) ||
              refs_equal(row->source, target))) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EBUSY;
         }
     }
     for (i = 0u; i < impl->cancel_capacity; ++i) {
         const scxml_host_cancel_row *intent = &impl->cancel_rows[i];
         if (intent->in_use && refs_equal(intent->source, target)) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EBUSY;
         }
     }
     for (i = 0u; i < impl->endpoint_capacity; ++i) {
         const scxml_host_endpoint *p = &impl->endpoints[i];
         if (p->live && refs_equal(p->parent, target)) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EBUSY;
         }
     }
@@ -553,7 +553,7 @@ int scxml_host_router_detach(scxml_host_router *router,
         if (route->live &&
             (refs_equal(route->owner, target) ||
              refs_equal(route->target, target))) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EBUSY;
         }
     }
@@ -566,7 +566,7 @@ int scxml_host_router_detach(scxml_host_router *router,
     endpoint->location_size = 0u;
     memset(endpoint->location, 0, sizeof(endpoint->location));
     --impl->endpoint_count;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -579,14 +579,14 @@ int scxml_host_router_set_parent(scxml_host_router *router,
     const bool clear = parent.slot == 0u && parent.generation == 0u;
     if (impl == NULL || (!clear && refs_equal(child, parent)))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!matches(impl, child) || (!clear && !matches(impl, parent))) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     if (!clear) {
@@ -595,24 +595,24 @@ int scxml_host_router_set_parent(scxml_host_router *router,
         for (steps = 0u; ancestor.generation != 0u &&
                          steps < impl->endpoint_capacity; ++steps) {
             if (refs_equal(ancestor, child)) {
-                cmeta_mutex_unlock(&impl->lock);
+                sync_mutex_unlock(&impl->lock);
                 return SALTS_EINVAL;
             }
             if (!matches(impl, ancestor)) {
                 ++impl->stale_refs;
-                cmeta_mutex_unlock(&impl->lock);
+                sync_mutex_unlock(&impl->lock);
                 return SALTS_ENOENT;
             }
             ancestor = impl->endpoints[ancestor.slot].parent;
         }
         if (ancestor.generation != 0u) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EINVAL;
         }
     }
     impl->endpoints[child.slot].parent =
         clear ? (scxml_host_session_ref){0} : parent;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -620,18 +620,18 @@ int scxml_host_router_set_external_access(
     scxml_host_router *router, scxml_host_session_ref ref, bool enabled) {
     scxml_host_router_impl *impl = router_impl(router);
     if (impl == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!matches(impl, ref)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     impl->endpoints[ref.slot].accessible = enabled;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -645,14 +645,14 @@ int scxml_host_router_bind_invoke(
     if (impl == NULL || !valid_invoke_id(invoke_id, invoke_id_size) ||
         refs_equal(source, target))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!matches(impl, source) || !matches(impl, target)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     for (i = 0u; i < impl->invoke_capacity; ++i) {
@@ -662,12 +662,12 @@ int scxml_host_router_bind_invoke(
         } else if (refs_equal(route->owner, source) &&
                    route->id_size == invoke_id_size &&
                    memcmp(route->id, invoke_id, invoke_id_size) == 0) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_EALREADY;
         }
     }
     if (free_route == NULL) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOBUFS;
     }
     *free_route = (scxml_host_invoke_route){
@@ -677,7 +677,7 @@ int scxml_host_router_bind_invoke(
     memcpy(free_route->id, invoke_id, invoke_id_size);
     free_route->id[invoke_id_size] = '\0';
     ++impl->invoke_count;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -688,10 +688,10 @@ int scxml_host_router_unbind_invoke(
     size_t i;
     if (impl == NULL || !valid_invoke_id(invoke_id, invoke_id_size))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, source)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     for (i = 0u; i < impl->invoke_capacity; ++i) {
@@ -701,11 +701,11 @@ int scxml_host_router_unbind_invoke(
             memcmp(route->id, invoke_id, invoke_id_size) == 0) {
             memset(route, 0, sizeof(*route));
             --impl->invoke_count;
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_OK;
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_ENOENT;
 }
 
@@ -770,15 +770,15 @@ int scxml_host_router_resolve(
     if (impl == NULL || out_target == NULL ||
         (target_size != 0u && target == NULL))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     status = resolve_locked(impl, source, target, target_size, out_target);
     if (status == SALTS_ENOENT && !matches(impl, source))
         ++impl->stale_refs;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return status;
 }
 
@@ -820,22 +820,22 @@ int scxml_host_router_prepare_target(
     if (!valid_fields(impl, name, name_size, text, text_size))
         return SALTS_EINVAL;
 
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     status = resolve_locked(impl, source, target, target_size, &resolved);
     if (status != SALTS_OK) {
         if (!matches(impl, source)) ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return status;
     }
     if (delay_ms != 0u) {
         size_t i;
         if (impl->timer_pending >= impl->timer_capacity) {
             ++impl->rejected_full;
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             return SALTS_ENOBUFS;
         }
         /* A sendid may only identify one not-yet-fired delayed send from the
@@ -849,14 +849,14 @@ int scxml_host_router_prepare_target(
                 refs_equal(pending->source, source) &&
                 pending->send_id_size == send_id_size &&
                 memcmp(pending->send_id, send_id, send_id_size) == 0) {
-                cmeta_mutex_unlock(&impl->lock);
+                sync_mutex_unlock(&impl->lock);
                 return SALTS_EALREADY;
             }
         }
     }
     row = reserve_locked(impl, resolved, name, name_size, text, text_size);
     if (row == NULL) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOBUFS;
     }
     row->source = source;
@@ -870,7 +870,7 @@ int scxml_host_router_prepare_target(
     *out_ticket = (cflow_statechart_effect_ticket){
         ticket_commit, ticket_discard, row
     };
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -894,7 +894,7 @@ static void cancel_commit(void *user) {
     scxml_host_row *row;
     if (intent == NULL || intent->owner == NULL) return;
     impl = intent->owner;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!intent->in_use) {
         ++impl->invariant_failures;
     } else {
@@ -917,7 +917,7 @@ static void cancel_commit(void *user) {
         ++impl->cancel_committed;
         cancel_release_locked(impl, intent);
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 static void cancel_discard(void *user) {
@@ -925,14 +925,14 @@ static void cancel_discard(void *user) {
     scxml_host_router_impl *impl;
     if (intent == NULL || intent->owner == NULL) return;
     impl = intent->owner;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!intent->in_use) {
         ++impl->invariant_failures;
     } else {
         ++impl->cancel_discarded;
         cancel_release_locked(impl, intent);
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 int scxml_host_router_prepare_cancel(
@@ -949,14 +949,14 @@ int scxml_host_router_prepare_cancel(
         memchr(send_id, '\0', send_id_size) != NULL ||
         impl->cancel_capacity == 0u)
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!matches(impl, source)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     for (i = 0u; i < impl->event_capacity; ++i) {
@@ -971,12 +971,12 @@ int scxml_host_router_prepare_cancel(
         }
     }
     if (row == NULL) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     if (impl->cancel_pending >= impl->cancel_capacity) {
         ++impl->rejected_full;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOBUFS;
     }
     for (i = 0u; i < impl->cancel_capacity; ++i) {
@@ -987,7 +987,7 @@ int scxml_host_router_prepare_cancel(
     }
     if (intent == NULL) {
         ++impl->invariant_failures;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EPROTO;
     }
     *intent = (scxml_host_cancel_row){
@@ -999,7 +999,7 @@ int scxml_host_router_prepare_cancel(
     *out_ticket = (cflow_statechart_effect_ticket){
         cancel_commit, cancel_discard, intent
     };
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -1008,11 +1008,11 @@ bool scxml_host_router_supports_delayed(const scxml_host_router *router) {
         ? (scxml_host_router_impl *)router->impl : NULL;
     bool valid;
     if (impl == NULL) return false;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     valid = !impl->closed && impl->clock != NULL &&
         cflow_clock_valid(impl->clock) &&
         impl->timer_capacity != 0u && impl->cancel_capacity != 0u;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return valid;
 }
 
@@ -1025,17 +1025,17 @@ int scxml_host_router_run_due(
     if (impl == NULL || out_fired == NULL || max_fires == 0u ||
         impl->clock == NULL)
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (impl->timer_running) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
     impl->timer_running = true;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 
     while (count < max_fires) {
         scxml_host_row *row = NULL;
@@ -1043,10 +1043,10 @@ int scxml_host_router_run_due(
         bool settled;
         size_t i;
         cflow_instant now;
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         if (impl->closed) {
             result = SALTS_ESHUTDOWN;
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             break;
         }
         now = cflow_clock_now(impl->clock);
@@ -1063,19 +1063,19 @@ int scxml_host_router_run_due(
                 row = candidate;
         }
         if (row == NULL) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             break;
         }
         source_session = impl->endpoints[row->source.slot].session;
         row->state = SCXML_HOST_ROW_FIRING;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
 
         /* CFlow Session registry may take its own lock. Do NOT hold the Host
            lock, and do NOT treat an unacknowledged sendid as delivered. */
         settled = scxml_session_report_send_done(
             source_session, row->send_id, row->send_id_size);
 
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         /* Session's registry clears a CANCEL_RESERVED row before calling
            the adapter cancel ticket. A race may therefore make report_done
            return false *after* Host FIRING won but *before* its cancel ticket
@@ -1114,13 +1114,13 @@ int scxml_host_router_run_due(
                 }
             }
         }
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         if (result != SALTS_OK) break;
     }
 
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     impl->timer_running = false;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     *out_fired = count;
     return result;
 }
@@ -1136,26 +1136,26 @@ int scxml_host_router_prepare(scxml_host_router *router,
     if (impl == NULL || out_ticket == NULL ||
         !valid_fields(impl, name, name_size, text, text_size))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!matches(impl, target)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     row = reserve_locked(impl, target, name, name_size, text, text_size);
     if (row == NULL) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOBUFS;
     }
     ++impl->prepared;
     *out_ticket = (cflow_statechart_effect_ticket){
         ticket_commit, ticket_discard, row
     };
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -1167,28 +1167,28 @@ int scxml_host_router_enqueue(scxml_host_router *router,
     scxml_host_row *row;
     if (impl == NULL || !valid_fields(impl, name, name_size, text, text_size))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!matches(impl, target)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     if (impl->next_sequence == UINT64_MAX) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ERANGE;
     }
     row = reserve_locked(impl, target, name, name_size, text, text_size);
     if (row == NULL) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOBUFS;
     }
     ++impl->prepared;
     commit_locked(impl, row);
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -1201,19 +1201,19 @@ cflow_mailbox_status scxml_host_router_drain(
     if (impl == NULL || out_delivered == NULL || max_events == 0u)
         return CFLOW_MAILBOX_INVALID_ARGUMENT;
 
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     /* A second drainer cannot reinterpret READY/INFLIGHT identity or reorder
        already-accepted external Events; this is a Host-lane contract error. */
     if (impl->draining) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return CFLOW_MAILBOX_INVALID_ARGUMENT;
     }
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return CFLOW_MAILBOX_CLOSED;
     }
     impl->draining = true;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 
     while (count < max_events) {
         scxml_host_row *row = NULL;
@@ -1224,10 +1224,10 @@ cflow_mailbox_status scxml_host_router_drain(
         cflow_mailbox_status status;
         size_t i;
 
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         if (impl->closed) {
             result = CFLOW_MAILBOX_CLOSED;
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             break;
         }
         for (i = 0u; i < impl->event_capacity; ++i) {
@@ -1237,21 +1237,21 @@ cflow_mailbox_status scxml_host_router_drain(
                 row = candidate;
         }
         if (row == NULL) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             break;
         }
         if (!matches(impl, row->target)) {
             ++impl->stale_refs;
             ++impl->delivery_errors;
             result = CFLOW_MAILBOX_INVALID_ARGUMENT;
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             break;
         }
         /* Reserved endpoints may receive committed initial-entry effects,
            but no host may dispatch them until their Session is published. */
         if (!impl->endpoints[row->target.slot].active) {
             result = CFLOW_MAILBOX_FULL;
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             break;
         }
         if (row->source.generation != 0u) {
@@ -1259,12 +1259,12 @@ cflow_mailbox_status scxml_host_router_drain(
                 ++impl->stale_refs;
                 ++impl->delivery_errors;
                 result = CFLOW_MAILBOX_INVALID_ARGUMENT;
-                cmeta_mutex_unlock(&impl->lock);
+                sync_mutex_unlock(&impl->lock);
                 break;
             }
             if (!impl->endpoints[row->source.slot].active) {
                 result = CFLOW_MAILBOX_FULL;
-                cmeta_mutex_unlock(&impl->lock);
+                sync_mutex_unlock(&impl->lock);
                 break;
             }
             origin = impl->endpoints[row->source.slot].location;
@@ -1274,7 +1274,7 @@ cflow_mailbox_status scxml_host_router_drain(
            INFLIGHT. Detach, close and cancel may not recycle this row. */
         session = impl->endpoints[row->target.slot].session;
         row->state = SCXML_HOST_ROW_INFLIGHT;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
 
         metadata = (scxml_event_metadata){
             .abi_version = SCXML_EVENT_METADATA_ABI,
@@ -1296,7 +1296,7 @@ cflow_mailbox_status scxml_host_router_drain(
         status = scxml_session_try_send_named_with_metadata(
             session, row->name, row->name_size, &metadata);
 
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         if (row->state != SCXML_HOST_ROW_INFLIGHT) {
             ++impl->invariant_failures;
             result = CFLOW_MAILBOX_INVALID_ARGUMENT;
@@ -1316,13 +1316,13 @@ cflow_mailbox_status scxml_host_router_drain(
             if (status != CFLOW_MAILBOX_FULL) ++impl->delivery_errors;
             result = status;
         }
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         if (status != CFLOW_MAILBOX_OK || result != CFLOW_MAILBOX_OK) break;
     }
 
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     impl->draining = false;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     *out_delivered = count;
     return result;
 }
@@ -1334,10 +1334,10 @@ int scxml_host_router_cancel(scxml_host_router *router,
     size_t count = 0u, i;
     if (out_cancelled != NULL) *out_cancelled = 0u;
     if (impl == NULL || out_cancelled == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, target)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     for (i = 0u; i < impl->event_capacity; ++i) {
@@ -1351,7 +1351,7 @@ int scxml_host_router_cancel(scxml_host_router *router,
         }
     }
     *out_cancelled = count;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -1362,10 +1362,10 @@ int scxml_host_router_cancel_source(
     size_t count = 0u, i;
     if (out_cancelled != NULL) *out_cancelled = 0u;
     if (impl == NULL || out_cancelled == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, source)) {
         ++impl->stale_refs;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOENT;
     }
     for (i = 0u; i < impl->event_capacity; ++i) {
@@ -1381,7 +1381,7 @@ int scxml_host_router_cancel_source(
         }
     }
     *out_cancelled = count;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -1392,7 +1392,7 @@ bool scxml_host_router_source_is_quiescent(
     bool quiescent = true;
     size_t i;
     if (impl == NULL) return false;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, source)) {
         quiescent = false;
     } else {
@@ -1414,7 +1414,7 @@ bool scxml_host_router_source_is_quiescent(
             }
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return quiescent;
 }
 
@@ -1423,7 +1423,7 @@ bool scxml_host_router_get_stats(
     scxml_host_router_impl *impl = router != NULL
         ? (scxml_host_router_impl *)router->impl : NULL;
     if (impl == NULL || out == NULL) return false;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     *out = (scxml_host_router_stats){
         .endpoints = impl->endpoint_count,
         .pending = impl->pending,
@@ -1452,7 +1452,7 @@ bool scxml_host_router_get_stats(
         .cancel_fire_won = impl->cancel_fire_won,
         .timer_done_failed = impl->timer_done_failed
     };
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return true;
 }
 
@@ -1460,9 +1460,9 @@ int scxml_host_router_close(scxml_host_router *router) {
     scxml_host_router_impl *impl = router_impl(router);
     size_t i;
     if (impl == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EALREADY;
     }
     impl->closed = true;
@@ -1475,7 +1475,7 @@ int scxml_host_router_close(scxml_host_router *router) {
             ++impl->cancelled;
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -1484,12 +1484,12 @@ bool scxml_host_router_is_quiescent(const scxml_host_router *router) {
         ? (scxml_host_router_impl *)router->impl : NULL;
     bool ok;
     if (impl == NULL) return false;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     ok = impl->closed && !impl->draining && !impl->timer_running &&
          impl->pending == 0u && impl->timer_pending == 0u &&
          impl->cancel_pending == 0u && impl->endpoint_count == 0u &&
          impl->invoke_count == 0u;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return ok;
 }
 
@@ -1498,7 +1498,7 @@ int scxml_host_router_destroy(scxml_host_router *router) {
     if (router == NULL) return SALTS_EINVAL;
     if (impl == NULL) return SALTS_OK;
     if (!scxml_host_router_is_quiescent(router)) return SALTS_EBUSY;
-    cmeta_mutex_destroy(&impl->lock);
+    sync_mutex_destroy(&impl->lock);
     free(impl->rows);
     free(impl->endpoints);
     free(impl->invoke_routes);

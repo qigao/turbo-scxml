@@ -1,8 +1,8 @@
 #include "chttp_event_io_internal.h"
 
-#include <salts/error_codes.h>
-#include <salts/clock.h>
-#include <salts/thread.h>
+#include <core/error_codes.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 
 #include <stdio.h>
 #include <stdatomic.h>
@@ -226,7 +226,7 @@ static bool downstream_adapter_valid(
 }
 
 static uint64_t stop_deadline(uint32_t timeout_ms) {
-    const uint64_t now = cmeta_monotonic_ms();
+    const uint64_t now = monotonic_ms();
     return timeout_ms == 0u ? UINT64_MAX :
         now > UINT64_MAX - timeout_ms ? UINT64_MAX : now + timeout_ms;
 }
@@ -240,7 +240,7 @@ static bool remaining_timeout_ms(
         *out_timeout_ms = 0u;
         return true;
     }
-    now = cmeta_monotonic_ms();
+    now = monotonic_ms();
     if (now >= deadline_ms) return false;
     remaining = deadline_ms - now;
     *out_timeout_ms = remaining > UINT32_MAX
@@ -310,19 +310,19 @@ static void processor_worker(void *user) {
      * the same lock used by start() before accepting any queued work. */
     const int init_status = chttp_async_client_init(
         &processor->client, &processor->config.client);
-    cmeta_mutex_lock(&processor->lock);
+    sync_mutex_lock(&processor->lock);
     processor->worker_init_status = init_status;
     processor->worker_ready = true;
     processor->client_stopped = init_status != SALTS_OK;
     processor->client_destroyed = init_status != SALTS_OK;
     processor->worker_exited = init_status != SALTS_OK;
-    cmeta_cond_broadcast(&processor->wake);
-    cmeta_mutex_unlock(&processor->lock);
+    sync_cond_broadcast(&processor->wake);
+    sync_mutex_unlock(&processor->lock);
     if (init_status != SALTS_OK) return;
     for (;;) {
         size_t completions = 0u;
         int poll_status;
-        cmeta_mutex_lock(&processor->lock);
+        sync_mutex_lock(&processor->lock);
         if (processor->stop_requested) {
             const uint64_t generation = processor->stop_generation;
             const uint64_t deadline_ms = processor->stop_deadline_ms;
@@ -330,11 +330,11 @@ static void processor_worker(void *user) {
             bool client_destroyed = processor->client_destroyed;
             uint32_t remaining_ms;
             int stop_status;
-            cmeta_mutex_unlock(&processor->lock);
+            sync_mutex_unlock(&processor->lock);
             {
                 const uint32_t delay_ms = atomic_exchange_explicit(
                     &DELAY_NEXT_WORKER_EXIT_MS, 0u, memory_order_acq_rel);
-                if (delay_ms != 0u) cmeta_sleep_ms(delay_ms);
+                if (delay_ms != 0u) sleep_ms(delay_ms);
             }
             if (!client_stopped) {
                 stop_status = remaining_timeout_ms(
@@ -350,43 +350,43 @@ static void processor_worker(void *user) {
                 stop_status = chttp_async_client_destroy(&processor->client);
                 if (stop_status == SALTS_OK) client_destroyed = true;
             }
-            cmeta_mutex_lock(&processor->lock);
+            sync_mutex_lock(&processor->lock);
             processor->client_stopped = client_stopped;
             processor->client_destroyed = client_destroyed;
             if (stop_status == SALTS_OK) {
                 processor->worker_stop_status = SALTS_OK;
                 processor->stop_attempt_complete = true;
                 processor->worker_exited = true;
-                cmeta_cond_broadcast(&processor->wake);
-                cmeta_mutex_unlock(&processor->lock);
+                sync_cond_broadcast(&processor->wake);
+                sync_mutex_unlock(&processor->lock);
                 return;
             }
             if (processor->stop_generation == generation) {
                 processor->worker_stop_status = stop_status;
                 processor->stop_attempt_complete = true;
-                cmeta_cond_broadcast(&processor->wake);
+                sync_cond_broadcast(&processor->wake);
                 while (processor->stop_generation == generation)
-                    cmeta_cond_wait(&processor->wake, &processor->lock);
+                    sync_cond_wait(&processor->wake, &processor->lock);
             }
-            cmeta_mutex_unlock(&processor->lock);
+            sync_mutex_unlock(&processor->lock);
             continue;
         }
-        cmeta_mutex_unlock(&processor->lock);
+        sync_mutex_unlock(&processor->lock);
         while (scxml_chttp_egress_cancel_one(processor)) {}
         (void)scxml_chttp_egress_submit_one(processor);
         poll_status = chttp_async_client_poll(
             &processor->client, 0u, &completions);
         if (poll_status != SALTS_OK && poll_status != SALTS_ESHUTDOWN) {
-            cmeta_mutex_lock(&processor->lock);
+            sync_mutex_lock(&processor->lock);
             ++processor->invariant_failures;
-            cmeta_mutex_unlock(&processor->lock);
+            sync_mutex_unlock(&processor->lock);
         }
-        cmeta_mutex_lock(&processor->lock);
+        sync_mutex_lock(&processor->lock);
         if (!processor->stop_requested)
-            (void)cmeta_cond_timedwait(
+            (void)sync_cond_timedwait(
                 &processor->wake, &processor->lock,
                 (uint64_t)processor->config.worker_poll_ms * UINT64_C(1000000));
-        cmeta_mutex_unlock(&processor->lock);
+        sync_mutex_unlock(&processor->lock);
     }
 }
 
@@ -467,15 +467,15 @@ int scxml_chttp_processor_init(
                      index * config->max_encoded_body_bytes);
         impl->cancel_tickets[index].processor = impl;
     }
-    cmeta_mutex_init(&impl->lock);
+    sync_mutex_init(&impl->lock);
     if (impl->lock == NULL) {
         free(impl->storage);
         free(impl);
         return SALTS_ENOMEM;
     }
-    cmeta_cond_init(&impl->wake);
+    sync_cond_init(&impl->wake);
     if (impl->wake == NULL) {
-        cmeta_mutex_destroy(&impl->lock);
+        sync_mutex_destroy(&impl->lock);
         free(impl->storage);
         free(impl);
         return SALTS_ENOMEM;
@@ -495,8 +495,8 @@ int scxml_chttp_processor_init(
     return SALTS_OK;
 
 fail:
-    cmeta_cond_destroy(&impl->wake);
-    cmeta_mutex_destroy(&impl->lock);
+    sync_cond_destroy(&impl->wake);
+    sync_mutex_destroy(&impl->lock);
     free(impl->storage);
     free(impl);
     return status;
@@ -507,17 +507,17 @@ int scxml_chttp_processor_start(scxml_chttp_processor *processor) {
     int status;
     if (processor == NULL || processor->impl == NULL) return SALTS_EINVAL;
     impl = (scxml_chttp_processor_impl *)processor->impl;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->state != SCXML_CHTTP_PROCESSOR_INITIALIZED ||
         impl->worker_started) {
         status = impl->state == SCXML_CHTTP_PROCESSOR_RUNNING
             ? SALTS_EALREADY : SALTS_EBUSY;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return status;
     }
     status = chttp_server_start(&impl->server);
     if (status != SALTS_OK) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return status;
     }
     impl->server_started = true;
@@ -528,22 +528,22 @@ int scxml_chttp_processor_start(scxml_chttp_processor *processor) {
     status = atomic_exchange_explicit(
                  &FAIL_NEXT_WORKER_CREATE, false, memory_order_acq_rel)
         ? SALTS_ENOMEM
-        : cmeta_thread_create(&impl->worker, processor_worker, impl);
+        : sync_thread_create(&impl->worker, processor_worker, impl);
     if (status != SALTS_OK) goto stop_server;
     impl->worker_started = true;
     while (!impl->worker_ready)
-        cmeta_cond_wait(&impl->wake, &impl->lock);
+        sync_cond_wait(&impl->wake, &impl->lock);
     status = impl->worker_init_status;
     if (status != SALTS_OK) {
-        const int join_status = cmeta_thread_join(&impl->worker);
+        const int join_status = sync_thread_join(&impl->worker);
         if (join_status == SALTS_OK) {
-            cmeta_thread_destroy(&impl->worker);
+            sync_thread_destroy(&impl->worker);
             impl->worker_started = false;
         }
         goto stop_server;
     }
     impl->state = SCXML_CHTTP_PROCESSOR_RUNNING;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 
 stop_server:
@@ -556,7 +556,7 @@ stop_server:
             ? SCXML_CHTTP_PROCESSOR_STOPPED
             : SCXML_CHTTP_PROCESSOR_STOPPING;
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return status;
 }
 
@@ -569,26 +569,26 @@ int scxml_chttp_processor_stop(
     int status;
     if (processor == NULL || processor->impl == NULL) return SALTS_EINVAL;
     impl = (scxml_chttp_processor_impl *)processor->impl;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->live_bindings != 0u) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
     if (impl->stop_active) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
     if (impl->state == SCXML_CHTTP_PROCESSOR_STOPPED) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EALREADY;
     }
     if (impl->state == SCXML_CHTTP_PROCESSOR_INITIALIZED) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
     impl->stop_active = true;
     impl->state = SCXML_CHTTP_PROCESSOR_STOPPING;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     if (impl->server_started && !impl->server_stopped) {
         chttp_server_stats server_stats;
         const bool force_terminal_error = atomic_exchange_explicit(
@@ -613,30 +613,30 @@ int scxml_chttp_processor_stop(
         impl->server_stopped = true;
     }
     if (impl->worker_started) {
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         if (!impl->worker_exited) {
             ++impl->stop_generation;
             if (impl->stop_generation == 0u) ++impl->stop_generation;
             impl->stop_deadline_ms = deadline_ms;
             impl->stop_attempt_complete = false;
             impl->stop_requested = true;
-            cmeta_cond_broadcast(&impl->wake);
+            sync_cond_broadcast(&impl->wake);
         }
         while (!impl->stop_attempt_complete && !impl->worker_exited) {
             if (deadline_ms == UINT64_MAX) {
-                cmeta_cond_wait(&impl->wake, &impl->lock);
+                sync_cond_wait(&impl->wake, &impl->lock);
             } else {
                 if (!remaining_timeout_ms(deadline_ms, &remaining_ms)) {
-                    cmeta_mutex_unlock(&impl->lock);
+                    sync_mutex_unlock(&impl->lock);
                     status = SALTS_ETIMEDOUT;
                     goto finish;
                 }
-                status = cmeta_cond_timedwait(
+                status = sync_cond_timedwait(
                     &impl->wake, &impl->lock,
                     (uint64_t)remaining_ms * UINT64_C(1000000));
                 if (status != SALTS_OK && !impl->stop_attempt_complete &&
                     !impl->worker_exited) {
-                    cmeta_mutex_unlock(&impl->lock);
+                    sync_mutex_unlock(&impl->lock);
                     status = SALTS_ETIMEDOUT;
                     goto finish;
                 }
@@ -644,17 +644,17 @@ int scxml_chttp_processor_stop(
         }
         status = impl->worker_exited
             ? SALTS_OK : impl->worker_stop_status;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         if (status != SALTS_OK) goto finish;
-        status = cmeta_thread_join(&impl->worker);
+        status = sync_thread_join(&impl->worker);
         if (status != SALTS_OK) goto finish;
-        cmeta_thread_destroy(&impl->worker);
+        sync_thread_destroy(&impl->worker);
         impl->worker_started = false;
     }
     status = first_status;
 
 finish:
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->server_stopped && !impl->worker_started &&
         impl->client_destroyed) {
         impl->state = SCXML_CHTTP_PROCESSOR_STOPPED;
@@ -662,7 +662,7 @@ finish:
             status = impl->shutdown_terminal_status;
     }
     impl->stop_active = false;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return status;
 }
 
@@ -672,18 +672,18 @@ int scxml_chttp_processor_destroy(scxml_chttp_processor *processor) {
     if (processor == NULL) return SALTS_EINVAL;
     if (processor->impl == NULL) return SALTS_OK;
     impl = (scxml_chttp_processor_impl *)processor->impl;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->state != SCXML_CHTTP_PROCESSOR_STOPPED ||
         !impl->client_destroyed ||
         impl->live_bindings != 0u) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     server_status = chttp_server_destroy(&impl->server);
     if (server_status != SALTS_OK) return server_status;
-    cmeta_cond_destroy(&impl->wake);
-    cmeta_mutex_destroy(&impl->lock);
+    sync_cond_destroy(&impl->wake);
+    sync_mutex_destroy(&impl->lock);
     free(impl->storage);
     free(impl);
     processor->impl = NULL;
@@ -700,10 +700,10 @@ static scxml_adapter_status composite_prepare_send(
         return SCXML_ADAPTER_INVALID_CONTRACT;
     memset(out_ticket, 0, sizeof(*out_ticket));
     *out_error = NULL;
-    cmeta_mutex_lock(&binding->processor->lock);
+    sync_mutex_lock(&binding->processor->lock);
     open = binding->state == SCXML_CHTTP_BINDING_RESERVED ||
         binding->state == SCXML_CHTTP_BINDING_ACTIVE;
-    cmeta_mutex_unlock(&binding->processor->lock);
+    sync_mutex_unlock(&binding->processor->lock);
     if (!open) return SCXML_ADAPTER_CLOSED;
     if (text_equal(
             request->type, request->type_size,
@@ -727,10 +727,10 @@ static scxml_adapter_status composite_prepare_cancel(
         return SCXML_ADAPTER_INVALID_CONTRACT;
     memset(out_ticket, 0, sizeof(*out_ticket));
     *out_error = NULL;
-    cmeta_mutex_lock(&binding->processor->lock);
+    sync_mutex_lock(&binding->processor->lock);
     open = binding->state == SCXML_CHTTP_BINDING_RESERVED ||
         binding->state == SCXML_CHTTP_BINDING_ACTIVE;
-    cmeta_mutex_unlock(&binding->processor->lock);
+    sync_mutex_unlock(&binding->processor->lock);
     if (!open) return SCXML_ADAPTER_CLOSED;
     if ((binding->downstream.capabilities & SCXML_EVENT_IO_CAP_CANCEL) == 0u ||
         binding->downstream.prepare_cancel == NULL)
@@ -746,7 +746,7 @@ static void composite_close(void *user) {
     scxml_chttp_binding_impl *binding = (scxml_chttp_binding_impl *)user;
     bool close_downstream = false;
     if (binding == NULL || binding->processor == NULL) return;
-    cmeta_mutex_lock(&binding->processor->lock);
+    sync_mutex_lock(&binding->processor->lock);
     if (binding->state == SCXML_CHTTP_BINDING_RESERVED ||
         binding->state == SCXML_CHTTP_BINDING_ACTIVE) {
         binding->state = SCXML_CHTTP_BINDING_CLOSING;
@@ -756,7 +756,7 @@ static void composite_close(void *user) {
         binding->downstream_close_called = true;
         close_downstream = true;
     }
-    cmeta_mutex_unlock(&binding->processor->lock);
+    sync_mutex_unlock(&binding->processor->lock);
     if (close_downstream)
         binding->downstream.close(binding->downstream_user);
 }
@@ -766,19 +766,19 @@ static bool composite_is_quiescent(void *user) {
     bool downstream_quiescent;
     bool quiescent;
     if (binding == NULL || binding->processor == NULL) return false;
-    cmeta_mutex_lock(&binding->processor->lock);
+    sync_mutex_lock(&binding->processor->lock);
     if (binding->state == SCXML_CHTTP_BINDING_QUIESCENT) {
-        cmeta_mutex_unlock(&binding->processor->lock);
+        sync_mutex_unlock(&binding->processor->lock);
         return true;
     }
     if (binding->state != SCXML_CHTTP_BINDING_CLOSING) {
-        cmeta_mutex_unlock(&binding->processor->lock);
+        sync_mutex_unlock(&binding->processor->lock);
         return false;
     }
-    cmeta_mutex_unlock(&binding->processor->lock);
+    sync_mutex_unlock(&binding->processor->lock);
     downstream_quiescent =
         binding->downstream.is_quiescent(binding->downstream_user);
-    cmeta_mutex_lock(&binding->processor->lock);
+    sync_mutex_lock(&binding->processor->lock);
     quiescent = binding->state == SCXML_CHTTP_BINDING_CLOSING &&
         downstream_quiescent && binding->active_callbacks == 0u &&
         binding->outbound_references == 0u;
@@ -787,7 +787,7 @@ static bool composite_is_quiescent(void *user) {
         binding->session = NULL;
         binding->program = NULL;
     }
-    cmeta_mutex_unlock(&binding->processor->lock);
+    sync_mutex_unlock(&binding->processor->lock);
     return quiescent;
 }
 
@@ -797,7 +797,7 @@ int scxml_chttp_binding_init(
     scxml_chttp_processor_impl *processor_impl;
     scxml_chttp_binding_impl *impl;
     scxml_chttp_endpoint_row *endpoint = NULL;
-    cmeta_uuid_t uuid;
+    uuid_t uuid;
     uint64_t composite_capabilities;
     size_t index;
     int status;
@@ -809,14 +809,14 @@ int scxml_chttp_binding_init(
         config->struct_size < sizeof(*config) ||
         !downstream_adapter_valid(config->scxml_adapter))
         return SALTS_EINVAL;
-    status = cmeta_uuid_v4_generate(&uuid);
+    status = uuid_v4_generate(uuid);
     if (status != SALTS_OK) return status;
     impl = (scxml_chttp_binding_impl *)calloc(1u, sizeof(*impl));
     if (impl == NULL) return SALTS_ENOMEM;
     processor_impl = (scxml_chttp_processor_impl *)processor->impl;
-    cmeta_mutex_lock(&processor_impl->lock);
+    sync_mutex_lock(&processor_impl->lock);
     if (processor_impl->state != SCXML_CHTTP_PROCESSOR_RUNNING) {
-        cmeta_mutex_unlock(&processor_impl->lock);
+        sync_mutex_unlock(&processor_impl->lock);
         free(impl);
         return SALTS_EBUSY;
     }
@@ -828,16 +828,16 @@ int scxml_chttp_binding_init(
         }
     }
     if (endpoint == NULL) {
-        cmeta_mutex_unlock(&processor_impl->lock);
+        sync_mutex_unlock(&processor_impl->lock);
         free(impl);
         return SALTS_ENOBUFS;
     }
     ++endpoint->generation;
     if (endpoint->generation == 0u) ++endpoint->generation;
-    status = cmeta_uuid_format(
-        &uuid, endpoint->endpoint, sizeof(endpoint->endpoint));
+    status = uuid_format(
+        uuid, endpoint->endpoint, sizeof(endpoint->endpoint));
     if (status != SALTS_OK) {
-        cmeta_mutex_unlock(&processor_impl->lock);
+        sync_mutex_unlock(&processor_impl->lock);
         free(impl);
         return status;
     }
@@ -872,13 +872,13 @@ int scxml_chttp_binding_init(
         endpoint->endpoint[0] = '\0';
         endpoint->access_uri[0] = '\0';
         endpoint->access_uri_size = 0u;
-        cmeta_mutex_unlock(&processor_impl->lock);
+        sync_mutex_unlock(&processor_impl->lock);
         free(impl);
         return status;
     }
     ++processor_impl->live_bindings;
     binding->impl = impl;
-    cmeta_mutex_unlock(&processor_impl->lock);
+    sync_mutex_unlock(&processor_impl->lock);
     return SALTS_OK;
 }
 
@@ -903,7 +903,7 @@ bool scxml_chttp_binding_ioprocessor(
     if (binding == NULL || binding->impl == NULL || out_descriptor == NULL)
         return false;
     impl = (scxml_chttp_binding_impl *)binding->impl;
-    cmeta_mutex_lock(&impl->processor->lock);
+    sync_mutex_lock(&impl->processor->lock);
     endpoint = &impl->processor->endpoints[impl->endpoint_index];
     available = endpoint->binding == impl &&
         endpoint->generation == impl->endpoint_generation &&
@@ -916,7 +916,7 @@ bool scxml_chttp_binding_ioprocessor(
             sizeof(SCXML_BASIC_HTTP_EVENT_PROCESSOR_URI) - 1u,
             endpoint->access_uri, endpoint->access_uri_size};
     }
-    cmeta_mutex_unlock(&impl->processor->lock);
+    sync_mutex_unlock(&impl->processor->lock);
     return available;
 }
 
@@ -934,7 +934,7 @@ int scxml_chttp_binding_activate(
         !scxml_session_matches_event_io(
             session, program, &impl->composite, impl, &descriptor))
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->processor->lock);
+    sync_mutex_lock(&impl->processor->lock);
     if (impl->state == SCXML_CHTTP_BINDING_ACTIVE)
         status = SALTS_EALREADY;
     else if (impl->state != SCXML_CHTTP_BINDING_RESERVED ||
@@ -944,9 +944,9 @@ int scxml_chttp_binding_activate(
         impl->session = session;
         impl->program = program;
         impl->state = SCXML_CHTTP_BINDING_ACTIVE;
-        cmeta_cond_signal(&impl->processor->wake);
+        sync_cond_signal(&impl->processor->wake);
     }
-    cmeta_mutex_unlock(&impl->processor->lock);
+    sync_mutex_unlock(&impl->processor->lock);
     return status;
 }
 
@@ -957,12 +957,12 @@ int scxml_chttp_binding_destroy(scxml_chttp_binding *binding) {
     if (binding->impl == NULL) return SALTS_OK;
     impl = (scxml_chttp_binding_impl *)binding->impl;
     if (!composite_is_quiescent(impl)) return SALTS_EBUSY;
-    cmeta_mutex_lock(&impl->processor->lock);
+    sync_mutex_lock(&impl->processor->lock);
     endpoint = &impl->processor->endpoints[impl->endpoint_index];
     if (endpoint->binding != impl ||
         endpoint->generation != impl->endpoint_generation) {
         ++impl->processor->invariant_failures;
-        cmeta_mutex_unlock(&impl->processor->lock);
+        sync_mutex_unlock(&impl->processor->lock);
         return SALTS_EIO;
     }
     endpoint->binding = NULL;
@@ -970,7 +970,7 @@ int scxml_chttp_binding_destroy(scxml_chttp_binding *binding) {
     endpoint->access_uri[0] = '\0';
     endpoint->access_uri_size = 0u;
     --impl->processor->live_bindings;
-    cmeta_mutex_unlock(&impl->processor->lock);
+    sync_mutex_unlock(&impl->processor->lock);
     free(impl);
     binding->impl = NULL;
     return SALTS_OK;
@@ -987,7 +987,7 @@ bool scxml_chttp_processor_get_stats(
     if (processor == NULL || processor->impl == NULL || out_stats == NULL)
         return false;
     impl = (scxml_chttp_processor_impl *)processor->impl;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     for (index = 0u; index < impl->config.endpoint_capacity; ++index) {
         const scxml_chttp_binding_impl *binding = impl->endpoints[index].binding;
         if (binding != NULL) {
@@ -1011,6 +1011,6 @@ bool scxml_chttp_processor_get_stats(
         .outbound_references = outbound_references,
         .running = impl->state == SCXML_CHTTP_PROCESSOR_RUNNING,
         .stopping = impl->state == SCXML_CHTTP_PROCESSOR_STOPPING};
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return true;
 }

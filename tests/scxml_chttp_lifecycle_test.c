@@ -4,9 +4,9 @@
 
 #include <cflow/executor.h>
 #include <tinytest.h>
-#include <salts/error_codes.h>
-#include <salts/clock.h>
-#include <salts/thread.h>
+#include <core/error_codes.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -470,10 +470,10 @@ spec("TurboSCXML CHTTP processor and binding lifecycle") {
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_OK);
         check_equal(scxml_chttp_processor_start(&processor), SALTS_OK);
         scxml_chttp_test_delay_next_worker_exit(250u);
-        started_ms = cmeta_monotonic_ms();
+        started_ms = monotonic_ms();
         check_equal(scxml_chttp_processor_stop(&processor, 1u),
                     SALTS_ETIMEDOUT);
-        check(cmeta_monotonic_ms() - started_ms < 200u);
+        check(monotonic_ms() - started_ms < 200u);
         check_equal(scxml_chttp_processor_stop(&processor, 1000u), SALTS_OK);
         check_equal(scxml_chttp_processor_destroy(&processor), SALTS_OK);
     }

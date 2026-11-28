@@ -1,8 +1,8 @@
 #include <scxml/cnet_domain_fence.h>
 
 #include <cnet/cnet.h>
-#include <salts/clock.h>
-#include <salts/thread.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 #include <tinytest.h>
 
 #include <stdatomic.h>
@@ -168,10 +168,10 @@ typedef struct concurrent_publication {
 
 static int owner_admission_pause(void *user) {
     concurrent_publication *race = (concurrent_publication *)user;
-    const uint64_t deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+    const uint64_t deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
     atomic_store_explicit(&race->entered, 1, memory_order_release);
     while (atomic_load_explicit(&race->finished, memory_order_acquire) == 0 &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
         /* Controlled bounded overlap; no foreign write to fence state. */
     }
     return atomic_load_explicit(&race->finished, memory_order_acquire)
@@ -180,9 +180,9 @@ static int owner_admission_pause(void *user) {
 
 static void foreign_publication_thread(void *arg) {
     concurrent_publication *race = (concurrent_publication *)arg;
-    const uint64_t deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+    const uint64_t deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
     while (atomic_load_explicit(&race->entered, memory_order_acquire) == 0 &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     if (atomic_load_explicit(&race->entered, memory_order_acquire))
         race->foreign_status = scxml_cnet_domain_fence_activate(
@@ -243,8 +243,8 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         options.uri = uri;
         options.observer = sender_observer;
         check_equal(cnet_connect(&sender, &options, &outgoing), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
-        while (!send_probe.connected && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+        while (!send_probe.connected && monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
         check_true(send_probe.connected);
         check_equal(cnet_listener_wait(
@@ -252,8 +252,8 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_equal(ready, 1);
         check_equal(cnet_listener_accept(
             &listener, &receiver, &receiver_observer, &incoming), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
-        while (!recv_probe.connected && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+        while (!recv_probe.connected && monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
         check_true(recv_probe.connected);
         check_equal(cnet_receive(&receiver, incoming, 2u), SALTS_OK);
@@ -290,9 +290,9 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
 
         /* Old completion remains authoritative under the original CNet
            connection/request identity, even after its generation was fenced. */
-        deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
         while ((send_probe.completed < 2u || recv_probe.used < 2u) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
         }
@@ -338,9 +338,9 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
 
         check_equal(cnet_close(&sender, outgoing), SALTS_OK);
         check_equal(cnet_close(&receiver, incoming), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
         while ((!send_probe.terminal || !recv_probe.terminal) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
         }
@@ -357,7 +357,7 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         scxml_cnet_domain_fence fence = {0};
         scxml_cnet_domain_fence_stats stats = {0};
         concurrent_publication race = {0};
-        cmeta_thread_t thread = NULL;
+        sync_thread_t thread = NULL;
         atomic_init(&race.entered, 0);
         atomic_init(&race.finished, 0);
         race.fence = &fence;
@@ -366,12 +366,12 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
             &fence, UINT64_C(11)), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_attach(
             &fence, UINT64_C(12)), SALTS_OK);
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &thread, foreign_publication_thread, &race), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_try_submit(
             &fence, UINT64_C(11), owner_admission_pause, &race), SALTS_OK);
-        check_equal(cmeta_thread_join(&thread), SALTS_OK);
-        cmeta_thread_destroy(&thread);
+        check_equal(sync_thread_join(&thread), SALTS_OK);
+        sync_thread_destroy(&thread);
         check_equal(race.foreign_status, SALTS_EINVAL);
         check_true(scxml_cnet_domain_fence_get_stats(&fence, &stats));
         check_equal(stats.current_generation, UINT64_C(11));
@@ -520,8 +520,8 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
             options.uri = uri;
             options.observer = sender_observer;
             check_equal(cnet_connect(&sender, &options, &outbound), SALTS_OK);
-            deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
-            while (!send_probe.connected && cmeta_monotonic_ms() < deadline)
+            deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+            while (!send_probe.connected && monotonic_ms() < deadline)
                 check_equal(cnet_client_poll(
                     &sender, 1u, &events), SALTS_OK);
             check_true(send_probe.connected);
@@ -530,8 +530,8 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
             check_equal(ready, 1);
             check_equal(cnet_listener_accept(
                 &listener, &receiver, &receiver_observer, &inbound), SALTS_OK);
-            deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
-            while (!recv_probe.connected && cmeta_monotonic_ms() < deadline)
+            deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+            while (!recv_probe.connected && monotonic_ms() < deadline)
                 check_equal(cnet_client_poll(
                     &receiver, 1u, &events), SALTS_OK);
             check_true(recv_probe.connected);
@@ -552,9 +552,9 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
                 &fence, current, check_quiescence, &owner_ready), SALTS_EBUSY);
             check_equal(scxml_cnet_domain_fence_destroy(&fence), SALTS_EBUSY);
 
-            deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+            deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
             while ((send_probe.completed != 1u || recv_probe.used != 1u) &&
-                   cmeta_monotonic_ms() < deadline) {
+                   monotonic_ms() < deadline) {
                 check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
                 check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             }
@@ -566,9 +566,9 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
 
             check_equal(cnet_close(&sender, outbound), SALTS_OK);
             check_equal(cnet_close(&receiver, inbound), SALTS_OK);
-            deadline = cmeta_monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+            deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
             while ((!send_probe.terminal || !recv_probe.terminal) &&
-                   cmeta_monotonic_ms() < deadline) {
+                   monotonic_ms() < deadline) {
                 check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
                 check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             }
@@ -596,14 +596,14 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         scxml_cnet_domain_fence fence = {0};
         scxml_cnet_domain_fence_stats stats = {0};
         foreign_owner_attempt ctx = {0};
-        cmeta_thread_t thread = NULL;
+        sync_thread_t thread = NULL;
         check_equal(scxml_cnet_domain_fence_init(&fence), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_attach(
             &fence, UINT64_C(11)), SALTS_OK);
         ctx.fence = &fence;
-        check_equal(cmeta_thread_create(&thread, foreign_thread, &ctx), SALTS_OK);
-        check_equal(cmeta_thread_join(&thread), SALTS_OK);
-        cmeta_thread_destroy(&thread);
+        check_equal(sync_thread_create(&thread, foreign_thread, &ctx), SALTS_OK);
+        check_equal(sync_thread_join(&thread), SALTS_OK);
+        sync_thread_destroy(&thread);
         check_equal(ctx.status, SALTS_EINVAL);
         /* A rejected CNet command retains no native resource or Component
            generation lease. It cannot be reported as an accepted send. */

@@ -2,8 +2,8 @@
 
 #include <cflow/clock.h>
 #include <cflow/executor.h>
-#include <salts/clock.h>
-#include <salts/thread.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 #include <tinytest.h>
 
 #include <stdint.h>
@@ -48,12 +48,12 @@ typedef struct delayed_aba_worker {
 static void reuse_delayed_row_from_other_thread(void *user) {
     delayed_aba_worker *race = (delayed_aba_worker *)user;
     cflow_statechart_effect_ticket next = {0};
-    const uint64_t deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+    const uint64_t deadline = monotonic_ms() + UINT64_C(5000);
     race->release_status = SALTS_ETIMEDOUT;
     race->prepare_status = SALTS_EINVAL;
     atomic_store_explicit(&race->ready, 1, memory_order_release);
     while (!atomic_load_explicit(&race->fire, memory_order_acquire) &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     if (!atomic_load_explicit(&race->fire, memory_order_acquire))
         return;
@@ -396,7 +396,7 @@ spec("Bounded CFlow-clock Host delayed send and sendid cancellation") {
         cflow_statechart_effect_ticket stale_cancel = {0};
         cflow_statechart_effect_ticket fresh_cancel = {0};
         delayed_aba_worker race = {0};
-        cmeta_thread_t worker = NULL;
+        sync_thread_t worker = NULL;
         uint64_t deadline;
 
         check_true(cflow_clock_virtual_init(&clock, (cflow_instant){0u}));
@@ -437,19 +437,19 @@ spec("Bounded CFlow-clock Host delayed send and sendid cancellation") {
         atomic_init(&race.ready, 0);
         atomic_init(&race.fire, 0);
         atomic_init(&race.published, 0);
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &worker, reuse_delayed_row_from_other_thread, &race),
             SALTS_OK);
-        deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+        deadline = monotonic_ms() + UINT64_C(5000);
         while (!atomic_load_explicit(&race.ready, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
         }
         check_equal(atomic_load_explicit(
             &race.ready, memory_order_acquire), 1);
         atomic_store_explicit(&race.fire, 1, memory_order_release);
         stale_cancel.commit(stale_cancel.user);
-        check_equal(cmeta_thread_join(&worker), SALTS_OK);
-        cmeta_thread_destroy(&worker);
+        check_equal(sync_thread_join(&worker), SALTS_OK);
+        sync_thread_destroy(&worker);
         check_equal(race.release_status, SALTS_OK);
         check_equal(race.prepare_status, SALTS_OK);
         check_true(race.cancelled_rows <= (size_t)1u);
@@ -496,29 +496,29 @@ spec("Bounded CFlow-clock Host delayed send and sendid cancellation") {
             atomic_store_explicit(&race.fire, 0, memory_order_release);
             atomic_store_explicit(&race.published, 0, memory_order_release);
             race.cancelled_rows = 0u;
-            check_equal(cmeta_thread_create(
+            check_equal(sync_thread_create(
                 &worker, reuse_delayed_row_from_other_thread, &race),
                 SALTS_OK);
-            deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+            deadline = monotonic_ms() + UINT64_C(5000);
             while (!atomic_load_explicit(
                        &race.ready, memory_order_acquire) &&
-                   cmeta_monotonic_ms() < deadline) {
+                   monotonic_ms() < deadline) {
             }
             check_equal(atomic_load_explicit(
                 &race.ready, memory_order_acquire), 1);
             atomic_store_explicit(&race.fire, 1, memory_order_release);
-            deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+            deadline = monotonic_ms() + UINT64_C(5000);
             while (!atomic_load_explicit(
                        &race.published, memory_order_acquire) &&
-                   cmeta_monotonic_ms() < deadline) {
+                   monotonic_ms() < deadline) {
             }
             check_equal(atomic_load_explicit(
                 &race.published, memory_order_acquire), 1);
             /* The worker MUST have cancelled the old row and committed its
                replacement before this old ticket can inspect the reused row. */
             stale_again.commit(stale_again.user);
-            check_equal(cmeta_thread_join(&worker), SALTS_OK);
-            cmeta_thread_destroy(&worker);
+            check_equal(sync_thread_join(&worker), SALTS_OK);
+            sync_thread_destroy(&worker);
             check_equal(race.release_status, SALTS_OK);
             check_equal(race.prepare_status, SALTS_OK);
             check_equal(race.cancelled_rows, (size_t)1u);

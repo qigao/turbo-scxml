@@ -2,7 +2,7 @@
 #include "voicexml_allocator.h"
 #include "voicexml_cmeta_internal.h"
 
-#include <tstr.h>
+#include <core/tstr.h>
 #include <math.h>
 #include <string.h>
 

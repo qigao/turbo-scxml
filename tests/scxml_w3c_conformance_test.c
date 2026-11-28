@@ -7,7 +7,7 @@
 #include <cmeta/data.h>
 #include <cmeta_cmeta_data.h>
 #include <cstl/typed.h>
-#include <tlog.h>
+#include <core/tlog.h>
 
 #include "tinytest.h"
 
@@ -17,10 +17,10 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(TURBOSCXML_TEST_CHTTP_EVENT_IO)
-#include <salts/clock.h>
-#include <salts/error_codes.h>
+#include <core/clock.h>
+#include <core/error_codes.h>
 #endif
-#include <salts/thread.h>
+#include <threads/threads.h>
 
 #define W3C_FIXTURE_PATH_CAPACITY 512u
 #define W3C_MANIFEST_ROW_CAPACITY 256u
@@ -1370,7 +1370,7 @@ static scxml_adapter_status w3c_capture_cmeta_send(
 static void w3c_block_executor(void *user) {
     w3c_executor_blocker *blocker = (w3c_executor_blocker *)user;
     atomic_store(&blocker->entered, true);
-    while (!atomic_load(&blocker->release)) cmeta_thread_yield();
+    while (!atomic_load(&blocker->release)) sync_thread_yield();
 }
 
 static bool w3c_admit_external_event(
@@ -2418,7 +2418,7 @@ static bool run_w3c_copy_fixture(const char *fixture_name) {
             &receiver_executor, w3c_block_executor, &blocker) !=
         CFLOW_ADMISSION_ACCEPTED)
         goto cleanup;
-    while (!atomic_load(&blocker.entered)) cmeta_thread_yield();
+    while (!atomic_load(&blocker.entered)) sync_thread_yield();
     metadata.data = (scxml_content_view){
         .kind = SCXML_CONTENT_CMETA,
         .schema = &w3c_copy_payload_desc,
@@ -3843,7 +3843,7 @@ static bool run_w3c_cmeta_fixture_with_schema(
                 &executor, w3c_block_executor, &blocker) !=
             CFLOW_ADMISSION_ACCEPTED)
             goto cleanup;
-        while (!atomic_load(&blocker.entered)) cmeta_thread_yield();
+        while (!atomic_load(&blocker.entered)) sync_thread_yield();
     }
     if (options != NULL && options->external_event != NULL) {
         if (!w3c_admit_external_event(
@@ -5355,7 +5355,7 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
     if (strcmp(fixture_name, "test513.scxml") == 0)
         probe.manual_status = w3c_chttp_post(
             &probe, "_scxmleventname=test&key1=value1");
-    deadline = cmeta_monotonic_ms() + UINT64_C(3000);
+    deadline = monotonic_ms() + UINT64_C(3000);
     do {
         if (!cflow_executor_wait_idle(&probe.executor)) goto cleanup;
         if (probe.downstream_ready > probe.downstream_delivered) {
@@ -5372,8 +5372,8 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
         if (session_stats.done && probe.result.commits == 1u &&
             (!expects_egress || processor_stats.egress_completed == 1u))
             break;
-        cmeta_sleep_ms(1u);
-    } while (cmeta_monotonic_ms() < deadline);
+        sleep_ms(1u);
+    } while (monotonic_ms() < deadline);
     if (!session_stats.done || probe.result.commits != 1u ||
         session_stats.errored ||
         !cflow_executor_wait_idle(&probe.executor))
@@ -5385,12 +5385,12 @@ cleanup:
         chttp_client_destroy(&probe.client, 1000u) != SALTS_OK)
         cleaned = false;
     if (session_initialized) {
-        deadline = cmeta_monotonic_ms() + UINT64_C(2000);
+        deadline = monotonic_ms() + UINT64_C(2000);
         do {
             status = (int)scxml_session_destroy(&probe.session);
             if (status == CFLOW_STATECHART_INSTANCE_OK) break;
-            cmeta_sleep_ms(1u);
-        } while (cmeta_monotonic_ms() < deadline);
+            sleep_ms(1u);
+        } while (monotonic_ms() < deadline);
         if (status != CFLOW_STATECHART_INSTANCE_OK) cleaned = false;
     } else if (probe.binding.impl != NULL) {
         scxml_chttp_binding_event_io_adapter(&probe.binding)->close(

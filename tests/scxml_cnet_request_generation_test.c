@@ -10,10 +10,10 @@
 #endif
 
 #include <cnet/cnet.h>
-#include <salts/clock.h>
-#include <salts/native_io.h>
-#include <salts/native_io_ace_token.h>
-#include <salts/thread.h>
+#include <core/clock.h>
+#include <native_io.h>
+#include <cmeta/native_io_ace_token.h>
+#include <threads/threads.h>
 #include <tinytest.h>
 
 #include <stdatomic.h>
@@ -480,10 +480,10 @@ typedef struct native_cancel_producer {
 
 static void native_cancel_write_peer(void *user) {
     native_cancel_producer *race = (native_cancel_producer *)user;
-    const uint64_t deadline = cmeta_monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
+    const uint64_t deadline = monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
     atomic_store_explicit(&race->ready, 1, memory_order_release);
     while (!atomic_load_explicit(&race->fire, memory_order_acquire) &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     if (!atomic_load_explicit(&race->fire, memory_order_acquire)) {
         atomic_store_explicit(&race->written, -1, memory_order_release);
@@ -545,9 +545,9 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         check_equal(cnet_listener_connect_endpoint(
             &outbound, &client, &remote, &bound_observer, &connection), SALTS_OK);
         check_null(outbound.impl);
-        deadline = cmeta_monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
         while (!probe.connected && !probe.failed &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(external_progress(
                 &client, &io, 1u, (native_io_request){0}, NULL, NULL), SALTS_OK);
         }
@@ -555,8 +555,8 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         check_false(probe.failed);
 
         check_equal(submit_one(&client, connection, value++, &first), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
-        while (probe.sends < 1u && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
+        while (probe.sends < 1u && monotonic_ms() < deadline)
             check_equal(external_progress(
                 &client, &io, 1u, first, &old_packet, &captured), SALTS_OK);
         check_true(captured);
@@ -589,9 +589,9 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
                 check_equal(stats.active_requests, (size_t)1u);
                 reused = true;
             }
-            deadline = cmeta_monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
+            deadline = monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
             while (probe.sends == old_sends &&
-                   !probe.terminal && cmeta_monotonic_ms() < deadline)
+                   !probe.terminal && monotonic_ms() < deadline)
                 check_equal(external_progress(
                     &client, &io, 1u, next, NULL, NULL), SALTS_OK);
             check_equal(probe.sends, old_sends + 1u);
@@ -605,8 +605,8 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         check_true(reused);
         check_equal(probe.bytes, probe.sends);
         check_equal(cnet_close(&client, connection), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
-        while (!probe.terminal && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
+        while (!probe.terminal && monotonic_ms() < deadline)
             check_equal(external_progress(
                 &client, &io, 1u, (native_io_request){0}, NULL, NULL), SALTS_OK);
         check_true(probe.terminal);
@@ -1381,7 +1381,7 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         native_io_backend_stats stats = {0};
         native_io_operation operation = {0};
         native_cancel_producer race = {0};
-        cmeta_thread_t thread = NULL;
+        sync_thread_t thread = NULL;
         native_race_socket sockets[2] = {
             NATIVE_RACE_INVALID_SOCKET, NATIVE_RACE_INVALID_SOCKET
         };
@@ -1415,11 +1415,11 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         atomic_init(&race.written, 0);
         race.peer = sockets[1];
         race.byte = 'A';
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &thread, native_cancel_write_peer, &race), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + REQUEST_TEST_TIMEOUT_MS;
         while (!atomic_load_explicit(&race.ready, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
         }
         check_equal(atomic_load_explicit(
             &race.ready, memory_order_acquire), 1);
@@ -1431,8 +1431,8 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
            buffer and caller-owned association remain live until observe. */
         check_true(first_act.active);
         check_equal(first_context.settled, (size_t)0u);
-        check_equal(cmeta_thread_join(&thread), SALTS_OK);
-        cmeta_thread_destroy(&thread);
+        check_equal(sync_thread_join(&thread), SALTS_OK);
+        sync_thread_destroy(&thread);
         check_equal(atomic_load_explicit(
             &race.written, memory_order_acquire), 1);
         check_equal(native_io_backend_release_socket(&io, endpoint),

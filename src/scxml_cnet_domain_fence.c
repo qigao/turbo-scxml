@@ -1,6 +1,6 @@
 #include <scxml/cnet_domain_fence.h>
 
-#include <salts/thread.h>
+#include <threads/threads.h>
 
 #include <stdlib.h>
 
@@ -28,7 +28,7 @@ static scxml_cnet_domain_fence_impl *fence_impl(
 
 static int check_owner(const scxml_cnet_domain_fence_impl *impl) {
     return impl != NULL &&
-        impl->owner_thread == cmeta_thread_current_token()
+        impl->owner_thread == sync_thread_current_token()
         ? SALTS_OK : SALTS_EINVAL;
 }
 
@@ -42,7 +42,7 @@ int scxml_cnet_domain_fence_init(scxml_cnet_domain_fence *fence) {
     scxml_cnet_domain_fence_impl *impl;
     const void *owner;
     if (fence == NULL || fence->impl != NULL) return SALTS_EINVAL;
-    owner = cmeta_thread_current_token();
+    owner = sync_thread_current_token();
     if (owner == NULL) return SALTS_EINVAL;
     impl = (scxml_cnet_domain_fence_impl *)calloc(1u, sizeof(*impl));
     if (impl == NULL) return SALTS_ENOMEM;

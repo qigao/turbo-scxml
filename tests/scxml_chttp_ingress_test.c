@@ -2,8 +2,8 @@
 
 #include <cflow/executor.h>
 #include <tinytest.h>
-#include <salts/error_codes.h>
-#include <salts/thread.h>
+#include <core/error_codes.h>
+#include <threads/threads.h>
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -184,7 +184,7 @@ static scxml_chttp_decode_status test_decode(
     probe->entries = ingress->entry_count;
     if (atomic_load(&probe->block)) {
         atomic_store(&probe->entered, true);
-        while (!atomic_load(&probe->release)) cmeta_thread_yield();
+        while (!atomic_load(&probe->release)) sync_thread_yield();
     }
     if (probe->status != SCXML_CHTTP_DECODE_OK) return probe->status;
     if (!probe->return_cmeta) {
@@ -206,7 +206,7 @@ static scxml_chttp_decode_status test_decode(
 static void block_executor(void *user) {
     executor_blocker *blocker = (executor_blocker *)user;
     atomic_store(&blocker->entered, true);
-    while (!atomic_load(&blocker->release)) cmeta_thread_yield();
+    while (!atomic_load(&blocker->release)) sync_thread_yield();
 }
 
 static bool split_access_uri(ingress_fixture *fixture) {
@@ -408,7 +408,7 @@ spec("TurboSCXML CHTTP ingress") {
         check_equal(cflow_executor_try_post(
                         &fixture.executor, block_executor, &blocker),
                     CFLOW_ADMISSION_ACCEPTED);
-        while (!atomic_load(&blocker.entered)) cmeta_thread_yield();
+        while (!atomic_load(&blocker.entered)) sync_thread_yield();
         check_equal(post(&fixture, fixture.target,
                         "application/x-www-form-urlencoded", "param1=2"),
                     204u);
@@ -440,7 +440,7 @@ spec("TurboSCXML CHTTP ingress") {
         check_equal(cflow_executor_try_post(
                         &cmeta.executor, block_executor, &cmeta_blocker),
                     CFLOW_ADMISSION_ACCEPTED);
-        while (!atomic_load(&cmeta_blocker.entered)) cmeta_thread_yield();
+        while (!atomic_load(&cmeta_blocker.entered)) sync_thread_yield();
         check_equal(post(&cmeta, cmeta.target,
                         "application/x-www-form-urlencoded", "param1=2"),
                     204u);
@@ -455,7 +455,7 @@ spec("TurboSCXML CHTTP ingress") {
         check_equal(cflow_executor_try_post(
                         &raw.executor, block_executor, &raw_blocker),
                     CFLOW_ADMISSION_ACCEPTED);
-        while (!atomic_load(&raw_blocker.entered)) cmeta_thread_yield();
+        while (!atomic_load(&raw_blocker.entered)) sync_thread_yield();
         check_equal(post_bytes(&raw, raw.target,
                         "text/plain; charset=utf-8",
                         raw_body, sizeof(raw_body) - 1u), 204u);
@@ -519,21 +519,21 @@ spec("TurboSCXML CHTTP ingress") {
     it("keeps session destruction behind an active decoder callback") {
         ingress_fixture fixture;
         blocking_call call = {0};
-        cmeta_thread_t http_thread = NULL;
+        sync_thread_t http_thread = NULL;
         check_true(fixture_init(&fixture, true, true, false));
         call.fixture = &fixture;
         atomic_store(&fixture.decode.block, true);
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
                         &http_thread, blocking_http, &call), SALTS_OK);
         {
-            const uint64_t deadline = cmeta_monotonic_ms() + 2000u;
+            const uint64_t deadline = monotonic_ms() + 2000u;
             while (!atomic_load(&fixture.decode.entered) &&
-                   !atomic_load(&call.done) && cmeta_monotonic_ms() < deadline)
-                cmeta_thread_yield();
+                   !atomic_load(&call.done) && monotonic_ms() < deadline)
+                sync_thread_yield();
             if (!atomic_load(&fixture.decode.entered)) {
                 atomic_store(&fixture.decode.release, true);
-                (void)cmeta_thread_join(&http_thread);
-                cmeta_thread_destroy(&http_thread);
+                (void)sync_thread_join(&http_thread);
+                sync_thread_destroy(&http_thread);
                 fixture_destroy(&fixture);
                 check_true(atomic_load(&fixture.decode.entered));
             }
@@ -542,8 +542,8 @@ spec("TurboSCXML CHTTP ingress") {
                     CFLOW_STATECHART_INSTANCE_WOULD_BLOCK);
         check_not_null(fixture.session.impl);
         atomic_store(&fixture.decode.release, true);
-        check_equal(cmeta_thread_join(&http_thread), SALTS_OK);
-        cmeta_thread_destroy(&http_thread);
+        check_equal(sync_thread_join(&http_thread), SALTS_OK);
+        sync_thread_destroy(&http_thread);
         check_equal(call.status, 410u);
         check_equal(scxml_session_destroy(&fixture.session),
                     CFLOW_STATECHART_INSTANCE_OK);

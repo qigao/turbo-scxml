@@ -2,7 +2,7 @@
 #include <voicexml/script_resource.h>
 #include <voicexml/dialog_manager.h>
 #include <cmeta/data_reflect.h>
-#include <tstr.h>
+#include <core/tstr.h>
 
 #include "tinytest.h"
 #include "voicexml_internal.h"
