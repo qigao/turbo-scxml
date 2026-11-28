@@ -1,4 +1,4 @@
-#include <salts/plugin.h>
+#include <cmeta/plugin.h>
 #include <scxml/provider.h>
 
 #include <string.h>
