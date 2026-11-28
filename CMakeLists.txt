@@ -22,106 +22,28 @@ if(ENABLE_SANITIZER_ADDRESS)
   endif()
 endif()
 
-if(NOT DEFINED ENV{SALTS_ROOT}
-   OR "$ENV{SALTS_ROOT}" STREQUAL "")
-  message(FATAL_ERROR
-    "SALTS_ROOT must name the installed Salts profile")
-endif()
-file(TO_CMAKE_PATH "$ENV{SALTS_ROOT}" SALTS_ROOT_PATH)
-if(NOT IS_DIRECTORY "${SALTS_ROOT_PATH}")
-  message(FATAL_ERROR
-    "SALTS_ROOT is not a directory: $ENV{SALTS_ROOT}")
-endif()
-
-unset(Salts_DIR CACHE)
-unset(Salts_DIR)
-find_package(Salts CONFIG REQUIRED
-  PATHS "${SALTS_ROOT_PATH}"
-  NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
-
-if(NOT DEFINED ENV{SALTS_UTILS_ROOT}
-   OR "$ENV{SALTS_UTILS_ROOT}" STREQUAL "")
-  message(FATAL_ERROR
-    "SALTS_UTILS_ROOT must name the installed SaltsUtils profile")
-endif()
-file(TO_CMAKE_PATH "$ENV{SALTS_UTILS_ROOT}" SALTS_UTILS_ROOT_PATH)
-if(NOT IS_DIRECTORY "${SALTS_UTILS_ROOT_PATH}")
-  message(FATAL_ERROR
-    "SALTS_UTILS_ROOT is not a directory: $ENV{SALTS_UTILS_ROOT}")
-endif()
-
-unset(SaltsUtils_DIR CACHE)
-unset(SaltsUtils_DIR)
+find_package(SaltsBase CONFIG REQUIRED
+  PATHS "$ENV{SALTS_BASE_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+find_package(CMeta CONFIG REQUIRED
+  PATHS "$ENV{CMETA_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 find_package(SaltsUtils CONFIG REQUIRED
-  PATHS "${SALTS_UTILS_ROOT_PATH}"
-  NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+  PATHS "$ENV{SALTS_UTILS_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 
-foreach(required_target IN ITEMS
-    Salts::CFlow
-    Salts::CMeta
-    Salts::CSerde
-    Salts::Core)
-  if(NOT TARGET ${required_target})
-    message(FATAL_ERROR
-      "Salts SDK does not provide required target: ${required_target}")
-  endif()
-endforeach()
-
-if(TURBOSCXML_ENABLE_PLUGIN AND NOT TARGET Salts::Plugin)
+if(TURBOSCXML_ENABLE_COMPONENT)
   message(FATAL_ERROR
-    "TURBOSCXML_ENABLE_PLUGIN requires Salts::Plugin")
-endif()
-if(TURBOSCXML_ENABLE_COMPONENT AND NOT TARGET Salts::ComponentPlugin)
-  message(FATAL_ERROR
-    "TURBOSCXML_ENABLE_COMPONENT requires Salts::ComponentPlugin")
+    "Legacy ComponentPlugin is not exported by the split CMeta SDK; migrate the bridge to CMeta::ACE before enabling it")
 endif()
 if(TURBOSCXML_ENABLE_CNET_EVENT_IO AND NOT TURBOSCXML_ENABLE_HOST)
-  message(FATAL_ERROR
-    "TURBOSCXML_ENABLE_CNET_EVENT_IO requires TURBOSCXML_ENABLE_HOST=ON")
+  message(FATAL_ERROR "CNet Event I/O requires TurboSCXML Host")
 endif()
-if(TURBOSCXML_ENABLE_CNET_EVENT_IO AND NOT TARGET Salts::CNet)
-  message(FATAL_ERROR
-    "TURBOSCXML_ENABLE_CNET_EVENT_IO requires Salts::CNet")
-endif()
-
-foreach(required_target IN ITEMS
-    Salts::XmlParser
-    Salts::QueryVM
-    Salts::DataBind)
-  if(NOT TARGET ${required_target})
-    message(FATAL_ERROR
-      "SaltsUtils SDK does not provide required target: ${required_target}")
-  endif()
-endforeach()
-
-if(TURBOSCXML_ENABLE_CHTTP_RESOURCE OR
+if(TURBOSCXML_ENABLE_CNET_EVENT_IO OR TURBOSCXML_ENABLE_CHTTP_RESOURCE OR
    TURBOSCXML_ENABLE_CHTTP_EVENT_IO)
-  if(NOT DEFINED ENV{CHTTP_ROOT}
-     OR "$ENV{CHTTP_ROOT}" STREQUAL "")
-    message(FATAL_ERROR
-      "CHTTP_ROOT must name the installed CHTTP profile")
-  endif()
-  file(TO_CMAKE_PATH "$ENV{CHTTP_ROOT}" CHTTP_ROOT_PATH)
-  if(NOT IS_DIRECTORY "${CHTTP_ROOT_PATH}")
-    message(FATAL_ERROR
-      "CHTTP_ROOT is not a directory: $ENV{CHTTP_ROOT}")
-  endif()
-
-  unset(Chttp_DIR CACHE)
-  unset(Chttp_DIR)
+  find_package(SaltsCNet CONFIG REQUIRED
+    PATHS "$ENV{SALTS_CNET_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+endif()
+if(TURBOSCXML_ENABLE_CHTTP_RESOURCE OR TURBOSCXML_ENABLE_CHTTP_EVENT_IO)
   find_package(Chttp CONFIG REQUIRED
-    PATHS "${CHTTP_ROOT_PATH}"
-    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
-
-  if(NOT TARGET CHttp::Client)
-    message(FATAL_ERROR
-      "The CHTTP package does not provide required target CHttp::Client")
-  endif()
-  if(TURBOSCXML_ENABLE_CHTTP_EVENT_IO AND
-     NOT TARGET CHttp::Server)
-    message(FATAL_ERROR
-      "The CHTTP package does not provide required target CHttp::Server")
-  endif()
+    PATHS "$ENV{CHTTP_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 endif()
 
 add_library(turbo_scxml_cmeta_runtime STATIC
@@ -138,7 +60,7 @@ target_compile_options(turbo_scxml_cmeta_runtime
     $<$<COMPILE_LANG_AND_ID:C,MSVC>:/experimental:c11atomics>)
 target_include_directories(turbo_scxml_cmeta_runtime
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(turbo_scxml_cmeta_runtime PRIVATE Salts::CMeta)
+target_link_libraries(turbo_scxml_cmeta_runtime PRIVATE CMeta::CMeta)
 
 add_library(turbo_scxml STATIC
   src/scxml_ast.c
@@ -172,8 +94,8 @@ target_include_directories(turbo_scxml
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(turbo_scxml
   PUBLIC
-    Salts::CFlow
-    Salts::CMeta
+    CMeta::CFlow
+    CMeta::CMeta
     Salts::CSerde
     Salts::XmlParser
     Salts::DataBind
@@ -184,7 +106,7 @@ target_link_libraries(turbo_scxml
 target_compile_definitions(turbo_scxml
   PUBLIC TURBOSCXML_HAS_QUICKJS=$<BOOL:${TURBOSCXML_ENABLE_QUICKJS}>)
 if(TURBOSCXML_ENABLE_QUICKJS)
-  find_package(qjs CONFIG REQUIRED)
+  find_package(qjs CONFIG REQUIRED NO_CMAKE_FIND_ROOT_PATH)
   add_library(turbo_quickjs_sandbox STATIC
     src/quickjs_sandbox.c)
   add_library(TurboSCXML::_QuickJSSandbox ALIAS
@@ -222,7 +144,7 @@ target_compile_definitions(turbo_quickjs_cmeta_bridge
 target_link_libraries(turbo_quickjs_cmeta_bridge
   PRIVATE
     TurboSCXML::_CMetaRuntime
-    Salts::CMeta)
+    CMeta::CMeta)
 if(TURBOSCXML_ENABLE_QUICKJS)
   target_link_libraries(turbo_quickjs_cmeta_bridge
     PRIVATE TurboSCXML::_QuickJSSandbox)
@@ -249,7 +171,7 @@ if(TURBOSCXML_ENABLE_PLUGIN)
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
   target_link_libraries(turbo_scxml_plugin
-    PUBLIC TurboSCXML::SCXML Salts::Plugin)
+    PUBLIC TurboSCXML::SCXML CMeta::Plugin)
 endif()
 
 if(TURBOSCXML_ENABLE_COMPONENT)
@@ -430,7 +352,7 @@ if(TURBOSCXML_ENABLE_QUICKJS)
   target_link_libraries(turbo_voicexml_quickjs
     PUBLIC
       TurboSCXML::VoiceXML
-      Salts::CMeta
+      CMeta::CMeta
     PRIVATE
       TurboSCXML::_QuickJSSandbox
       TurboSCXML::_QuickJSCMetaBridge
@@ -505,7 +427,7 @@ if(TURBOSCXML_ENABLE_VOICEXML_CMETA)
       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(turbo_voicexml_cmeta
-    PUBLIC TurboSCXML::VoiceXML Salts::CMeta
+    PUBLIC TurboSCXML::VoiceXML CMeta::CMeta
     PRIVATE
       Salts::DataBind
       Salts::QueryVM
@@ -623,16 +545,16 @@ if(BUILD_TESTING)
       TURBOSCXML_QUICKJS_TRACE_FAILURES=1)
   endif()
   get_target_property(
-    CFLOW_PUBLIC_LINKS Salts::CFlow INTERFACE_LINK_LIBRARIES)
+    CFLOW_PUBLIC_LINKS CMeta::CFlow INTERFACE_LINK_LIBRARIES)
   if(CFLOW_PUBLIC_LINKS MATCHES "XmlParser|cxml|CSerde|SCXML")
     message(FATAL_ERROR
-      "Salts::CFlow must remain independent of XML, CSerde, and SCXML")
+      "CMeta::CFlow must remain independent of XML, CSerde, and SCXML")
   endif()
 
   get_target_property(
     TURBOSCXML_PUBLIC_LINKS turbo_scxml INTERFACE_LINK_LIBRARIES)
   set(TURBOSCXML_EXPECTED_LINKS
-    "Salts::CFlow;Salts::CMeta;Salts::CSerde;Salts::XmlParser;Salts::DataBind;$<LINK_ONLY:Salts::Core>;$<LINK_ONLY:Salts::QueryVM>;$<LINK_ONLY:TurboSCXML::_CMetaRuntime>")
+    "CMeta::CFlow;CMeta::CMeta;Salts::CSerde;Salts::XmlParser;Salts::DataBind;$<LINK_ONLY:Salts::Core>;$<LINK_ONLY:Salts::QueryVM>;$<LINK_ONLY:TurboSCXML::_CMetaRuntime>")
   if(TURBOSCXML_ENABLE_QUICKJS)
     string(APPEND TURBOSCXML_EXPECTED_LINKS
       ";$<LINK_ONLY:TurboSCXML::_QuickJSSandbox>")
@@ -651,7 +573,7 @@ if(BUILD_TESTING)
     TURBOSCXML_QUICKJS_CMETA_BRIDGE_LINKS
     turbo_quickjs_cmeta_bridge INTERFACE_LINK_LIBRARIES)
   set(TURBOSCXML_QUICKJS_CMETA_BRIDGE_EXPECTED
-    "$<LINK_ONLY:TurboSCXML::_CMetaRuntime>;$<LINK_ONLY:Salts::CMeta>")
+    "$<LINK_ONLY:TurboSCXML::_CMetaRuntime>;$<LINK_ONLY:CMeta::CMeta>")
   if(TURBOSCXML_ENABLE_QUICKJS)
     string(APPEND TURBOSCXML_QUICKJS_CMETA_BRIDGE_EXPECTED
       ";$<LINK_ONLY:TurboSCXML::_QuickJSSandbox>")
@@ -671,7 +593,7 @@ if(BUILD_TESTING)
       TURBOSCXML_PLUGIN_PUBLIC_LINKS
       turbo_scxml_plugin INTERFACE_LINK_LIBRARIES)
     if(NOT TURBOSCXML_PLUGIN_PUBLIC_LINKS STREQUAL
-       "TurboSCXML::SCXML;Salts::Plugin")
+       "TurboSCXML::SCXML;CMeta::Plugin")
       message(FATAL_ERROR
         "TurboSCXML::Plugin dependency contract changed")
     endif()
@@ -739,7 +661,7 @@ if(BUILD_TESTING)
       TURBOVOICEXML_QUICKJS_PUBLIC_LINKS
       turbo_voicexml_quickjs INTERFACE_LINK_LIBRARIES)
     if(NOT TURBOVOICEXML_QUICKJS_PUBLIC_LINKS STREQUAL
-       "TurboSCXML::VoiceXML;Salts::CMeta;$<LINK_ONLY:TurboSCXML::_QuickJSSandbox>;$<LINK_ONLY:TurboSCXML::_QuickJSCMetaBridge>;$<LINK_ONLY:TurboSCXML::VoiceXMLScriptResource>")
+       "TurboSCXML::VoiceXML;CMeta::CMeta;$<LINK_ONLY:TurboSCXML::_QuickJSSandbox>;$<LINK_ONLY:TurboSCXML::_QuickJSCMetaBridge>;$<LINK_ONLY:TurboSCXML::VoiceXMLScriptResource>")
       message(FATAL_ERROR
         "TurboSCXML::VoiceXMLQuickJS dependency contract changed")
     endif()
@@ -775,7 +697,7 @@ if(BUILD_TESTING)
       TURBOVOICEXML_CMETA_PUBLIC_LINKS
       turbo_voicexml_cmeta INTERFACE_LINK_LIBRARIES)
     if(NOT TURBOVOICEXML_CMETA_PUBLIC_LINKS STREQUAL
-       "TurboSCXML::VoiceXML;Salts::CMeta;$<LINK_ONLY:Salts::DataBind>;$<LINK_ONLY:Salts::QueryVM>;$<LINK_ONLY:TurboSCXML::_CMetaRuntime>")
+       "TurboSCXML::VoiceXML;CMeta::CMeta;$<LINK_ONLY:Salts::DataBind>;$<LINK_ONLY:Salts::QueryVM>;$<LINK_ONLY:TurboSCXML::_CMetaRuntime>")
       message(FATAL_ERROR
         "TurboSCXML::VoiceXMLCMeta dependency contract changed")
     endif()
@@ -794,7 +716,7 @@ if(BUILD_TESTING)
     TURBOSCXML_CMETA_RUNTIME_PUBLIC_LINKS
     turbo_scxml_cmeta_runtime INTERFACE_LINK_LIBRARIES)
   if(NOT TURBOSCXML_CMETA_RUNTIME_PUBLIC_LINKS STREQUAL
-     "$<LINK_ONLY:Salts::CMeta>")
+     "$<LINK_ONLY:CMeta::CMeta>")
     message(FATAL_ERROR
       "TurboSCXML::_CMetaRuntime dependency contract changed")
   endif()
