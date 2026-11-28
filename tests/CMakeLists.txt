@@ -58,7 +58,7 @@ set_target_properties(voicexml_cmeta_scope_test PROPERTIES
 target_include_directories(voicexml_cmeta_scope_test PRIVATE
   ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(voicexml_cmeta_scope_test PRIVATE
-  TurboSCXML::_CMetaRuntime Salts::TinyTest)
+  TurboSCXML::_CMetaRuntime CMeta::CMeta Salts::TinyTest)
 add_test(NAME voicexml_cmeta_scope_test COMMAND voicexml_cmeta_scope_test)
 
 add_executable(
@@ -88,7 +88,7 @@ target_compile_definitions(voicexml_cmeta_program_test PRIVATE
 target_include_directories(voicexml_cmeta_program_test PRIVATE
   ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(voicexml_cmeta_program_test PRIVATE
-  TurboSCXML::VoiceXMLCMeta Salts::TinyTest)
+  TurboSCXML::VoiceXMLCMeta Salts::DataBind Salts::TinyTest)
 add_test(NAME voicexml_cmeta_program_test COMMAND voicexml_cmeta_program_test)
 
 add_executable(
@@ -103,7 +103,7 @@ target_compile_definitions(voicexml_cmeta_session_test PRIVATE
 target_include_directories(voicexml_cmeta_session_test PRIVATE
   ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(voicexml_cmeta_session_test PRIVATE
-  TurboSCXML::VoiceXMLCMeta Salts::TinyTest)
+  TurboSCXML::VoiceXMLCMeta Salts::DataBind Salts::TinyTest)
 add_test(NAME voicexml_cmeta_session_test COMMAND voicexml_cmeta_session_test)
 
 add_executable(
@@ -504,7 +504,7 @@ if(TURBOSCXML_ENABLE_QUICKJS)
     target_include_directories(voicexml_quickjs_fia_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(voicexml_quickjs_fia_test PRIVATE
       turbo_voicexml_quickjs_fia TurboSCXML::VoiceXMLCMeta
-      TurboSCXML::_QuickJSSandbox Salts::TinyTest)
+      TurboSCXML::_QuickJSSandbox Salts::DataBind Salts::TinyTest)
     add_test(NAME voicexml_quickjs_fia_test COMMAND voicexml_quickjs_fia_test)
     set_tests_properties(voicexml_quickjs_fia_test PROPERTIES TIMEOUT 30)
     turboscxml_add_test(voicexml_dialog_quickjs_fia_test voicexml_dialog_cmeta_test.c
@@ -550,7 +550,7 @@ if(TURBOSCXML_ENABLE_QUICKJS)
   target_link_libraries(quickjs_cmeta_bridge_test PRIVATE
     TurboSCXML::_QuickJSCMetaBridge
     TurboSCXML::_QuickJSSandbox
-    Salts::TinyTest)
+    CMeta::CMeta Salts::TinyTest)
   add_test(NAME quickjs_cmeta_bridge_test COMMAND quickjs_cmeta_bridge_test)
 endif()
 

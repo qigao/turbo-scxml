@@ -130,7 +130,7 @@ jobs:
       - name: Configure full language and transport graph
         run: bash cmake/ci/configure-native.sh build/native
       - name: Build native graph
-        run: cmake --build build/native
+        run: cmake --build build/native -- -k 0
       - name: Execute repository regression and W3C tests
         if: matrix.tests
         run: ctest --test-dir build/native --output-on-failure --no-tests=error --output-junit ctest.xml
