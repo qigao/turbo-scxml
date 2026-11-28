@@ -329,7 +329,7 @@ typedef struct vxml_cmeta_declaration_row {
     const char *name;
     size_t name_size;
     size_t expression;
-    salts_xml_location location;
+    xml_location location;
 } vxml_cmeta_declaration_row;
 
 typedef enum vxml_cmeta_initializer_kind {
@@ -358,7 +358,7 @@ typedef enum vxml_cmeta_expression_source_kind {
 typedef struct vxml_cmeta_expression_row {
     vxml_cmeta_expr_program program;
     void *backend_program;
-    salts_xml_location location;
+    xml_location location;
     vxml_cmeta_expression_source_kind source_kind;
     vxml_cmeta_value_kind value_kind;
     size_t source_field;
@@ -378,14 +378,14 @@ typedef struct vxml_cmeta_location_row {
     size_t first_candidate;
     size_t candidate_count;
     bool collection;
-    salts_xml_location location;
+    xml_location location;
 } vxml_cmeta_location_row;
 
 typedef struct vxml_cmeta_branch_row {
     size_t condition;
     size_t first_action;
     size_t action_end;
-    salts_xml_location location;
+    xml_location location;
 } vxml_cmeta_branch_row;
 
 typedef enum vxml_cmeta_event_scope_kind {
@@ -452,7 +452,7 @@ typedef struct vxml_cmeta_external_data_row {
 
 typedef struct vxml_cmeta_action_row {
     vxml_cmeta_action_kind kind;
-    salts_xml_location location;
+    xml_location location;
     size_t next_action;
     size_t scope;
     size_t slot;

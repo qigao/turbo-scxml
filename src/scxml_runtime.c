@@ -2053,7 +2053,7 @@ static scxml_execute_outcome execute_send(
         if (session == NULL || !evaluate_effect_value(
                 &descriptor->event_expr, context, system_values, &value) ||
             value.kind != SCXML_EXPR_VALUE_STRING ||
-            !scxml_analyze_is_xml_nmtoken((salts_xml_string_view){
+            !scxml_analyze_is_xml_nmtoken((xml_string_view){
                 value.data.string.data, value.data.string.size})) {
             return raise_block_execution_error(block, context, out_error);
         }

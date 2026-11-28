@@ -37,8 +37,8 @@ typedef enum scxml_data_model {
 } scxml_data_model;
 
 typedef struct scxml_name_ref {
-    salts_xml_string_view name;
-    salts_xml_location location;
+    xml_string_view name;
+    xml_location location;
     uint64_t id;
     size_t order;
 } scxml_name_ref;
@@ -57,8 +57,8 @@ typedef struct scxml_node_ref {
 typedef struct scxml_synthetic_initial {
     cflow_machine_state_id parent;
     cflow_machine_state_id state;
-    salts_xml_string_view target;
-    salts_xml_location location;
+    xml_string_view target;
+    xml_location location;
 } scxml_synthetic_initial;
 
 typedef enum scxml_step_kind {

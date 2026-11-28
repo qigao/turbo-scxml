@@ -609,7 +609,7 @@ static cflow_statechart_instance_status retain_ioprocessors(
     for (index = 0u; index < configured_count; ++index) {
         const scxml_ioprocessor_descriptor *row = &configured[index];
         size_t prior;
-        salts_xml_string_view name;
+        xml_string_view name;
         if (row->name == NULL || row->name_size == 0u ||
             row->type == NULL || row->type_size == 0u ||
             row->location == NULL || row->location_size == 0u)
@@ -618,7 +618,7 @@ static cflow_statechart_instance_status retain_ioprocessors(
             row->type_size > SCXML_EVENT_METADATA_CAPACITY ||
             row->location_size > SCXML_EVENT_METADATA_CAPACITY)
             return CFLOW_STATECHART_INSTANCE_LIMIT_EXCEEDED;
-        name = (salts_xml_string_view){row->name, row->name_size};
+        name = (xml_string_view){row->name, row->name_size};
         if (!scxml_analyze_is_xml_ncname(name) ||
             memchr(row->type, '\0', row->type_size) != NULL ||
             memchr(row->location, '\0', row->location_size) != NULL ||

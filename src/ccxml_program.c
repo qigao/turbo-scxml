@@ -34,7 +34,7 @@ typedef enum ccxml_copy_item_kind {
 } ccxml_copy_item_kind;
 
 typedef struct ccxml_copy_item {
-    salts_xml_node node;
+    xml_node node;
     ccxml_copy_item_kind kind;
     size_t branch_next;
     size_t block_end;
@@ -66,13 +66,13 @@ static bool checked_multiply(size_t left, size_t right, size_t *out) {
     return true;
 }
 
-static bool view_equal(salts_xml_string_view view, const char *text) {
+static bool view_equal(xml_string_view view, const char *text) {
     const size_t size = text != NULL ? strlen(text) : 0u;
     return view.data != NULL && view.size == size &&
            memcmp(view.data, text, size) == 0;
 }
 
-static bool view_has_space(salts_xml_string_view view) {
+static bool view_has_space(xml_string_view view) {
     size_t index;
     for (index = 0u; index < view.size; ++index) {
         const char value = view.data[index];
@@ -82,7 +82,7 @@ static bool view_has_space(salts_xml_string_view view) {
     return false;
 }
 
-static bool text_is_whitespace(salts_xml_string_view view) {
+static bool text_is_whitespace(xml_string_view view) {
     size_t index;
     for (index = 0u; index < view.size; ++index) {
         const char value = view.data[index];
@@ -98,7 +98,7 @@ static bool xml_space(char value) {
 
 static bool namelist_token_next(
     const char *data, size_t size, size_t *cursor,
-    salts_xml_string_view *out) {
+    xml_string_view *out) {
     size_t begin;
     if (data == NULL || cursor == NULL || out == NULL || *cursor > size)
         return false;
@@ -106,45 +106,45 @@ static bool namelist_token_next(
     if (*cursor == size) return false;
     begin = *cursor;
     while (*cursor < size && !xml_space(data[*cursor])) ++*cursor;
-    *out = (salts_xml_string_view){data + begin, *cursor - begin};
+    *out = (xml_string_view){data + begin, *cursor - begin};
     return true;
 }
 
-static bool node_is_ignorable(salts_xml_node node) {
-    const salts_xml_node_kind kind = salts_xml_node_type(node);
+static bool node_is_ignorable(xml_node node) {
+    const xml_node_kind kind = xml_node_type(node);
     return kind == SALTS_XML_COMMENT ||
            kind == SALTS_XML_PROCESSING_INSTRUCTION ||
            (kind == SALTS_XML_TEXT &&
-            text_is_whitespace(salts_xml_node_value(node)));
+            text_is_whitespace(xml_node_value(node)));
 }
 
 static bool node_has_unqualified_attribute(
-    salts_xml_node node, const char *name) {
+    xml_node node, const char *name) {
     size_t index;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        if (salts_xml_attribute_namespace_uri(attribute).size == 0u &&
-            view_equal(salts_xml_attribute_local_name(attribute), name))
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        if (xml_attribute_namespace_uri(attribute).size == 0u &&
+            view_equal(xml_attribute_local_name(attribute), name))
             return true;
     }
     return false;
 }
 
-static salts_xml_attribute node_unqualified_attribute(
-    salts_xml_node node, const char *name) {
+static xml_attribute node_unqualified_attribute(
+    xml_node node, const char *name) {
     size_t index;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        if (salts_xml_attribute_namespace_uri(attribute).size == 0u &&
-            view_equal(salts_xml_attribute_local_name(attribute), name))
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        if (xml_attribute_namespace_uri(attribute).size == 0u &&
+            view_equal(xml_attribute_local_name(attribute), name))
             return attribute;
     }
-    return (salts_xml_attribute){0};
+    return (xml_attribute){0};
 }
 
-static bool view_has_nonspace(salts_xml_string_view view) {
+static bool view_has_nonspace(xml_string_view view) {
     size_t index;
     for (index = 0u; index < view.size; ++index) {
         const char value = view.data[index];
@@ -217,7 +217,7 @@ static bool ncname_continue(uint32_t codepoint) {
            (codepoint >= 0x203fu && codepoint <= 0x2040u);
 }
 
-static bool dotted_location_valid(salts_xml_string_view location) {
+static bool dotted_location_valid(xml_string_view location) {
     size_t cursor = 0u;
     bool segment_start = true;
     if (location.data == NULL || location.size == 0u) return false;
@@ -241,7 +241,7 @@ static bool dotted_location_valid(salts_xml_string_view location) {
 
 static ccxml_status fail(
     ccxml_diagnostic *diagnostic, ccxml_status status,
-    salts_xml_location location, const char *message) {
+    xml_location location, const char *message) {
     if (diagnostic != NULL) {
         diagnostic->status = status;
         diagnostic->location = location;
@@ -253,7 +253,7 @@ static ccxml_status fail(
 }
 
 static ccxml_status build_native_statechart(
-    ccxml_program_impl *impl, salts_xml_location location,
+    ccxml_program_impl *impl, xml_location location,
     ccxml_diagnostic *diagnostic) {
     const size_t runtime_transition_count =
         impl->transition_count != 0u ? impl->transition_count : 1u;
@@ -385,22 +385,22 @@ cleanup:
 }
 
 static ccxml_status validate_attributes(
-    salts_xml_node node, const char *only_name, bool required,
-    salts_xml_attribute *out_attribute, ccxml_diagnostic *diagnostic) {
+    xml_node node, const char *only_name, bool required,
+    xml_attribute *out_attribute, ccxml_diagnostic *diagnostic) {
     size_t index;
-    salts_xml_attribute found = {0};
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        const salts_xml_string_view namespace_uri =
-            salts_xml_attribute_namespace_uri(attribute);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
+    xml_attribute found = {0};
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        const xml_string_view namespace_uri =
+            xml_attribute_namespace_uri(attribute);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
         if (namespace_uri.size != 0u || only_name == NULL ||
             !view_equal(local_name, only_name) || found.impl != NULL) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate CCXML attribute");
         }
         found = attribute;
@@ -408,28 +408,28 @@ static ccxml_status validate_attributes(
     if (required && found.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node), "required CCXML attribute is missing");
+            xml_node_location(node), "required CCXML attribute is missing");
     }
     if (out_attribute != NULL) *out_attribute = found;
     return CCXML_OK;
 }
 
 static ccxml_status validate_empty_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
     size_t index;
-    if (salts_xml_node_attribute_count(action) != 0u) {
+    if (xml_node_attribute_count(action) != 0u) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "CCXML MVP actions do not accept attributes");
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "CCXML MVP actions must be empty");
         }
     }
@@ -438,16 +438,16 @@ static ccxml_status validate_empty_action(
                      &measurement->action_count)) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action), "CCXML action limit exceeded");
+            xml_node_location(action), "CCXML action limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_string_literal(
-    salts_xml_attribute attribute, salts_xml_string_view *out_expression,
+    xml_attribute attribute, xml_string_view *out_expression,
     ccxml_diagnostic *diagnostic) {
-    const salts_xml_string_view expression =
-        salts_xml_attribute_value(attribute);
+    const xml_string_view expression =
+        xml_attribute_value(attribute);
     char quote;
     size_t index;
     if (expression.data == NULL || expression.size < 2u ||
@@ -455,21 +455,21 @@ static ccxml_status validate_string_literal(
         expression.data[expression.size - 1u] != expression.data[0]) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "CCXML value must be a quoted string literal");
     }
     quote = expression.data[0];
     if (expression.size == 2u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "CCXML string literal must be nonempty");
     }
     for (index = 1u; index + 1u < expression.size; ++index) {
         if (expression.data[index] == '\\' || expression.data[index] == quote) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "CCXML string literal escapes are not supported");
         }
     }
@@ -478,15 +478,15 @@ static ccxml_status validate_string_literal(
 }
 
 static ccxml_status decode_destination_value(
-    salts_xml_attribute attribute, bool allow_dynamic,
+    xml_attribute attribute, bool allow_dynamic,
     char **out_value, size_t *out_size, bool *out_dynamic,
     ccxml_diagnostic *diagnostic);
 
 static ccxml_status validate_destination_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, bool allow_dynamic,
     ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute destination_attribute = {0};
+    xml_attribute destination_attribute = {0};
     char *value = NULL;
     size_t value_size = 0u;
     bool dynamic = false;
@@ -504,16 +504,16 @@ static ccxml_status validate_destination_action(
         free(value);
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_attribute_location(destination_attribute),
+            xml_attribute_location(destination_attribute),
             "CCXML destination expression storage overflow");
     }
     free(value);
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "CCXML destination action must be empty");
         }
     }
@@ -525,17 +525,17 @@ static ccxml_status validate_destination_action(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "CCXML action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status decode_attribute_value(
-    salts_xml_attribute attribute, char **out_value, size_t *out_size,
+    xml_attribute attribute, char **out_value, size_t *out_size,
     ccxml_diagnostic *diagnostic) {
-    const salts_xml_string_view expression =
-        salts_xml_attribute_value(attribute);
+    const xml_string_view expression =
+        xml_attribute_value(attribute);
     scxml_xml_decode_status decode_status;
     char *value;
     size_t decoded_size = 0u;
@@ -547,7 +547,7 @@ static ccxml_status decode_attribute_value(
     if (decode_status != SCXML_XML_DECODE_OK) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             decode_status == SCXML_XML_DECODE_INVALID_CHARACTER_REFERENCE
                 ? "CCXML expression has an invalid XML character reference"
                 : "CCXML expression has an unsupported XML entity reference");
@@ -556,7 +556,7 @@ static ccxml_status decode_attribute_value(
     if (value == NULL) {
         return fail(
             diagnostic, CCXML_ALLOCATION_FAILED,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "CCXML expression decoding allocation failed");
     }
     decode_status = scxml_xml_decode_attribute_entities(
@@ -566,7 +566,7 @@ static ccxml_status decode_attribute_value(
         free(value);
         return fail(
             diagnostic, CCXML_INVALID_CONTRACT,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "CCXML expression decoding changed between passes");
     }
     *out_value = value;
@@ -575,7 +575,7 @@ static ccxml_status decode_attribute_value(
 }
 
 static ccxml_status decode_destination_value(
-    salts_xml_attribute attribute, bool allow_dynamic,
+    xml_attribute attribute, bool allow_dynamic,
     char **out_value, size_t *out_size, bool *out_dynamic,
     ccxml_diagnostic *diagnostic) {
     char *value = NULL;
@@ -597,7 +597,7 @@ static ccxml_status decode_destination_value(
             free(value);
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "CCXML string literal must be nonempty");
         }
         quote = value[0];
@@ -606,7 +606,7 @@ static ccxml_status decode_destination_value(
                 free(value);
                 return fail(
                     diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "CCXML string literal escapes are not supported");
             }
         }
@@ -617,14 +617,14 @@ static ccxml_status decode_destination_value(
             free(value);
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "CCXML value must be a quoted string literal");
         }
         if (value_size == 0u) {
             free(value);
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "CCXML destination expression must be nonempty");
         }
         *out_dynamic = true;
@@ -634,13 +634,13 @@ static ccxml_status decode_destination_value(
     return CCXML_OK;
 }
 
-static bool send_delay_location_has_dot(salts_xml_string_view location) {
+static bool send_delay_location_has_dot(xml_string_view location) {
     return location.data != NULL && location.size > 0u &&
            memchr(location.data, '.', location.size) != NULL;
 }
 
 static ccxml_status decode_send_delay(
-    salts_xml_attribute attribute, char **out_value, size_t *out_size,
+    xml_attribute attribute, char **out_value, size_t *out_size,
     bool *out_is_literal, ccxml_diagnostic *diagnostic) {
     ccxml_status status;
     bool is_literal = false;
@@ -662,7 +662,7 @@ static ccxml_status decode_send_delay(
         free(value);
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "CCXML send delay is missing");
     }
     if (value[0] == '\'' || value[0] == '"') {
@@ -670,14 +670,14 @@ static ccxml_status decode_send_delay(
             free(value);
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "CCXML send delay must be a quoted string literal");
         }
         if (value[decoded_size - 1u] != value[0]) {
             free(value);
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "CCXML send delay must be a quoted string literal");
         }
         quote = value[0];
@@ -686,7 +686,7 @@ static ccxml_status decode_send_delay(
                 free(value);
                 return fail(
                     diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "CCXML send literal decodes to an "
                     "unsupported escape or quote");
             }
@@ -722,14 +722,14 @@ bool ccxml_send_event_name_valid(const char *name, size_t name_size) {
 }
 
 static ccxml_status validate_send_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute target_attribute = {0};
-    salts_xml_attribute name_attribute = {0};
-    salts_xml_attribute type_attribute = {0};
-    salts_xml_attribute delay_attribute = {0};
-    salts_xml_attribute send_id_attribute = {0};
-    salts_xml_attribute namelist_attribute = {0};
+    xml_attribute target_attribute = {0};
+    xml_attribute name_attribute = {0};
+    xml_attribute type_attribute = {0};
+    xml_attribute delay_attribute = {0};
+    xml_attribute send_id_attribute = {0};
+    xml_attribute namelist_attribute = {0};
     char *target_value = NULL;
     char *name_value = NULL;
     char *type_value = NULL;
@@ -752,14 +752,14 @@ static ccxml_status validate_send_action(
     size_t part_size;
     size_t index;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(action); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(action, index);
-        const salts_xml_string_view namespace_uri =
-            salts_xml_attribute_namespace_uri(attribute);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
-        salts_xml_attribute *slot = NULL;
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(action, index);
+        const xml_string_view namespace_uri =
+            xml_attribute_namespace_uri(attribute);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
+        xml_attribute *slot = NULL;
         if (namespace_uri.size == 0u && view_equal(local_name, "target"))
             slot = &target_attribute;
         else if (namespace_uri.size == 0u && view_equal(local_name, "name"))
@@ -776,7 +776,7 @@ static ccxml_status validate_send_action(
         if (slot == NULL || slot->impl != NULL) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate CCXML send attribute");
         }
         *slot = attribute;
@@ -784,7 +784,7 @@ static ccxml_status validate_send_action(
     if (target_attribute.impl == NULL || name_attribute.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "CCXML send requires target and name");
     }
     status = decode_destination_value(
@@ -798,7 +798,7 @@ static ccxml_status validate_send_action(
     if (!name_is_dynamic && !ccxml_send_event_name_valid(name_value, name_size)) {
         status = fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(name_attribute),
+            xml_attribute_location(name_attribute),
             "CCXML send name has invalid event-name syntax");
         goto cleanup;
     }
@@ -815,11 +815,11 @@ static ccxml_status validate_send_action(
         if (status != CCXML_OK) goto cleanup;
         if (delay_is_literal &&
             !scxml_time_parse_ms(
-                (salts_xml_string_view){delay_value, delay_size},
+                (xml_string_view){delay_value, delay_size},
                 &delay_ms)) {
             status = fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(delay_attribute),
+                xml_attribute_location(delay_attribute),
                 "CCXML send delay must be a non-negative ms or s literal "
                 "with millisecond precision");
             goto cleanup;
@@ -833,22 +833,22 @@ static ccxml_status validate_send_action(
         if (send_id_location_size == 0u) {
             status = fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(send_id_attribute),
+                xml_attribute_location(send_id_attribute),
                 "CCXML send sendid must be nonempty");
             goto cleanup;
         }
-        if (!dotted_location_valid((salts_xml_string_view){
+        if (!dotted_location_valid((xml_string_view){
                 send_id_location, send_id_location_size})) {
             status = fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(send_id_attribute),
+                xml_attribute_location(send_id_attribute),
                 "CCXML send sendid must be a dotted NCName location");
             goto cleanup;
         }
     }
     if (namelist_attribute.impl != NULL) {
         size_t cursor = 0u;
-        salts_xml_string_view token;
+        xml_string_view token;
         status = decode_attribute_value(
             namelist_attribute, &namelist_value, &namelist_size, diagnostic);
         if (status != CCXML_OK) goto cleanup;
@@ -857,7 +857,7 @@ static ccxml_status validate_send_action(
             if (!dotted_location_valid(token)) {
                 status = fail(
                     diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(namelist_attribute),
+                    xml_attribute_location(namelist_attribute),
                     "CCXML send namelist entries must be dotted NCName locations");
                 goto cleanup;
             }
@@ -867,18 +867,18 @@ static ccxml_status validate_send_action(
                 !checked_add(retained_size, part_size, &retained_size)) {
                 status = fail(
                     diagnostic, CCXML_LIMIT_EXCEEDED,
-                    salts_xml_attribute_location(namelist_attribute),
+                    xml_attribute_location(namelist_attribute),
                     "CCXML send namelist entry limit exceeded");
                 goto cleanup;
             }
         }
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             status = fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "CCXML send inline content is unsupported");
             goto cleanup;
         }
@@ -907,7 +907,7 @@ static ccxml_status validate_send_action(
         measurement->name_bytes > limits->max_name_bytes) {
         status = fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "CCXML send action or retained-string limit exceeded");
         goto cleanup;
     }
@@ -926,9 +926,9 @@ cleanup:
 }
 
 static ccxml_status validate_cancel_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute send_id_attribute = {0};
+    xml_attribute send_id_attribute = {0};
     char *decoded_expression = NULL;
     size_t decoded_expression_size = 0u;
     bool is_dynamic = false;
@@ -945,16 +945,16 @@ static ccxml_status validate_cancel_action(
         !checked_add(decoded_expression_size, 1u, &retained_size)) {
         status = fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_attribute_location(send_id_attribute),
+            xml_attribute_location(send_id_attribute),
             "CCXML cancel sendid limit exceeded");
         goto cleanup;
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             status = fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "CCXML cancel must be empty");
             goto cleanup;
         }
@@ -967,7 +967,7 @@ static ccxml_status validate_cancel_action(
         measurement->name_bytes > limits->max_name_bytes) {
         status = fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "CCXML cancel action or retained-string limit exceeded");
         goto cleanup;
     }
@@ -979,26 +979,26 @@ cleanup:
 }
 
 static ccxml_status validate_two_identifier_action(
-    salts_xml_node action, const char *id1_name, const char *id2_name,
+    xml_node action, const char *id1_name, const char *id2_name,
     ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute id1_attribute = {0};
-    salts_xml_attribute id2_attribute = {0};
-    salts_xml_string_view id1_expression;
-    salts_xml_string_view id2_expression;
+    xml_attribute id1_attribute = {0};
+    xml_attribute id2_attribute = {0};
+    xml_string_view id1_expression;
+    xml_string_view id2_expression;
     size_t index;
     size_t id1_retained_size;
     size_t id2_retained_size;
     size_t retained_size;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(action); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(action, index);
-        const salts_xml_string_view namespace_uri =
-            salts_xml_attribute_namespace_uri(attribute);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
-        salts_xml_attribute *slot = NULL;
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(action, index);
+        const xml_string_view namespace_uri =
+            xml_attribute_namespace_uri(attribute);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
+        xml_attribute *slot = NULL;
         if (namespace_uri.size == 0u && view_equal(local_name, id1_name)) {
             slot = &id1_attribute;
         } else if (namespace_uri.size == 0u &&
@@ -1008,7 +1008,7 @@ static ccxml_status validate_two_identifier_action(
         if (slot == NULL || slot->impl != NULL) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate CCXML two-ID action attribute");
         }
         *slot = attribute;
@@ -1016,7 +1016,7 @@ static ccxml_status validate_two_identifier_action(
     if (id1_attribute.impl == NULL || id2_attribute.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "CCXML two-ID action requires both identifiers");
     }
     status = validate_string_literal(
@@ -1025,12 +1025,12 @@ static ccxml_status validate_two_identifier_action(
     status = validate_string_literal(
         id2_attribute, &id2_expression, diagnostic);
     if (status != CCXML_OK) return status;
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "CCXML two-ID action must be empty");
         }
     }
@@ -1045,18 +1045,18 @@ static ccxml_status validate_two_identifier_action(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "CCXML two-ID action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_create_conference_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute id_attribute = {0};
-    salts_xml_attribute name_attribute = {0};
-    salts_xml_string_view location;
+    xml_attribute id_attribute = {0};
+    xml_attribute name_attribute = {0};
+    xml_string_view location;
     char *name_value = NULL;
     size_t name_value_size = 0u;
     bool name_is_dynamic = false;
@@ -1064,14 +1064,14 @@ static ccxml_status validate_create_conference_action(
     size_t name_retained_size = 0u;
     size_t retained_size;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(action); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(action, index);
-        const salts_xml_string_view namespace_uri =
-            salts_xml_attribute_namespace_uri(attribute);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
-        salts_xml_attribute *slot = NULL;
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(action, index);
+        const xml_string_view namespace_uri =
+            xml_attribute_namespace_uri(attribute);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
+        xml_attribute *slot = NULL;
         if (namespace_uri.size == 0u && view_equal(local_name, "conferenceid"))
             slot = &id_attribute;
         else if (namespace_uri.size == 0u && view_equal(local_name, "confname"))
@@ -1079,7 +1079,7 @@ static ccxml_status validate_create_conference_action(
         if (slot == NULL || slot->impl != NULL) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate createconference attribute");
         }
         *slot = attribute;
@@ -1087,20 +1087,20 @@ static ccxml_status validate_create_conference_action(
     if (id_attribute.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "createconference requires conferenceid");
     }
-    location = salts_xml_attribute_value(id_attribute);
+    location = xml_attribute_value(id_attribute);
     if (location.data == NULL || location.size == 0u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(id_attribute),
+            xml_attribute_location(id_attribute),
             "createconference conferenceid must be nonempty");
     }
     if (!dotted_location_valid(location)) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(id_attribute),
+            xml_attribute_location(id_attribute),
             "createconference conferenceid must be a dotted NCName location");
     }
     if (name_attribute.impl != NULL) {
@@ -1112,17 +1112,17 @@ static ccxml_status validate_create_conference_action(
             free(name_value);
             return fail(
                 diagnostic, CCXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(name_attribute),
+                xml_attribute_location(name_attribute),
                 "createconference conference name limit exceeded");
         }
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             free(name_value);
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "createconference must be empty");
         }
     }
@@ -1139,7 +1139,7 @@ static ccxml_status validate_create_conference_action(
         free(name_value);
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "createconference action or retained-string limit exceeded");
     }
     (void)name_is_dynamic;
@@ -1148,20 +1148,20 @@ static ccxml_status validate_create_conference_action(
 }
 
 static ccxml_status validate_destroy_conference_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute id_attribute = {0};
-    salts_xml_string_view expression;
+    xml_attribute id_attribute = {0};
+    xml_string_view expression;
     size_t index;
     size_t retained_size;
     ccxml_status status = validate_attributes(
         action, "conferenceid", true, &id_attribute, diagnostic);
     if (status != CCXML_OK) return status;
-    expression = salts_xml_attribute_value(id_attribute);
+    expression = xml_attribute_value(id_attribute);
     if (expression.data == NULL || expression.size == 0u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(id_attribute),
+            xml_attribute_location(id_attribute),
             "destroyconference conferenceid must be nonempty");
     }
     if (expression.data[0] == '\'' || expression.data[0] == '"') {
@@ -1173,23 +1173,23 @@ static ccxml_status validate_destroy_conference_action(
         if (!dotted_location_valid(expression)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(id_attribute),
+                xml_attribute_location(id_attribute),
                 "destroyconference conferenceid must be a quoted string "
                 "or dotted NCName location");
         }
         if (!checked_add(expression.size, 1u, &retained_size)) {
             return fail(
                 diagnostic, CCXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(id_attribute),
+                xml_attribute_location(id_attribute),
                 "destroyconference identifier limit exceeded");
         }
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "destroyconference must be empty");
         }
     }
@@ -1201,34 +1201,34 @@ static ccxml_status validate_destroy_conference_action(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "destroyconference action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_dialog_start_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute dialog_id_attribute = {0};
-    salts_xml_attribute source_attribute = {0};
-    salts_xml_attribute connection_id_attribute = {0};
-    salts_xml_string_view location;
+    xml_attribute dialog_id_attribute = {0};
+    xml_attribute source_attribute = {0};
+    xml_attribute connection_id_attribute = {0};
+    xml_string_view location;
     char *source_value = NULL;
     size_t source_size = 0u;
     bool source_is_dynamic = false;
-    salts_xml_string_view connection_expression;
+    xml_string_view connection_expression;
     size_t index;
     size_t retained_size;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(action); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(action, index);
-        const salts_xml_string_view namespace_uri =
-            salts_xml_attribute_namespace_uri(attribute);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
-        salts_xml_attribute *slot = NULL;
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(action, index);
+        const xml_string_view namespace_uri =
+            xml_attribute_namespace_uri(attribute);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
+        xml_attribute *slot = NULL;
         if (namespace_uri.size == 0u && view_equal(local_name, "dialogid"))
             slot = &dialog_id_attribute;
         else if (namespace_uri.size == 0u && view_equal(local_name, "src"))
@@ -1239,7 +1239,7 @@ static ccxml_status validate_dialog_start_action(
         if (slot == NULL || slot->impl != NULL) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate dialogstart attribute");
         }
         *slot = attribute;
@@ -1248,20 +1248,20 @@ static ccxml_status validate_dialog_start_action(
         connection_id_attribute.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "dialogstart requires dialogid, src, and connectionid");
     }
-    location = salts_xml_attribute_value(dialog_id_attribute);
+    location = xml_attribute_value(dialog_id_attribute);
     if (location.data == NULL || location.size == 0u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(dialog_id_attribute),
+            xml_attribute_location(dialog_id_attribute),
             "dialogstart dialogid must be nonempty");
     }
     if (!dotted_location_valid(location)) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(dialog_id_attribute),
+            xml_attribute_location(dialog_id_attribute),
             "dialogstart dialogid must be a dotted NCName location");
     }
     status = decode_destination_value(
@@ -1270,19 +1270,19 @@ static ccxml_status validate_dialog_start_action(
     if (status != CCXML_OK) return status;
     free(source_value);
     connection_expression =
-        salts_xml_attribute_value(connection_id_attribute);
+        xml_attribute_value(connection_id_attribute);
     if (!view_equal(connection_expression, "event$.connectionid")) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(connection_id_attribute),
+            xml_attribute_location(connection_id_attribute),
             "dialogstart connectionid must be event$.connectionid");
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "dialogstart must be empty");
         }
     }
@@ -1298,29 +1298,29 @@ static ccxml_status validate_dialog_start_action(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "dialogstart action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_prepared_dialog_start_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute prepared_id_attribute = {0};
-    salts_xml_attribute connection_id_attribute = {0};
-    salts_xml_string_view location;
-    salts_xml_string_view connection_expression;
+    xml_attribute prepared_id_attribute = {0};
+    xml_attribute connection_id_attribute = {0};
+    xml_string_view location;
+    xml_string_view connection_expression;
     size_t index;
     size_t retained_size;
-    for (index = 0u; index < salts_xml_node_attribute_count(action); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(action, index);
-        const salts_xml_string_view namespace_uri =
-            salts_xml_attribute_namespace_uri(attribute);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
-        salts_xml_attribute *slot = NULL;
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(action, index);
+        const xml_string_view namespace_uri =
+            xml_attribute_namespace_uri(attribute);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
+        xml_attribute *slot = NULL;
         if (namespace_uri.size == 0u &&
             view_equal(local_name, "prepareddialogid"))
             slot = &prepared_id_attribute;
@@ -1330,7 +1330,7 @@ static ccxml_status validate_prepared_dialog_start_action(
         if (slot == NULL || slot->impl != NULL) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate prepared dialogstart attribute");
         }
         *slot = attribute;
@@ -1339,37 +1339,37 @@ static ccxml_status validate_prepared_dialog_start_action(
         connection_id_attribute.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "prepared dialogstart requires prepareddialogid and connectionid");
     }
-    location = salts_xml_attribute_value(prepared_id_attribute);
+    location = xml_attribute_value(prepared_id_attribute);
     if (location.data == NULL || location.size == 0u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(prepared_id_attribute),
+            xml_attribute_location(prepared_id_attribute),
             "prepared dialogstart prepareddialogid must be nonempty");
     }
     if (!dotted_location_valid(location)) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(prepared_id_attribute),
+            xml_attribute_location(prepared_id_attribute),
             "prepared dialogstart prepareddialogid must be a dotted NCName "
             "location");
     }
     connection_expression =
-        salts_xml_attribute_value(connection_id_attribute);
+        xml_attribute_value(connection_id_attribute);
     if (!view_equal(connection_expression, "event$.connectionid")) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(connection_id_attribute),
+            xml_attribute_location(connection_id_attribute),
             "prepared dialogstart connectionid must be event$.connectionid");
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "prepared dialogstart must be empty");
         }
     }
@@ -1382,32 +1382,32 @@ static ccxml_status validate_prepared_dialog_start_action(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "prepared dialogstart action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_dialog_prepare_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute dialog_id_attribute = {0};
-    salts_xml_attribute source_attribute = {0};
-    salts_xml_string_view location;
+    xml_attribute dialog_id_attribute = {0};
+    xml_attribute source_attribute = {0};
+    xml_string_view location;
     char *source_value = NULL;
     size_t source_size = 0u;
     bool source_is_dynamic = false;
     size_t index;
     size_t retained_size;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(action); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(action, index);
-        const salts_xml_string_view namespace_uri =
-            salts_xml_attribute_namespace_uri(attribute);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
-        salts_xml_attribute *slot = NULL;
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(action, index);
+        const xml_string_view namespace_uri =
+            xml_attribute_namespace_uri(attribute);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
+        xml_attribute *slot = NULL;
         if (namespace_uri.size == 0u && view_equal(local_name, "dialogid"))
             slot = &dialog_id_attribute;
         else if (namespace_uri.size == 0u && view_equal(local_name, "src"))
@@ -1415,7 +1415,7 @@ static ccxml_status validate_dialog_prepare_action(
         if (slot == NULL || slot->impl != NULL) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate dialogprepare attribute");
         }
         *slot = attribute;
@@ -1423,20 +1423,20 @@ static ccxml_status validate_dialog_prepare_action(
     if (dialog_id_attribute.impl == NULL || source_attribute.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "dialogprepare requires dialogid and src");
     }
-    location = salts_xml_attribute_value(dialog_id_attribute);
+    location = xml_attribute_value(dialog_id_attribute);
     if (location.data == NULL || location.size == 0u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(dialog_id_attribute),
+            xml_attribute_location(dialog_id_attribute),
             "dialogprepare dialogid must be nonempty");
     }
     if (!dotted_location_valid(location)) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(dialog_id_attribute),
+            xml_attribute_location(dialog_id_attribute),
             "dialogprepare dialogid must be a dotted NCName location");
     }
     status = decode_destination_value(
@@ -1444,12 +1444,12 @@ static ccxml_status validate_dialog_prepare_action(
         &source_is_dynamic, diagnostic);
     if (status != CCXML_OK) return status;
     free(source_value);
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "dialogprepare must be empty");
         }
     }
@@ -1465,27 +1465,27 @@ static ccxml_status validate_dialog_prepare_action(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "dialogprepare action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_dialog_terminate_action(
-    salts_xml_node action, ccxml_measurement *measurement,
+    xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute id_attribute = {0};
-    salts_xml_string_view expression;
+    xml_attribute id_attribute = {0};
+    xml_string_view expression;
     size_t index;
     size_t retained_size;
     ccxml_status status = validate_attributes(
         action, "dialogid", true, &id_attribute, diagnostic);
     if (status != CCXML_OK) return status;
-    expression = salts_xml_attribute_value(id_attribute);
+    expression = xml_attribute_value(id_attribute);
     if (expression.data == NULL || expression.size == 0u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(id_attribute),
+            xml_attribute_location(id_attribute),
             "dialogterminate dialogid must be nonempty");
     }
     if (expression.data[0] == '\'' || expression.data[0] == '"') {
@@ -1497,23 +1497,23 @@ static ccxml_status validate_dialog_terminate_action(
         if (!dotted_location_valid(expression)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(id_attribute),
+                xml_attribute_location(id_attribute),
                 "dialogterminate dialogid must be a quoted string "
                 "or dotted NCName location");
         }
         if (!checked_add(expression.size, 1u, &retained_size)) {
             return fail(
                 diagnostic, CCXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(id_attribute),
+                xml_attribute_location(id_attribute),
                 "dialogterminate identifier limit exceeded");
         }
     }
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "dialogterminate must be empty");
         }
     }
@@ -1525,32 +1525,32 @@ static ccxml_status validate_dialog_terminate_action(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(action),
+            xml_node_location(action),
             "dialogterminate action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_string_binding(
-    salts_xml_node node, bool counts_as_action,
+    xml_node node, bool counts_as_action,
     ccxml_measurement *measurement, const ccxml_limits *limits,
-    ccxml_diagnostic *diagnostic, salts_xml_string_view *out_name) {
-    salts_xml_attribute name_attribute = {0};
-    salts_xml_attribute expression_attribute = {0};
-    salts_xml_string_view name;
-    salts_xml_string_view expression;
+    ccxml_diagnostic *diagnostic, xml_string_view *out_name) {
+    xml_attribute name_attribute = {0};
+    xml_attribute expression_attribute = {0};
+    xml_string_view name;
+    xml_string_view expression;
     size_t retained_size;
     size_t index;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        const salts_xml_string_view local_name =
-            salts_xml_attribute_local_name(attribute);
-        if (salts_xml_attribute_namespace_uri(attribute).size != 0u) {
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        const xml_string_view local_name =
+            xml_attribute_local_name(attribute);
+        if (xml_attribute_namespace_uri(attribute).size != 0u) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "namespaced CCXML variable attributes are unsupported");
         }
         if (view_equal(local_name, "name") && name_attribute.impl == NULL)
@@ -1561,31 +1561,31 @@ static ccxml_status validate_string_binding(
         else
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate CCXML variable attribute");
     }
     if (name_attribute.impl == NULL || expression_attribute.impl == NULL) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "CCXML string variable requires name and expr");
     }
-    name = salts_xml_attribute_value(name_attribute);
+    name = xml_attribute_value(name_attribute);
     if (!dotted_location_valid(name)) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(name_attribute),
+            xml_attribute_location(name_attribute),
             "CCXML string variable name must be a dotted NCName location");
     }
     status = validate_string_literal(
         expression_attribute, &expression, diagnostic);
     if (status != CCXML_OK) return status;
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
         if (!node_is_ignorable(child)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "CCXML string variable element must be empty");
         }
     }
@@ -1600,7 +1600,7 @@ static ccxml_status validate_string_binding(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             counts_as_action
                 ? "CCXML assign action or retained-string limit exceeded"
                 : "CCXML var retained-string limit exceeded");
@@ -1610,10 +1610,10 @@ static ccxml_status validate_string_binding(
 }
 
 static ccxml_status measure_conditional_control(
-    salts_xml_node node, bool requires_condition, bool requires_empty,
+    xml_node node, bool requires_condition, bool requires_empty,
     ccxml_measurement *measurement, const ccxml_limits *limits,
     ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute condition_attribute = {0};
+    xml_attribute condition_attribute = {0};
     size_t index;
     size_t condition_size = 0u;
     size_t retained_size = 0u;
@@ -1626,19 +1626,19 @@ static ccxml_status measure_conditional_control(
         if (status != CCXML_OK) return status;
     }
     if (requires_empty) {
-        for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-            const salts_xml_node child = salts_xml_node_child_at(node, index);
+        for (index = 0u; index < xml_node_child_count(node); ++index) {
+            const xml_node child = xml_node_child_at(node, index);
             if (!node_is_ignorable(child)) {
                 return fail(
                     diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                    salts_xml_node_location(child),
+                    xml_node_location(child),
                     "CCXML conditional branch marker must be empty");
             }
         }
     }
     if (requires_condition) {
-        const salts_xml_string_view condition =
-            salts_xml_attribute_value(condition_attribute);
+        const xml_string_view condition =
+            xml_attribute_value(condition_attribute);
         const scxml_xml_decode_status decode_status =
             scxml_xml_decode_attribute_entities(
                 condition.data, condition.size, NULL, 0u, &condition_size);
@@ -1646,13 +1646,13 @@ static ccxml_status measure_conditional_control(
             decode_status != SCXML_XML_DECODE_OK || condition_size == 0u) {
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(condition_attribute),
+                xml_attribute_location(condition_attribute),
                 "CCXML conditional expression must be nonempty and XML-decodable");
         }
         if (!checked_add(condition_size, 1u, &retained_size)) {
             return fail(
                 diagnostic, CCXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(condition_attribute),
+                xml_attribute_location(condition_attribute),
                 "CCXML conditional expression storage overflow");
         }
     }
@@ -1663,16 +1663,16 @@ static ccxml_status measure_conditional_control(
                      &measurement->name_bytes) ||
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
-            diagnostic, CCXML_LIMIT_EXCEEDED, salts_xml_node_location(node),
+            diagnostic, CCXML_LIMIT_EXCEEDED, xml_node_location(node),
             "CCXML conditional action or retained-string limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_leaf_action(
-    salts_xml_node action, salts_xml_string_view name,
+    xml_node action, xml_string_view name,
     ccxml_measurement *measurement, const ccxml_limits *limits,
-    salts_xml_string_view declared_variable, size_t *out_effect_count,
+    xml_string_view declared_variable, size_t *out_effect_count,
     ccxml_diagnostic *diagnostic) {
     ccxml_status status;
     if (!view_equal(name, "accept") && !view_equal(name, "exit") &&
@@ -1686,7 +1686,7 @@ static ccxml_status validate_leaf_action(
         !view_equal(name, "send") && !view_equal(name, "cancel")) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_node_location(action), "unsupported CCXML executable content");
+            xml_node_location(action), "unsupported CCXML executable content");
     }
     if (view_equal(name, "createcall") || view_equal(name, "redirect")) {
         status = validate_destination_action(
@@ -1712,7 +1712,7 @@ static ccxml_status validate_leaf_action(
     } else if (view_equal(name, "dialogterminate")) {
         status = validate_dialog_terminate_action(action, measurement, limits, diagnostic);
     } else if (view_equal(name, "assign")) {
-        salts_xml_string_view assignment_name = {0};
+        xml_string_view assignment_name = {0};
         status = validate_string_binding(
             action, true, measurement, limits, diagnostic, &assignment_name);
         if (status == CCXML_OK &&
@@ -1721,7 +1721,7 @@ static ccxml_status validate_leaf_action(
              memcmp(declared_variable.data, assignment_name.data,
                     assignment_name.size) != 0)) {
             status = fail(
-                diagnostic, CCXML_INVALID_STRUCTURE, salts_xml_node_location(action),
+                diagnostic, CCXML_INVALID_STRUCTURE, xml_node_location(action),
                 "assign must name the declared root string var");
         }
     } else if (view_equal(name, "send")) {
@@ -1743,19 +1743,19 @@ static ccxml_status validate_leaf_action(
 }
 
 static ccxml_status validate_executable_action(
-    salts_xml_node action, ccxml_measurement *measurement,
-    const ccxml_limits *limits, salts_xml_string_view declared_variable,
+    xml_node action, ccxml_measurement *measurement,
+    const ccxml_limits *limits, xml_string_view declared_variable,
     size_t *local_action_count, size_t *local_effect_count,
     ccxml_diagnostic *diagnostic);
 
-static bool contains_ccxml_foreach(salts_xml_node node) {
+static bool contains_ccxml_foreach(xml_node node) {
     size_t index;
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) == SALTS_XML_ELEMENT &&
-            view_equal(salts_xml_node_namespace_uri(child), CCXML_NAMESPACE) &&
-            view_equal(salts_xml_node_local_name(child), "foreach"))
+        if (xml_node_type(child) == SALTS_XML_ELEMENT &&
+            view_equal(xml_node_namespace_uri(child), CCXML_NAMESPACE) &&
+            view_equal(xml_node_local_name(child), "foreach"))
             return true;
         if (contains_ccxml_foreach(child)) return true;
     }
@@ -1763,16 +1763,16 @@ static bool contains_ccxml_foreach(salts_xml_node node) {
 }
 
 static ccxml_status validate_foreach_action(
-    salts_xml_node action, ccxml_measurement *measurement,
-    const ccxml_limits *limits, salts_xml_string_view declared_variable,
+    xml_node action, ccxml_measurement *measurement,
+    const ccxml_limits *limits, xml_string_view declared_variable,
     size_t *local_action_count, size_t *local_effect_count,
     ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute array_attribute = {0};
-    salts_xml_attribute item_attribute = {0};
-    salts_xml_attribute index_attribute = {0};
-    salts_xml_string_view array;
-    salts_xml_string_view item;
-    salts_xml_string_view index_name = {0};
+    xml_attribute array_attribute = {0};
+    xml_attribute item_attribute = {0};
+    xml_attribute index_attribute = {0};
+    xml_string_view array;
+    xml_string_view item;
+    xml_string_view index_name = {0};
     size_t index;
     size_t item_retained_size;
     size_t index_retained_size = 0u;
@@ -1781,17 +1781,17 @@ static ccxml_status validate_foreach_action(
     size_t body_effect_count = 0u;
     size_t expanded_effect_count = 0u;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(action); ++index) {
-        const salts_xml_attribute attribute = salts_xml_node_attribute_at(action, index);
-        const salts_xml_string_view name = salts_xml_attribute_local_name(attribute);
-        if (salts_xml_attribute_namespace_uri(attribute).size != 0u ||
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute = xml_node_attribute_at(action, index);
+        const xml_string_view name = xml_attribute_local_name(attribute);
+        if (xml_attribute_namespace_uri(attribute).size != 0u ||
             (view_equal(name, "array") && array_attribute.impl != NULL) ||
             (view_equal(name, "item") && item_attribute.impl != NULL) ||
             (view_equal(name, "index") && index_attribute.impl != NULL) ||
             (!view_equal(name, "array") && !view_equal(name, "item") &&
              !view_equal(name, "index")))
             return fail(diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                        salts_xml_attribute_location(attribute),
+                        xml_attribute_location(attribute),
                         "unsupported or duplicate foreach attribute");
         if (view_equal(name, "array")) array_attribute = attribute;
         else if (view_equal(name, "item")) item_attribute = attribute;
@@ -1799,16 +1799,16 @@ static ccxml_status validate_foreach_action(
     }
     if (array_attribute.impl == NULL || item_attribute.impl == NULL)
         return fail(diagnostic, CCXML_INVALID_STRUCTURE,
-                    salts_xml_node_location(action),
+                    xml_node_location(action),
                     "foreach requires array and item attributes");
-    array = salts_xml_attribute_value(array_attribute);
-    item = salts_xml_attribute_value(item_attribute);
+    array = xml_attribute_value(array_attribute);
+    item = xml_attribute_value(item_attribute);
     if (index_attribute.impl != NULL)
-        index_name = salts_xml_attribute_value(index_attribute);
+        index_name = xml_attribute_value(index_attribute);
     if (!dotted_location_valid(array) || !dotted_location_valid(item) ||
         memchr(item.data, '.', item.size) != NULL || view_has_space(item))
         return fail(diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                    salts_xml_node_location(action),
+                    xml_node_location(action),
                     "foreach array must be a dotted location and item a NCName");
     if (index_attribute.impl != NULL &&
         (!dotted_location_valid(index_name) ||
@@ -1817,12 +1817,12 @@ static ccxml_status validate_foreach_action(
          (index_name.size == item.size &&
           memcmp(index_name.data, item.data, item.size) == 0)))
         return fail(diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(index_attribute),
+                    xml_attribute_location(index_attribute),
                     "foreach index must be a distinct NCName");
     if (index_attribute.impl != NULL &&
         !checked_add(index_name.size, 1u, &index_retained_size))
         return fail(diagnostic, CCXML_LIMIT_EXCEEDED,
-                    salts_xml_attribute_location(index_attribute),
+                    xml_attribute_location(index_attribute),
                     "foreach index storage overflowed");
     if (!checked_add(item.size, 1u, &item_retained_size) ||
         !checked_add(array.size, 1u, &retained_size) ||
@@ -1834,24 +1834,24 @@ static ccxml_status validate_foreach_action(
         !checked_add(measurement->name_bytes, retained_size, &measurement->name_bytes) ||
         measurement->name_bytes > limits->max_name_bytes)
         return fail(diagnostic, CCXML_LIMIT_EXCEEDED,
-                    salts_xml_node_location(action),
+                    xml_node_location(action),
                     "foreach control or retained-string limit exceeded");
     if (!checked_add(*local_action_count, 2u, local_action_count))
         return fail(diagnostic, CCXML_LIMIT_EXCEEDED,
-                    salts_xml_node_location(action),
+                    xml_node_location(action),
                     "foreach action count overflowed");
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
-        const salts_xml_string_view name = salts_xml_node_local_name(child);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
+        const xml_string_view name = xml_node_local_name(child);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT ||
-            !view_equal(salts_xml_node_namespace_uri(child), CCXML_NAMESPACE))
+        if (xml_node_type(child) != SALTS_XML_ELEMENT ||
+            !view_equal(xml_node_namespace_uri(child), CCXML_NAMESPACE))
             return fail(diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                        salts_xml_node_location(child),
+                        xml_node_location(child),
                         "unsupported foreach executable content");
         if (view_equal(name, "foreach") || contains_ccxml_foreach(child))
             return fail(diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                        salts_xml_node_location(child),
+                        xml_node_location(child),
                         "nested foreach content is unsupported");
         status = validate_executable_action(
             child, measurement, limits, declared_variable,
@@ -1865,14 +1865,14 @@ static ccxml_status validate_foreach_action(
         !checked_add(*local_effect_count, expanded_effect_count,
                      local_effect_count))
         return fail(diagnostic, CCXML_LIMIT_EXCEEDED,
-                    salts_xml_node_location(action),
+                    xml_node_location(action),
                     "foreach action or effect limit exceeded");
     return CCXML_OK;
 }
 
 static ccxml_status validate_if_action(
-    salts_xml_node action, ccxml_measurement *measurement,
-    const ccxml_limits *limits, salts_xml_string_view declared_variable,
+    xml_node action, ccxml_measurement *measurement,
+    const ccxml_limits *limits, xml_string_view declared_variable,
     size_t *local_action_count, size_t *local_effect_count,
     ccxml_diagnostic *diagnostic) {
     size_t index;
@@ -1881,22 +1881,22 @@ static ccxml_status validate_if_action(
         action, true, false, measurement, limits, diagnostic);
     if (status != CCXML_OK) return status;
     ++*local_action_count;
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
-        salts_xml_string_view name;
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
+        xml_string_view name;
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT ||
-            !view_equal(salts_xml_node_namespace_uri(child), CCXML_NAMESPACE)) {
+        if (xml_node_type(child) != SALTS_XML_ELEMENT ||
+            !view_equal(xml_node_namespace_uri(child), CCXML_NAMESPACE)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child), "unsupported CCXML executable content");
+                xml_node_location(child), "unsupported CCXML executable content");
         }
-        name = salts_xml_node_local_name(child);
+        name = xml_node_local_name(child);
         if (view_equal(name, "elseif")) {
             if (seen_else) {
                 return fail(
                     diagnostic, CCXML_INVALID_STRUCTURE,
-                    salts_xml_node_location(child),
+                    xml_node_location(child),
                     "CCXML elseif cannot follow else");
             }
             status = measure_conditional_control(
@@ -1907,7 +1907,7 @@ static ccxml_status validate_if_action(
             if (seen_else) {
                 return fail(
                     diagnostic, CCXML_INVALID_STRUCTURE,
-                    salts_xml_node_location(child),
+                    xml_node_location(child),
                     "CCXML if accepts at most one else");
             }
             seen_else = true;
@@ -1930,11 +1930,11 @@ static ccxml_status validate_if_action(
 }
 
 static ccxml_status validate_executable_action(
-    salts_xml_node action, ccxml_measurement *measurement,
-    const ccxml_limits *limits, salts_xml_string_view declared_variable,
+    xml_node action, ccxml_measurement *measurement,
+    const ccxml_limits *limits, xml_string_view declared_variable,
     size_t *local_action_count, size_t *local_effect_count,
     ccxml_diagnostic *diagnostic) {
-    const salts_xml_string_view name = salts_xml_node_local_name(action);
+    const xml_string_view name = xml_node_local_name(action);
     size_t effect_count = 0u;
     ccxml_status status;
     if (view_equal(name, "if")) {
@@ -1949,7 +1949,7 @@ static ccxml_status validate_executable_action(
     }
     if (view_equal(name, "elseif") || view_equal(name, "else")) {
         return fail(
-            diagnostic, CCXML_INVALID_STRUCTURE, salts_xml_node_location(action),
+            diagnostic, CCXML_INVALID_STRUCTURE, xml_node_location(action),
             "CCXML conditional branch marker must be inside if");
     }
     status = validate_leaf_action(
@@ -1959,23 +1959,23 @@ static ccxml_status validate_executable_action(
     ++*local_action_count;
     if (!checked_add(*local_effect_count, effect_count, local_effect_count)) {
         return fail(
-            diagnostic, CCXML_LIMIT_EXCEEDED, salts_xml_node_location(action),
+            diagnostic, CCXML_LIMIT_EXCEEDED, xml_node_location(action),
             "CCXML transition effect limit exceeded");
     }
     return CCXML_OK;
 }
 
 static ccxml_status validate_transition(
-    salts_xml_node transition, ccxml_measurement *measurement,
+    xml_node transition, ccxml_measurement *measurement,
     const ccxml_limits *limits, bool has_statevariable,
-    salts_xml_string_view declared_variable,
+    xml_string_view declared_variable,
     ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute event_attribute = {0};
-    salts_xml_attribute state_attribute = {0};
-    salts_xml_attribute condition_attribute = {0};
-    salts_xml_string_view event;
-    salts_xml_string_view state = {0};
-    salts_xml_string_view condition = {0};
+    xml_attribute event_attribute = {0};
+    xml_attribute state_attribute = {0};
+    xml_attribute condition_attribute = {0};
+    xml_string_view event;
+    xml_string_view state = {0};
+    xml_string_view condition = {0};
     size_t condition_decoded_size = 0u;
     size_t condition_retained_size = 0u;
     size_t event_retained_size = 0u;
@@ -1984,16 +1984,16 @@ static ccxml_status validate_transition(
     size_t local_action_count = 0u;
     size_t local_effect_count = 0u;
     ccxml_status status;
-    for (index = 0u; index < salts_xml_node_attribute_count(transition);
+    for (index = 0u; index < xml_node_attribute_count(transition);
          ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(transition, index);
-        const salts_xml_string_view name =
-            salts_xml_attribute_local_name(attribute);
-        if (salts_xml_attribute_namespace_uri(attribute).size != 0u) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(transition, index);
+        const xml_string_view name =
+            xml_attribute_local_name(attribute);
+        if (xml_attribute_namespace_uri(attribute).size != 0u) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "namespaced transition attributes are unsupported");
         }
         if (view_equal(name, "event") && event_attribute.impl == NULL)
@@ -2006,47 +2006,47 @@ static ccxml_status validate_transition(
         else
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate CCXML transition attribute");
     }
     event = event_attribute.impl != NULL
-        ? salts_xml_attribute_value(event_attribute)
-        : (salts_xml_string_view){.data = "*", .size = 1u};
+        ? xml_attribute_value(event_attribute)
+        : (xml_string_view){.data = "*", .size = 1u};
     if (event_attribute.impl != NULL &&
         (event.data == NULL || event.size == 0u)) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(event_attribute),
+            xml_attribute_location(event_attribute),
             "CCXML transition event must be nonempty");
     }
     if (view_has_space(event)) {
         return fail(
             diagnostic, CCXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(event_attribute),
+            xml_attribute_location(event_attribute),
             "CCXML transition event pattern cannot contain whitespace");
     }
     if (state_attribute.impl != NULL) {
-        state = salts_xml_attribute_value(state_attribute);
+        state = xml_attribute_value(state_attribute);
         if (!has_statevariable) {
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(state_attribute),
+                xml_attribute_location(state_attribute),
                 "transition state requires eventprocessor statevariable");
         }
         if (!view_has_nonspace(state)) {
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(state_attribute),
+                xml_attribute_location(state_attribute),
                 "CCXML transition state list must be nonempty");
         }
     }
     if (condition_attribute.impl != NULL) {
         scxml_xml_decode_status decode_status;
-        condition = salts_xml_attribute_value(condition_attribute);
+        condition = xml_attribute_value(condition_attribute);
         if (!view_has_nonspace(condition)) {
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(condition_attribute),
+                xml_attribute_location(condition_attribute),
                 "CCXML transition condition must be nonempty");
         }
         decode_status = scxml_xml_decode_attribute_entities(
@@ -2056,7 +2056,7 @@ static ccxml_status validate_transition(
             condition_decoded_size == 0u) {
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(condition_attribute),
+                xml_attribute_location(condition_attribute),
                 decode_status ==
                         SCXML_XML_DECODE_INVALID_CHARACTER_REFERENCE
                     ? "CCXML condition has an invalid XML character reference"
@@ -2084,22 +2084,22 @@ static ccxml_status validate_transition(
         measurement->name_bytes > limits->max_name_bytes) {
         return fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(transition),
+            xml_node_location(transition),
             "CCXML transition or retained-name limit exceeded");
     }
-    for (index = 0u; index < salts_xml_node_child_count(transition); ++index) {
-        const salts_xml_node action =
-            salts_xml_node_child_at(transition, index);
-        salts_xml_string_view name;
+    for (index = 0u; index < xml_node_child_count(transition); ++index) {
+        const xml_node action =
+            xml_node_child_at(transition, index);
+        xml_string_view name;
         if (node_is_ignorable(action)) continue;
-        if (salts_xml_node_type(action) != SALTS_XML_ELEMENT ||
-            !view_equal(salts_xml_node_namespace_uri(action), CCXML_NAMESPACE)) {
+        if (xml_node_type(action) != SALTS_XML_ELEMENT ||
+            !view_equal(xml_node_namespace_uri(action), CCXML_NAMESPACE)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(action),
+                xml_node_location(action),
                 "unsupported CCXML executable content");
         }
-        name = salts_xml_node_local_name(action);
+        name = xml_node_local_name(action);
         if (view_equal(name, "if")) {
             status = validate_if_action(
                 action, measurement, limits, declared_variable,
@@ -2117,7 +2117,7 @@ static ccxml_status validate_transition(
         if (view_equal(name, "elseif") || view_equal(name, "else")) {
             return fail(
                 diagnostic, CCXML_INVALID_STRUCTURE,
-                salts_xml_node_location(action),
+                xml_node_location(action),
                 "CCXML conditional branch marker must be inside if");
         }
         if (!view_equal(name, "accept") && !view_equal(name, "exit") &&
@@ -2134,7 +2134,7 @@ static ccxml_status validate_transition(
             !view_equal(name, "cancel")) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(action),
+                xml_node_location(action),
                 "unsupported CCXML executable content");
         }
         if (view_equal(name, "createcall") || view_equal(name, "redirect")) {
@@ -2168,7 +2168,7 @@ static ccxml_status validate_transition(
             status = validate_dialog_terminate_action(
                 action, measurement, limits, diagnostic);
         } else if (view_equal(name, "assign")) {
-            salts_xml_string_view assignment_name = {0};
+            xml_string_view assignment_name = {0};
             status = validate_string_binding(
                 action, true, measurement, limits,
                 diagnostic, &assignment_name);
@@ -2179,7 +2179,7 @@ static ccxml_status validate_transition(
                         assignment_name.size) != 0)) {
                 status = fail(
                     diagnostic, CCXML_INVALID_STRUCTURE,
-                    salts_xml_node_location(action),
+                    xml_node_location(action),
                     "assign must name the declared root string var");
             }
         } else if (view_equal(name, "send")) {
@@ -2207,7 +2207,7 @@ static ccxml_status validate_transition(
                 &local_effect_count)) {
             return fail(
                 diagnostic, CCXML_LIMIT_EXCEEDED,
-                salts_xml_node_location(action),
+                xml_node_location(action),
                 "CCXML transition effect limit exceeded");
         }
     }
@@ -2219,23 +2219,23 @@ static ccxml_status validate_transition(
 }
 
 static ccxml_status validate_eventprocessor(
-    salts_xml_node processor, ccxml_measurement *measurement,
+    xml_node processor, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic,
-    salts_xml_string_view declared_variable,
-    salts_xml_string_view *out_statevariable) {
-    salts_xml_attribute statevariable_attribute = {0};
-    salts_xml_string_view statevariable = {0};
+    xml_string_view declared_variable,
+    xml_string_view *out_statevariable) {
+    xml_attribute statevariable_attribute = {0};
+    xml_string_view statevariable = {0};
     size_t index;
     ccxml_status status = validate_attributes(
         processor, "statevariable", false,
         &statevariable_attribute, diagnostic);
     if (status != CCXML_OK) return status;
     if (statevariable_attribute.impl != NULL) {
-        statevariable = salts_xml_attribute_value(statevariable_attribute);
+        statevariable = xml_attribute_value(statevariable_attribute);
         if (!dotted_location_valid(statevariable)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(statevariable_attribute),
+                xml_attribute_location(statevariable_attribute),
                 "eventprocessor statevariable must be a dotted NCName location");
         }
         if (!checked_add(
@@ -2244,20 +2244,20 @@ static ccxml_status validate_eventprocessor(
             measurement->name_bytes > limits->max_name_bytes) {
             return fail(
                 diagnostic, CCXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(statevariable_attribute),
+                xml_attribute_location(statevariable_attribute),
                 "eventprocessor statevariable exceeds retained-name limit");
         }
     }
-    for (index = 0u; index < salts_xml_node_child_count(processor); ++index) {
-        const salts_xml_node transition =
-            salts_xml_node_child_at(processor, index);
+    for (index = 0u; index < xml_node_child_count(processor); ++index) {
+        const xml_node transition =
+            xml_node_child_at(processor, index);
         if (node_is_ignorable(transition)) continue;
-        if (salts_xml_node_type(transition) != SALTS_XML_ELEMENT ||
-            !view_equal(salts_xml_node_namespace_uri(transition), CCXML_NAMESPACE) ||
-            !view_equal(salts_xml_node_local_name(transition), "transition")) {
+        if (xml_node_type(transition) != SALTS_XML_ELEMENT ||
+            !view_equal(xml_node_namespace_uri(transition), CCXML_NAMESPACE) ||
+            !view_equal(xml_node_local_name(transition), "transition")) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(transition),
+                xml_node_location(transition),
                 "eventprocessor accepts transition elements only");
         }
         {
@@ -2273,46 +2273,46 @@ static ccxml_status validate_eventprocessor(
 }
 
 static ccxml_status validate_document(
-    salts_xml_node root, ccxml_measurement *measurement,
+    xml_node root, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
-    salts_xml_attribute version_attribute = {0};
-    salts_xml_node processor = {0};
-    salts_xml_node variable = {0};
-    salts_xml_string_view variable_name = {0};
-    salts_xml_string_view statevariable = {0};
+    xml_attribute version_attribute = {0};
+    xml_node processor = {0};
+    xml_node variable = {0};
+    xml_string_view variable_name = {0};
+    xml_string_view statevariable = {0};
     size_t index;
     size_t processor_count = 0u;
     size_t variable_count = 0u;
     ccxml_status status;
-    if (salts_xml_node_type(root) != SALTS_XML_ELEMENT ||
-        !view_equal(salts_xml_node_local_name(root), "ccxml") ||
-        !view_equal(salts_xml_node_namespace_uri(root), CCXML_NAMESPACE)) {
+    if (xml_node_type(root) != SALTS_XML_ELEMENT ||
+        !view_equal(xml_node_local_name(root), "ccxml") ||
+        !view_equal(xml_node_namespace_uri(root), CCXML_NAMESPACE)) {
         return fail(
             diagnostic, CCXML_INVALID_NAMESPACE,
-            salts_xml_node_location(root),
+            xml_node_location(root),
             "root must be W3C CCXML ccxml element");
     }
     status = validate_attributes(
         root, "version", true, &version_attribute, diagnostic);
     if (status != CCXML_OK) return status;
-    if (!view_equal(salts_xml_attribute_value(version_attribute), "1.0")) {
+    if (!view_equal(xml_attribute_value(version_attribute), "1.0")) {
         return fail(
             diagnostic, CCXML_INVALID_VERSION,
-            salts_xml_attribute_location(version_attribute),
+            xml_attribute_location(version_attribute),
             "CCXML version must be 1.0");
     }
-    for (index = 0u; index < salts_xml_node_child_count(root); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(root, index);
-        salts_xml_string_view name;
+    for (index = 0u; index < xml_node_child_count(root); ++index) {
+        const xml_node child = xml_node_child_at(root, index);
+        xml_string_view name;
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT ||
-            !view_equal(salts_xml_node_namespace_uri(child), CCXML_NAMESPACE)) {
+        if (xml_node_type(child) != SALTS_XML_ELEMENT ||
+            !view_equal(xml_node_namespace_uri(child), CCXML_NAMESPACE)) {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "unsupported CCXML root content");
         }
-        name = salts_xml_node_local_name(child);
+        name = xml_node_local_name(child);
         if (view_equal(name, "eventprocessor")) {
             processor = child;
             ++processor_count;
@@ -2322,7 +2322,7 @@ static ccxml_status validate_document(
         } else {
             return fail(
                 diagnostic, CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "CCXML root supports one string var and eventprocessor");
         }
         if (processor_count > 1u || variable_count > 1u) {
@@ -2330,7 +2330,7 @@ static ccxml_status validate_document(
                 diagnostic,
                 processor_count > 1u
                     ? CCXML_INVALID_STRUCTURE : CCXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 processor_count > 1u
                     ? "CCXML MVP requires exactly one eventprocessor"
                     : "CCXML bounded profile supports one root string var");
@@ -2339,7 +2339,7 @@ static ccxml_status validate_document(
     if (processor_count != 1u) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(root),
+            xml_node_location(root),
             "CCXML MVP requires exactly one eventprocessor");
     }
     if (variable_count != 0u) {
@@ -2359,7 +2359,7 @@ static ccxml_status validate_document(
                 statevariable.size) != 0)) {
         return fail(
             diagnostic, CCXML_INVALID_STRUCTURE,
-            salts_xml_node_location(processor),
+            xml_node_location(processor),
             "eventprocessor statevariable must name the root string var");
     }
     return CCXML_OK;
@@ -2367,12 +2367,12 @@ static ccxml_status validate_document(
 
 static ccxml_status append_copy_item(
     ccxml_copy_item *items, size_t capacity, size_t *count,
-    salts_xml_node node, ccxml_copy_item_kind kind, size_t branch_owner,
+    xml_node node, ccxml_copy_item_kind kind, size_t branch_owner,
     size_t *out_index, ccxml_diagnostic *diagnostic) {
     ccxml_copy_item *item;
     if (items == NULL || count == NULL || *count >= capacity) {
         return fail(
-            diagnostic, CCXML_INVALID_CONTRACT, salts_xml_node_location(node),
+            diagnostic, CCXML_INVALID_CONTRACT, xml_node_location(node),
             "CCXML executable-content emission exceeded admission");
     }
     item = &items[*count];
@@ -2388,11 +2388,11 @@ static ccxml_status append_copy_item(
 }
 
 static ccxml_status append_executable_copy_items(
-    salts_xml_node action, ccxml_copy_item *items, size_t capacity,
+    xml_node action, ccxml_copy_item *items, size_t capacity,
     size_t *count, ccxml_diagnostic *diagnostic);
 
 static ccxml_status append_foreach_copy_items(
-    salts_xml_node action, ccxml_copy_item *items, size_t capacity,
+    xml_node action, ccxml_copy_item *items, size_t capacity,
     size_t *count, ccxml_diagnostic *diagnostic) {
     size_t foreach_index;
     size_t index;
@@ -2401,14 +2401,14 @@ static ccxml_status append_foreach_copy_items(
         items, capacity, count, action, CCXML_COPY_ITEM_FOREACH, 0u,
         &foreach_index, diagnostic);
     if (status != CCXML_OK) return status;
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
         if (node_is_ignorable(child)) continue;
         status = append_executable_copy_items(
             child, items, capacity, count, diagnostic);
         if (status != CCXML_OK) return status;
     }
-    status = append_copy_item(items, capacity, count, (salts_xml_node){0},
+    status = append_copy_item(items, capacity, count, (xml_node){0},
                               CCXML_COPY_ITEM_ENDFOREACH, foreach_index,
                               &end_index, diagnostic);
     if (status != CCXML_OK) return status;
@@ -2418,7 +2418,7 @@ static ccxml_status append_foreach_copy_items(
 }
 
 static ccxml_status append_if_copy_items(
-    salts_xml_node action, ccxml_copy_item *items, size_t capacity,
+    xml_node action, ccxml_copy_item *items, size_t capacity,
     size_t *count, ccxml_diagnostic *diagnostic) {
     size_t if_index;
     size_t previous_branch;
@@ -2430,11 +2430,11 @@ static ccxml_status append_if_copy_items(
     if (status != CCXML_OK) return status;
     items[if_index].branch_owner = if_index;
     previous_branch = if_index;
-    for (index = 0u; index < salts_xml_node_child_count(action); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(action, index);
-        salts_xml_string_view name;
+    for (index = 0u; index < xml_node_child_count(action); ++index) {
+        const xml_node child = xml_node_child_at(action, index);
+        xml_string_view name;
         if (node_is_ignorable(child)) continue;
-        name = salts_xml_node_local_name(child);
+        name = xml_node_local_name(child);
         if (view_equal(name, "elseif") || view_equal(name, "else")) {
             size_t branch_index;
             const ccxml_copy_item_kind kind = view_equal(name, "elseif")
@@ -2452,7 +2452,7 @@ static ccxml_status append_if_copy_items(
         }
     }
     status = append_copy_item(
-        items, capacity, count, (salts_xml_node){0}, CCXML_COPY_ITEM_ENDIF,
+        items, capacity, count, (xml_node){0}, CCXML_COPY_ITEM_ENDIF,
         if_index, &end_index, diagnostic);
     if (status != CCXML_OK) return status;
     items[previous_branch].branch_next = end_index;
@@ -2468,9 +2468,9 @@ static ccxml_status append_if_copy_items(
 }
 
 static ccxml_status append_executable_copy_items(
-    salts_xml_node action, ccxml_copy_item *items, size_t capacity,
+    xml_node action, ccxml_copy_item *items, size_t capacity,
     size_t *count, ccxml_diagnostic *diagnostic) {
-    const salts_xml_string_view name = salts_xml_node_local_name(action);
+    const xml_string_view name = xml_node_local_name(action);
     if (view_equal(name, "if")) {
         return append_if_copy_items(action, items, capacity, count, diagnostic);
     }
@@ -2484,7 +2484,7 @@ static ccxml_status append_executable_copy_items(
 }
 
 static ccxml_status copy_program(
-    ccxml_program_impl *impl, salts_xml_node root,
+    ccxml_program_impl *impl, xml_node root,
     ccxml_diagnostic *diagnostic) {
     ccxml_status status = CCXML_OK;
     size_t root_index;
@@ -2498,26 +2498,26 @@ static ccxml_status copy_program(
             impl->max_transition_actions, sizeof(*items));
         if (items == NULL) {
             return fail(
-                diagnostic, CCXML_ALLOCATION_FAILED, salts_xml_node_location(root),
+                diagnostic, CCXML_ALLOCATION_FAILED, xml_node_location(root),
                 "CCXML executable-content emission allocation failed");
         }
     }
     for (root_index = 0u;
-         root_index < salts_xml_node_child_count(root); ++root_index) {
-        const salts_xml_node processor =
-            salts_xml_node_child_at(root, root_index);
+         root_index < xml_node_child_count(root); ++root_index) {
+        const xml_node processor =
+            xml_node_child_at(root, root_index);
         size_t processor_index;
-        if (salts_xml_node_type(processor) != SALTS_XML_ELEMENT)
+        if (xml_node_type(processor) != SALTS_XML_ELEMENT)
             continue;
-        if (view_equal(salts_xml_node_local_name(processor), "var")) {
-            const salts_xml_attribute name_attribute =
+        if (view_equal(xml_node_local_name(processor), "var")) {
+            const xml_attribute name_attribute =
                 node_unqualified_attribute(processor, "name");
-            const salts_xml_attribute expression_attribute =
+            const xml_attribute expression_attribute =
                 node_unqualified_attribute(processor, "expr");
-            const salts_xml_string_view name =
-                salts_xml_attribute_value(name_attribute);
-            const salts_xml_string_view expression =
-                salts_xml_attribute_value(expression_attribute);
+            const xml_string_view name =
+                xml_attribute_value(name_attribute);
+            const xml_string_view expression =
+                xml_attribute_value(expression_attribute);
             impl->initial_variable = cursor;
             impl->initial_variable_size = name.size;
             memcpy(cursor, name.data, name.size);
@@ -2531,14 +2531,14 @@ static ccxml_status copy_program(
             continue;
         }
         if (!view_equal(
-                salts_xml_node_local_name(processor), "eventprocessor"))
+                xml_node_local_name(processor), "eventprocessor"))
             continue;
         {
-            const salts_xml_attribute statevariable_attribute =
+            const xml_attribute statevariable_attribute =
                 node_unqualified_attribute(processor, "statevariable");
             if (statevariable_attribute.impl != NULL) {
-                const salts_xml_string_view statevariable =
-                    salts_xml_attribute_value(statevariable_attribute);
+                const xml_string_view statevariable =
+                    xml_attribute_value(statevariable_attribute);
                 impl->statevariable = cursor;
                 impl->statevariable_size = statevariable.size;
                 memcpy(cursor, statevariable.data, statevariable.size);
@@ -2549,38 +2549,38 @@ static ccxml_status copy_program(
             }
         }
         for (processor_index = 0u;
-             processor_index < salts_xml_node_child_count(processor);
+             processor_index < xml_node_child_count(processor);
              ++processor_index) {
-            const salts_xml_node transition =
-                salts_xml_node_child_at(processor, processor_index);
-            salts_xml_attribute event_attribute = {0};
-            salts_xml_attribute state_attribute = {0};
-            salts_xml_attribute condition_attribute = {0};
-            salts_xml_string_view event;
+            const xml_node transition =
+                xml_node_child_at(processor, processor_index);
+            xml_attribute event_attribute = {0};
+            xml_attribute state_attribute = {0};
+            xml_attribute condition_attribute = {0};
+            xml_string_view event;
             size_t attribute_index;
             size_t child_index;
             ccxml_transition_row *row;
-            if (salts_xml_node_type(transition) != SALTS_XML_ELEMENT) continue;
+            if (xml_node_type(transition) != SALTS_XML_ELEMENT) continue;
             for (attribute_index = 0u;
-                 attribute_index < salts_xml_node_attribute_count(transition);
+                 attribute_index < xml_node_attribute_count(transition);
                  ++attribute_index) {
-                const salts_xml_attribute candidate =
-                    salts_xml_node_attribute_at(transition, attribute_index);
+                const xml_attribute candidate =
+                    xml_node_attribute_at(transition, attribute_index);
                 if (view_equal(
-                        salts_xml_attribute_local_name(candidate), "event")) {
+                        xml_attribute_local_name(candidate), "event")) {
                     event_attribute = candidate;
                 } else if (view_equal(
-                               salts_xml_attribute_local_name(candidate),
+                               xml_attribute_local_name(candidate),
                                "state"))
                     state_attribute = candidate;
                 else if (view_equal(
-                             salts_xml_attribute_local_name(candidate),
+                             xml_attribute_local_name(candidate),
                              "cond"))
                     condition_attribute = candidate;
             }
             event = event_attribute.impl != NULL
-                ? salts_xml_attribute_value(event_attribute)
-                : (salts_xml_string_view){.data = "*", .size = 1u};
+                ? xml_attribute_value(event_attribute)
+                : (xml_string_view){.data = "*", .size = 1u};
             row = &impl->transitions[transition_index++];
             row->event = cursor;
             row->event_size = event.size;
@@ -2589,8 +2589,8 @@ static ccxml_status copy_program(
             cursor[event.size] = '\0';
             cursor += event.size + 1u;
             if (state_attribute.impl != NULL) {
-                const salts_xml_string_view state =
-                    salts_xml_attribute_value(state_attribute);
+                const xml_string_view state =
+                    xml_attribute_value(state_attribute);
                 row->state = cursor;
                 row->state_size = state.size;
                 memcpy(cursor, state.data, state.size);
@@ -2598,8 +2598,8 @@ static ccxml_status copy_program(
                 cursor += state.size + 1u;
             }
             if (condition_attribute.impl != NULL) {
-                const salts_xml_string_view condition =
-                    salts_xml_attribute_value(condition_attribute);
+                const xml_string_view condition =
+                    xml_attribute_value(condition_attribute);
                 size_t decoded_size = 0u;
                 row->condition = cursor;
                 (void)scxml_xml_decode_attribute_entities(
@@ -2614,11 +2614,11 @@ static ccxml_status copy_program(
                 size_t source_index;
                 size_t item_count = 0u;
                 for (source_index = 0u;
-                     source_index < salts_xml_node_child_count(transition);
+                     source_index < xml_node_child_count(transition);
                      ++source_index) {
-                    const salts_xml_node source_action =
-                        salts_xml_node_child_at(transition, source_index);
-                    if (salts_xml_node_type(source_action) != SALTS_XML_ELEMENT)
+                    const xml_node source_action =
+                        xml_node_child_at(transition, source_index);
+                    if (xml_node_type(source_action) != SALTS_XML_ELEMENT)
                         continue;
                     status = append_executable_copy_items(
                         source_action, items, impl->max_transition_actions,
@@ -2632,18 +2632,18 @@ static ccxml_status copy_program(
                  child_index < item_count;
                  ++child_index) {
                 const ccxml_copy_item *item = &items[child_index];
-                const salts_xml_node action = item->node;
+                const xml_node action = item->node;
                 ccxml_action_row *action_row = &impl->actions[action_index++];
-                const salts_xml_string_view action_name =
+                const xml_string_view action_name =
                     item->kind == CCXML_COPY_ITEM_LEAF
-                    ? salts_xml_node_local_name(action)
-                    : (salts_xml_string_view){0};
+                    ? xml_node_local_name(action)
+                    : (xml_string_view){0};
                 if (item->kind == CCXML_COPY_ITEM_IF ||
                     item->kind == CCXML_COPY_ITEM_ELSEIF) {
-                    const salts_xml_attribute action_condition_attribute =
+                    const xml_attribute action_condition_attribute =
                         node_unqualified_attribute(action, "cond");
-                    const salts_xml_string_view condition =
-                        salts_xml_attribute_value(action_condition_attribute);
+                    const xml_string_view condition =
+                        xml_attribute_value(action_condition_attribute);
                     size_t decoded_size = 0u;
                     action_row->kind = item->kind == CCXML_COPY_ITEM_IF
                         ? CCXML_ACTION_IF : CCXML_ACTION_ELSEIF;
@@ -2664,20 +2664,20 @@ static ccxml_status copy_program(
                 } else if (item->kind == CCXML_COPY_ITEM_ENDIF) {
                     action_row->kind = CCXML_ACTION_ENDIF;
                 } else if (item->kind == CCXML_COPY_ITEM_FOREACH) {
-                    const salts_xml_attribute array_attribute =
+                    const xml_attribute array_attribute =
                         node_unqualified_attribute(action, "array");
-                    const salts_xml_attribute item_attribute =
+                    const xml_attribute item_attribute =
                         node_unqualified_attribute(action, "item");
-                    const salts_xml_attribute index_attribute =
+                    const xml_attribute index_attribute =
                         node_unqualified_attribute(action, "index");
-                    const salts_xml_string_view array =
-                        salts_xml_attribute_value(array_attribute);
-                    const salts_xml_string_view item_name =
-                        salts_xml_attribute_value(item_attribute);
-                    const salts_xml_string_view index_name =
+                    const xml_string_view array =
+                        xml_attribute_value(array_attribute);
+                    const xml_string_view item_name =
+                        xml_attribute_value(item_attribute);
+                    const xml_string_view index_name =
                         index_attribute.impl != NULL
-                            ? salts_xml_attribute_value(index_attribute)
-                            : (salts_xml_string_view){0};
+                            ? xml_attribute_value(index_attribute)
+                            : (xml_string_view){0};
                     action_row->kind = CCXML_ACTION_FOREACH;
                     action_row->location = cursor;
                     action_row->location_size = array.size;
@@ -2710,7 +2710,7 @@ static ccxml_status copy_program(
                 } else if (view_equal(action_name, "createcall") ||
                            view_equal(action_name, "redirect")) {
                     size_t destination_attribute_index;
-                    salts_xml_attribute destination_attribute = {0};
+                    xml_attribute destination_attribute = {0};
                     char *destination_value = NULL;
                     size_t destination_size = 0u;
                     bool destination_is_dynamic = false;
@@ -2723,13 +2723,13 @@ static ccxml_status copy_program(
                     }
                     for (destination_attribute_index = 0u;
                          destination_attribute_index <
-                             salts_xml_node_attribute_count(action);
+                             xml_node_attribute_count(action);
                          ++destination_attribute_index) {
-                        const salts_xml_attribute candidate =
-                            salts_xml_node_attribute_at(
+                        const xml_attribute candidate =
+                            xml_node_attribute_at(
                                 action, destination_attribute_index);
                         if (view_equal(
-                                salts_xml_attribute_local_name(candidate),
+                                xml_attribute_local_name(candidate),
                                 "dest")) {
                             destination_attribute = candidate;
                             break;
@@ -2763,9 +2763,9 @@ static ccxml_status copy_program(
                     impl->uses_reject = true;
                 } else if (view_equal(action_name, "createconference")) {
                     size_t conference_attribute_index;
-                    salts_xml_attribute id_attribute = {0};
-                    salts_xml_attribute name_attribute = {0};
-                    salts_xml_string_view value;
+                    xml_attribute id_attribute = {0};
+                    xml_attribute name_attribute = {0};
+                    xml_string_view value;
                     char *conference_name = NULL;
                     size_t conference_name_size = 0u;
                     bool conference_name_is_dynamic = false;
@@ -2773,19 +2773,19 @@ static ccxml_status copy_program(
                     impl->uses_create_conference = true;
                     for (conference_attribute_index = 0u;
                          conference_attribute_index <
-                             salts_xml_node_attribute_count(action);
+                             xml_node_attribute_count(action);
                          ++conference_attribute_index) {
-                        const salts_xml_attribute candidate =
-                            salts_xml_node_attribute_at(
+                        const xml_attribute candidate =
+                            xml_node_attribute_at(
                                 action, conference_attribute_index);
-                        const salts_xml_string_view local_name =
-                            salts_xml_attribute_local_name(candidate);
+                        const xml_string_view local_name =
+                            xml_attribute_local_name(candidate);
                         if (view_equal(local_name, "conferenceid"))
                             id_attribute = candidate;
                         else if (view_equal(local_name, "confname"))
                             name_attribute = candidate;
                     }
-                    value = salts_xml_attribute_value(id_attribute);
+                    value = xml_attribute_value(id_attribute);
                     action_row->location = cursor;
                     action_row->location_size = value.size;
                     memcpy(cursor, value.data, value.size);
@@ -2816,25 +2816,25 @@ static ccxml_status copy_program(
                 } else if (view_equal(
                                action_name, "destroyconference")) {
                     size_t conference_attribute_index;
-                    salts_xml_attribute id_attribute = {0};
-                    salts_xml_string_view expression;
+                    xml_attribute id_attribute = {0};
+                    xml_string_view expression;
                     action_row->kind = CCXML_ACTION_DESTROY_CONFERENCE;
                     impl->uses_destroy_conference = true;
                     for (conference_attribute_index = 0u;
                          conference_attribute_index <
-                             salts_xml_node_attribute_count(action);
+                             xml_node_attribute_count(action);
                          ++conference_attribute_index) {
-                        const salts_xml_attribute candidate =
-                            salts_xml_node_attribute_at(
+                        const xml_attribute candidate =
+                            xml_node_attribute_at(
                                 action, conference_attribute_index);
                         if (view_equal(
-                                salts_xml_attribute_local_name(candidate),
+                                xml_attribute_local_name(candidate),
                                 "conferenceid")) {
                             id_attribute = candidate;
                             break;
                         }
                     }
-                    expression = salts_xml_attribute_value(id_attribute);
+                    expression = xml_attribute_value(id_attribute);
                     if (expression.data[0] == '\'' ||
                         expression.data[0] == '"') {
                         action_row->id1 = cursor;
@@ -2856,27 +2856,27 @@ static ccxml_status copy_program(
                            node_has_unqualified_attribute(
                                action, "prepareddialogid")) {
                     size_t dialog_attribute_index;
-                    salts_xml_attribute prepared_id_attribute = {0};
-                    salts_xml_string_view location;
+                    xml_attribute prepared_id_attribute = {0};
+                    xml_string_view location;
                     action_row->kind = CCXML_ACTION_PREPARED_DIALOG_START;
                     impl->uses_prepared_dialog_start = true;
                     impl->uses_datamodel_read = true;
                     for (dialog_attribute_index = 0u;
                          dialog_attribute_index <
-                             salts_xml_node_attribute_count(action);
+                             xml_node_attribute_count(action);
                          ++dialog_attribute_index) {
-                        const salts_xml_attribute candidate =
-                            salts_xml_node_attribute_at(
+                        const xml_attribute candidate =
+                            xml_node_attribute_at(
                                 action, dialog_attribute_index);
                         if (view_equal(
-                                salts_xml_attribute_local_name(candidate),
+                                xml_attribute_local_name(candidate),
                                 "prepareddialogid")) {
                             prepared_id_attribute = candidate;
                             break;
                         }
                     }
                     location =
-                        salts_xml_attribute_value(prepared_id_attribute);
+                        xml_attribute_value(prepared_id_attribute);
                     action_row->location = cursor;
                     action_row->location_size = location.size;
                     memcpy(cursor, location.data, location.size);
@@ -2885,9 +2885,9 @@ static ccxml_status copy_program(
                 } else if (view_equal(action_name, "dialogprepare") ||
                            view_equal(action_name, "dialogstart")) {
                     size_t dialog_attribute_index;
-                    salts_xml_attribute id_attribute = {0};
-                    salts_xml_attribute source_attribute = {0};
-                    salts_xml_string_view value;
+                    xml_attribute id_attribute = {0};
+                    xml_attribute source_attribute = {0};
+                    xml_string_view value;
                     char *source_value = NULL;
                     size_t source_size = 0u;
                     bool source_is_dynamic = false;
@@ -2900,19 +2900,19 @@ static ccxml_status copy_program(
                     }
                     for (dialog_attribute_index = 0u;
                          dialog_attribute_index <
-                             salts_xml_node_attribute_count(action);
+                             xml_node_attribute_count(action);
                          ++dialog_attribute_index) {
-                        const salts_xml_attribute candidate =
-                            salts_xml_node_attribute_at(
+                        const xml_attribute candidate =
+                            xml_node_attribute_at(
                                 action, dialog_attribute_index);
-                        const salts_xml_string_view local_name =
-                            salts_xml_attribute_local_name(candidate);
+                        const xml_string_view local_name =
+                            xml_attribute_local_name(candidate);
                         if (view_equal(local_name, "dialogid"))
                             id_attribute = candidate;
                         else if (view_equal(local_name, "src"))
                             source_attribute = candidate;
                     }
-                    value = salts_xml_attribute_value(id_attribute);
+                    value = xml_attribute_value(id_attribute);
                     action_row->location = cursor;
                     action_row->location_size = value.size;
                     memcpy(cursor, value.data, value.size);
@@ -2936,25 +2936,25 @@ static ccxml_status copy_program(
                 } else if (view_equal(
                                action_name, "dialogterminate")) {
                     size_t dialog_attribute_index;
-                    salts_xml_attribute id_attribute = {0};
-                    salts_xml_string_view expression;
+                    xml_attribute id_attribute = {0};
+                    xml_string_view expression;
                     action_row->kind = CCXML_ACTION_DIALOG_TERMINATE;
                     impl->uses_dialog_terminate = true;
                     for (dialog_attribute_index = 0u;
                          dialog_attribute_index <
-                             salts_xml_node_attribute_count(action);
+                             xml_node_attribute_count(action);
                          ++dialog_attribute_index) {
-                        const salts_xml_attribute candidate =
-                            salts_xml_node_attribute_at(
+                        const xml_attribute candidate =
+                            xml_node_attribute_at(
                                 action, dialog_attribute_index);
                         if (view_equal(
-                                salts_xml_attribute_local_name(candidate),
+                                xml_attribute_local_name(candidate),
                                 "dialogid")) {
                             id_attribute = candidate;
                             break;
                         }
                     }
-                    expression = salts_xml_attribute_value(id_attribute);
+                    expression = xml_attribute_value(id_attribute);
                     if (expression.data[0] == '\'' ||
                         expression.data[0] == '"') {
                         action_row->id1 = cursor;
@@ -2973,19 +2973,19 @@ static ccxml_status copy_program(
                         impl->uses_datamodel_read = true;
                     }
                 } else if (view_equal(action_name, "assign")) {
-                    const salts_xml_attribute name_attribute =
+                    const xml_attribute name_attribute =
                         node_unqualified_attribute(action, "name");
-                    const salts_xml_attribute expression_attribute =
+                    const xml_attribute expression_attribute =
                         node_unqualified_attribute(action, "expr");
-                    salts_xml_string_view value =
-                        salts_xml_attribute_value(name_attribute);
+                    xml_string_view value =
+                        xml_attribute_value(name_attribute);
                     action_row->kind = CCXML_ACTION_ASSIGN_STRING;
                     action_row->location = cursor;
                     action_row->location_size = value.size;
                     memcpy(cursor, value.data, value.size);
                     cursor[value.size] = '\0';
                     cursor += value.size + 1u;
-                    value = salts_xml_attribute_value(expression_attribute);
+                    value = xml_attribute_value(expression_attribute);
                     action_row->destination = cursor;
                     action_row->destination_size = value.size - 2u;
                     memcpy(
@@ -2995,17 +2995,17 @@ static ccxml_status copy_program(
                     cursor += action_row->destination_size + 1u;
                     impl->uses_assign = true;
                 } else if (view_equal(action_name, "send")) {
-                    const salts_xml_attribute target_attribute =
+                    const xml_attribute target_attribute =
                         node_unqualified_attribute(action, "target");
-                    const salts_xml_attribute name_attribute =
+                    const xml_attribute name_attribute =
                         node_unqualified_attribute(action, "name");
-                    const salts_xml_attribute type_attribute =
+                    const xml_attribute type_attribute =
                         node_unqualified_attribute(action, "targettype");
-                    const salts_xml_attribute delay_attribute =
+                    const xml_attribute delay_attribute =
                         node_unqualified_attribute(action, "delay");
-                    const salts_xml_attribute send_id_attribute =
+                    const xml_attribute send_id_attribute =
                         node_unqualified_attribute(action, "sendid");
-                    const salts_xml_attribute namelist_attribute =
+                    const xml_attribute namelist_attribute =
                         node_unqualified_attribute(action, "namelist");
                     static const char default_type[] = "ccxml";
                     char *target_value = NULL;
@@ -3078,13 +3078,13 @@ static ccxml_status copy_program(
                         cursor[action_row->delay_size] = '\0';
                         if (delay_is_literal) {
                             (void)scxml_time_parse_ms(
-                                (salts_xml_string_view){
+                                (xml_string_view){
                                     action_row->delay, action_row->delay_size},
                                 &action_row->delay_ms);
                             if (action_row->delay_ms > 0u)
                                 impl->uses_delayed_send = true;
                         } else {
-                            const salts_xml_string_view location = {
+                            const xml_string_view location = {
                                 action_row->delay, action_row->delay_size};
                             if (send_delay_location_has_dot(location) &&
                                 dotted_location_valid(location)) {
@@ -3104,10 +3104,10 @@ static ccxml_status copy_program(
                         size_t location_size = 0u;
                         action_row->location = cursor;
                         (void)scxml_xml_decode_attribute_entities(
-                            salts_xml_attribute_value(send_id_attribute).data,
-                            salts_xml_attribute_value(send_id_attribute).size,
+                            xml_attribute_value(send_id_attribute).data,
+                            xml_attribute_value(send_id_attribute).size,
                             cursor,
-                            salts_xml_attribute_value(send_id_attribute).size,
+                            xml_attribute_value(send_id_attribute).size,
                             &location_size);
                         action_row->location_size = location_size;
                         cursor[location_size] = '\0';
@@ -3118,7 +3118,7 @@ static ccxml_status copy_program(
                         char *decoded = NULL;
                         size_t decoded_size = 0u;
                         size_t token_cursor = 0u;
-                        salts_xml_string_view token;
+                        xml_string_view token;
                         ccxml_status decode_status = decode_attribute_value(
                             namelist_attribute, &decoded, &decoded_size,
                             diagnostic);
@@ -3130,7 +3130,7 @@ static ccxml_status copy_program(
                                 free(decoded);
                                 return fail(
                                     diagnostic, CCXML_INVALID_CONTRACT,
-                                    salts_xml_attribute_location(
+                                    xml_attribute_location(
                                         namelist_attribute),
                                     "CCXML send payload emission exceeded admission");
                             }
@@ -3150,7 +3150,7 @@ static ccxml_status copy_program(
                         impl->uses_send_payload = true;
                     impl->uses_send = true;
                 } else if (view_equal(action_name, "cancel")) {
-                    const salts_xml_attribute send_id_attribute =
+                    const xml_attribute send_id_attribute =
                         node_unqualified_attribute(action, "sendid");
                     char *value = NULL;
                     size_t decoded_size = 0u;
@@ -3169,7 +3169,7 @@ static ccxml_status copy_program(
                     if (!is_dynamic) {
                         action_row->id1 = cursor;
                         action_row->id1_size = decoded_size;
-                    } else if (dotted_location_valid((salts_xml_string_view){cursor, decoded_size})) {
+                    } else if (dotted_location_valid((xml_string_view){cursor, decoded_size})) {
                         action_row->location = cursor;
                         action_row->location_size = decoded_size;
                         impl->uses_datamodel_read = true;
@@ -3183,9 +3183,9 @@ static ccxml_status copy_program(
                     impl->uses_cancel = true;
                 } else {
                     size_t bridge_attribute_index;
-                    salts_xml_attribute id1_attribute = {0};
-                    salts_xml_attribute id2_attribute = {0};
-                    salts_xml_string_view expression;
+                    xml_attribute id1_attribute = {0};
+                    xml_attribute id2_attribute = {0};
+                    xml_string_view expression;
                     const bool is_merge = view_equal(action_name, "merge");
                     const char *id1_name =
                         is_merge ? "connectionid1" : "id1";
@@ -3203,26 +3203,26 @@ static ccxml_status copy_program(
                     }
                     for (bridge_attribute_index = 0u;
                          bridge_attribute_index <
-                             salts_xml_node_attribute_count(action);
+                             xml_node_attribute_count(action);
                          ++bridge_attribute_index) {
-                        const salts_xml_attribute candidate =
-                            salts_xml_node_attribute_at(
+                        const xml_attribute candidate =
+                            xml_node_attribute_at(
                                 action, bridge_attribute_index);
-                        const salts_xml_string_view local_name =
-                            salts_xml_attribute_local_name(candidate);
+                        const xml_string_view local_name =
+                            xml_attribute_local_name(candidate);
                         if (view_equal(local_name, id1_name)) {
                             id1_attribute = candidate;
                         } else if (view_equal(local_name, id2_name)) {
                             id2_attribute = candidate;
                         }
                     }
-                    expression = salts_xml_attribute_value(id1_attribute);
+                    expression = xml_attribute_value(id1_attribute);
                     action_row->id1 = cursor;
                     action_row->id1_size = expression.size - 2u;
                     memcpy(cursor, expression.data + 1u, action_row->id1_size);
                     cursor[action_row->id1_size] = '\0';
                     cursor += action_row->id1_size + 1u;
-                    expression = salts_xml_attribute_value(id2_attribute);
+                    expression = xml_attribute_value(id2_attribute);
                     action_row->id2 = cursor;
                     action_row->id2_size = expression.size - 2u;
                     memcpy(cursor, expression.data + 1u, action_row->id2_size);
@@ -3238,7 +3238,7 @@ static ccxml_status copy_program(
         free(items);
         return fail(
             diagnostic, CCXML_INVALID_CONTRACT,
-            salts_xml_node_location(root),
+            xml_node_location(root),
             "CCXML send payload emission mismatched admission");
     }
     free(items);
@@ -3247,7 +3247,7 @@ static ccxml_status copy_program(
 
 ccxml_limits ccxml_default_limits(void) {
     const ccxml_limits limits = {
-        salts_xml_default_limits(),
+        xml_default_limits(),
         CCXML_DEFAULT_MAX_TRANSITIONS,
         CCXML_DEFAULT_MAX_ACTIONS,
         CCXML_DEFAULT_MAX_NAME_BYTES,
@@ -3261,13 +3261,13 @@ ccxml_status ccxml_compile(
     const ccxml_limits *limits_or_null, ccxml_diagnostic *diagnostic) {
     const ccxml_limits limits = limits_or_null != NULL
         ? *limits_or_null : ccxml_default_limits();
-    salts_xml_document document = {0};
-    salts_xml_diagnostic xml_diagnostic = {0};
+    xml_document document = {0};
+    xml_diagnostic xml_diagnostic = {0};
     ccxml_measurement measurement = {0};
     ccxml_program_impl *impl = NULL;
     size_t storage_allocation_bytes = 0u;
     ccxml_status status;
-    salts_xml_status xml_status;
+    xml_status xml_status;
     if (diagnostic != NULL) memset(diagnostic, 0, sizeof(*diagnostic));
     if (out == NULL || out->impl != NULL || input == NULL || input_size == 0u ||
         limits.xml.max_input_bytes == 0u || limits.xml.max_nodes == 0u ||
@@ -3278,10 +3278,10 @@ ccxml_status ccxml_compile(
         limits.max_foreach_storage_bytes == 0u) {
         return fail(
             diagnostic, CCXML_INVALID_ARGUMENT,
-            (salts_xml_location){0u, 0u, 0u},
+            (xml_location){0u, 0u, 0u},
             "output, input, and all CCXML limits must be valid");
     }
-    xml_status = salts_xml_parse(
+    xml_status = xml_parse(
         &document, input, input_size, &limits.xml, &xml_diagnostic);
     if (xml_status != SALTS_XML_OK) {
         ccxml_status mapped = CCXML_XML_ERROR;
@@ -3294,14 +3294,14 @@ ccxml_status ccxml_compile(
             xml_diagnostic.message);
     }
     status = validate_document(
-        salts_xml_document_root(&document), &measurement, &limits, diagnostic);
+        xml_document_root(&document), &measurement, &limits, diagnostic);
     if (status != CCXML_OK) goto cleanup;
     if (measurement.name_bytes != 0u &&
         !checked_add(
             measurement.name_bytes, 1u, &storage_allocation_bytes)) {
         status = fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(salts_xml_document_root(&document)),
+            xml_node_location(xml_document_root(&document)),
             "CCXML program storage size overflow");
         goto cleanup;
     }
@@ -3309,7 +3309,7 @@ ccxml_status ccxml_compile(
         SIZE_MAX / sizeof(ccxml_payload_row)) {
         status = fail(
             diagnostic, CCXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(salts_xml_document_root(&document)),
+            xml_node_location(xml_document_root(&document)),
             "CCXML payload row storage size overflow");
         goto cleanup;
     }
@@ -3317,7 +3317,7 @@ ccxml_status ccxml_compile(
     if (impl == NULL) {
         status = fail(
             diagnostic, CCXML_ALLOCATION_FAILED,
-            salts_xml_node_location(salts_xml_document_root(&document)),
+            xml_node_location(xml_document_root(&document)),
             "CCXML program allocation failed");
         goto cleanup;
     }
@@ -3338,7 +3338,7 @@ ccxml_status ccxml_compile(
         (measurement.name_bytes != 0u && impl->storage == NULL)) {
         status = fail(
             diagnostic, CCXML_ALLOCATION_FAILED,
-            salts_xml_node_location(salts_xml_document_root(&document)),
+            xml_node_location(xml_document_root(&document)),
             "CCXML program storage allocation failed");
         goto cleanup;
     }
@@ -3352,10 +3352,10 @@ ccxml_status ccxml_compile(
     impl->max_foreach_storage_bytes = limits.max_foreach_storage_bytes;
     impl->max_name_bytes = limits.max_name_bytes;
     status = copy_program(
-        impl, salts_xml_document_root(&document), diagnostic);
+        impl, xml_document_root(&document), diagnostic);
     if (status != CCXML_OK) goto cleanup;
     status = build_native_statechart(
-        impl, salts_xml_node_location(salts_xml_document_root(&document)),
+        impl, xml_node_location(xml_document_root(&document)),
         diagnostic);
     if (status != CCXML_OK) goto cleanup;
     out->impl = impl;
@@ -3371,7 +3371,7 @@ cleanup:
         free(impl->transitions);
         free(impl);
     }
-    salts_xml_document_destroy(&document);
+    xml_document_destroy(&document);
     return status;
 }
 

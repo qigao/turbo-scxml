@@ -1735,7 +1735,7 @@ static ccxml_status execute_transition_actions(
                 status = evaluate_string_expression(impl,
                     &impl->action_string_expressions[action_index].delay, event, &delay);
                 if (status == CCXML_OK && !scxml_time_parse_ms(
-                        (salts_xml_string_view){delay.data, delay.size}, &request.delay_ms))
+                        (xml_string_view){delay.data, delay.size}, &request.delay_ms))
                     status = CCXML_INVALID_CONTRACT;
                 if (status != CCXML_OK) {
                     discard_tickets(impl->tickets, prepared);

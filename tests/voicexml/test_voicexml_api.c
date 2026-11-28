@@ -5,7 +5,7 @@
 spec("VoiceXML public API") {
     it("returns the documented default limits") {
         const vxml_limits limits = vxml_default_limits();
-        const salts_xml_limits xml_limits = salts_xml_default_limits();
+        const xml_limits xml_limits = xml_default_limits();
 
         check_equal(limits.xml.max_input_bytes, xml_limits.max_input_bytes);
         check_equal(limits.xml.max_nodes, xml_limits.max_nodes);

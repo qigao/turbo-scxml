@@ -10,7 +10,7 @@ static scxml_status resolve_condition_state(
     scxml_build *build, scxml_syntax_node node,
     cflow_machine_state_id *out_state) {
     const scxml_syntax_attribute condition = scxml_analyze_find_attribute(node, "cond");
-    salts_xml_string_view state_name;
+    xml_string_view state_name;
     const scxml_name_ref *state;
     if (condition.impl == NULL ||
         !scxml_analyze_parse_null_in_condition(
@@ -44,7 +44,7 @@ static bool resolve_cmeta_condition_state(
     void *user, const char *name, size_t name_size,
     cflow_machine_state_id *out_state) {
     const scxml_build *build = (const scxml_build *)user;
-    const salts_xml_string_view wanted = {name, name_size};
+    const xml_string_view wanted = {name, name_size};
     const scxml_name_ref *state;
     if (build == NULL || name == NULL || name_size == 0u ||
         out_state == NULL) {
@@ -61,7 +61,7 @@ static bool resolve_cmeta_condition_state(
 static scxml_status decode_cmeta_attribute_source(
     scxml_build *build, scxml_syntax_attribute attribute,
     const char *subject, char **out_source, size_t *out_size) {
-    const salts_xml_string_view source = scxml_syntax_attribute_value(attribute);
+    const xml_string_view source = scxml_syntax_attribute_value(attribute);
     char message[SCXML_DIAGNOSTIC_CAPACITY];
     char *decoded;
     size_t output = 0u;
@@ -522,7 +522,7 @@ static scxml_status emit_script_descriptor(
             goto cleanup;
         }
     } else {
-        const salts_xml_string_view inline_source =
+        const xml_string_view inline_source =
             scxml_syntax_node_text(node);
         source = inline_source.data != NULL ? inline_source.data : "";
         source_size = inline_source.size;
@@ -646,7 +646,7 @@ static bool retain_effect_attribute(scxml_build *build,
                                     scxml_syntax_attribute attribute,
                                     const char **out_data,
                                     size_t *out_size) {
-    salts_xml_string_view value;
+    xml_string_view value;
     size_t retained;
     char *stored;
     *out_data = NULL;
@@ -669,7 +669,7 @@ static bool retain_effect_attribute(scxml_build *build,
 }
 
 static bool retain_effect_view(scxml_build *build,
-                               salts_xml_string_view value,
+                               xml_string_view value,
                                const char **out_data,
                                size_t *out_size) {
     size_t retained;
@@ -719,8 +719,8 @@ static scxml_status retain_effect_inline_content(
 }
 
 scxml_status scxml_emit_compile_cmeta_payload_token(
-    scxml_build *build, salts_xml_string_view source,
-    salts_xml_location location, const char *subject,
+    scxml_build *build, xml_string_view source,
+    xml_location location, const char *subject,
     scxml_expr_program *program) {
     scxml_expr_diagnostic diagnostic = {0};
     scxml_location compiled_location = {0};
@@ -783,7 +783,7 @@ scxml_status scxml_emit_compile_cmeta_content_expression(
     scxml_build *build, scxml_syntax_attribute expression,
     const char *subject, scxml_content_descriptor *content,
     scxml_expr_program *scalar_program) {
-    const salts_xml_string_view source =
+    const xml_string_view source =
         scxml_syntax_attribute_value(expression);
     scxml_expr_diagnostic diagnostic = {0};
     scxml_location location = {0};
@@ -810,7 +810,7 @@ scxml_status scxml_emit_compile_cmeta_content_expression(
 scxml_status scxml_emit_compile_cmeta_owned_string_location(
     scxml_build *build, scxml_syntax_attribute attribute,
     const char *subject, scxml_location *out) {
-    const salts_xml_string_view source = scxml_syntax_attribute_value(attribute);
+    const xml_string_view source = scxml_syntax_attribute_value(attribute);
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status expression_status;
     scxml_status status;
@@ -870,8 +870,8 @@ static const cmeta_data_field_desc *find_root_data_field(
 }
 
 static scxml_status emit_internal_payload_assignment(
-    scxml_build *build, salts_xml_string_view name,
-    salts_xml_string_view source, salts_xml_location location) {
+    scxml_build *build, xml_string_view name,
+    xml_string_view source, xml_location location) {
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status expression_status;
     char message[SCXML_DIAGNOSTIC_CAPACITY];
@@ -919,7 +919,7 @@ static scxml_status initialize_internal_payload_schema(
             descriptor->payload_count, sizeof(*descriptor->internal_fields));
     if (descriptor->internal_fields == NULL)
         return scxml_analyze_fail(
-            build, SCXML_ALLOCATION_FAILED, (salts_xml_location){0},
+            build, SCXML_ALLOCATION_FAILED, (xml_location){0},
             "unable to allocate internal send schema storage");
     root_size = strlen(build->cmeta_root->stable_id);
     suffix_size = snprintf(
@@ -928,7 +928,7 @@ static scxml_status initialize_internal_payload_schema(
         !scxml_analyze_checked_add(root_size, (size_t)suffix_size,
                                    &stable_id_size))
         return scxml_analyze_fail(
-            build, SCXML_LIMIT_EXCEEDED, (salts_xml_location){0},
+            build, SCXML_LIMIT_EXCEEDED, (xml_location){0},
             "internal send schema identifier exceeds the size bound");
     for (index = 0u; index < descriptor->payload_count; ++index) {
         const scxml_payload_descriptor *payload =
@@ -938,13 +938,13 @@ static scxml_status initialize_internal_payload_schema(
         size_t prior;
         if (field == NULL)
             return scxml_analyze_fail(
-                build, SCXML_INVALID_STRUCTURE, (salts_xml_location){0},
+                build, SCXML_INVALID_STRUCTURE, (xml_location){0},
                 "internal send payload name is not a top-level CMeta field");
         for (prior = 0u; prior < index; ++prior) {
             if (descriptor->internal_fields[prior].name == field->name)
                 return scxml_analyze_fail(
                     build, SCXML_INVALID_STRUCTURE,
-                    (salts_xml_location){0},
+                    (xml_location){0},
                     "internal send payload names must be unique");
         }
         descriptor->internal_fields[index] = *field;
@@ -952,17 +952,17 @@ static scxml_status initialize_internal_payload_schema(
                 stable_id_size, payload->name_size + 1u,
                 &stable_id_size))
             return scxml_analyze_fail(
-                build, SCXML_LIMIT_EXCEEDED, (salts_xml_location){0},
+                build, SCXML_LIMIT_EXCEEDED, (xml_location){0},
                 "internal send schema identifier exceeds the size bound");
     }
     if (!scxml_analyze_checked_add(stable_id_size, 1u, &stable_id_size))
         return scxml_analyze_fail(
-            build, SCXML_LIMIT_EXCEEDED, (salts_xml_location){0},
+            build, SCXML_LIMIT_EXCEEDED, (xml_location){0},
             "internal send schema identifier exceeds the size bound");
     descriptor->internal_schema_stable_id = (char *)malloc(stable_id_size);
     if (descriptor->internal_schema_stable_id == NULL)
         return scxml_analyze_fail(
-            build, SCXML_ALLOCATION_FAILED, (salts_xml_location){0},
+            build, SCXML_ALLOCATION_FAILED, (xml_location){0},
             "unable to allocate internal send schema identifier");
     memcpy(descriptor->internal_schema_stable_id,
            build->cmeta_root->stable_id, root_size);
@@ -992,7 +992,7 @@ static scxml_status initialize_internal_payload_schema(
         .shape = &descriptor->internal_shape};
     if (!cmeta_data_desc_valid(&descriptor->internal_schema))
         return scxml_analyze_fail(
-            build, SCXML_NATIVE_IR_REJECTED, (salts_xml_location){0},
+            build, SCXML_NATIVE_IR_REJECTED, (xml_location){0},
             "internal send subset schema failed validation");
     return SCXML_OK;
 }
@@ -1023,7 +1023,7 @@ static scxml_status emit_send_step(scxml_build *build,
     const size_t step = build->step_index;
     const size_t effect = build->effect_index;
     scxml_effect_descriptor *descriptor;
-    salts_xml_string_view target;
+    xml_string_view target;
     size_t child_index;
     scxml_status status;
     if ((event_attribute.impl != NULL && event == NULL) ||
@@ -1035,7 +1035,7 @@ static scxml_status emit_send_step(scxml_build *build,
     }
     target = target_attribute.impl != NULL
                  ? scxml_syntax_attribute_value(target_attribute)
-                 : (salts_xml_string_view){NULL, 0u};
+                 : (xml_string_view){NULL, 0u};
     descriptor = &build->effects[effect];
     descriptor->kind = SCXML_EFFECT_SEND;
     descriptor->internal_target =
@@ -1116,10 +1116,10 @@ static scxml_status emit_send_step(scxml_build *build,
         if (status != SCXML_OK) return status;
     }
     if (namelist_attribute.impl != NULL) {
-        const salts_xml_string_view namelist =
+        const xml_string_view namelist =
             scxml_syntax_attribute_value(namelist_attribute);
         size_t cursor = 0u;
-        salts_xml_string_view token;
+        xml_string_view token;
         while (scxml_analyze_token_next(namelist, &cursor, &token)) {
             scxml_payload_descriptor *payload;
             if (build->payload_index >= build->payload_capacity)
@@ -1332,10 +1332,10 @@ static scxml_status emit_conditional_step(
 static scxml_status emit_log_step(scxml_build *build,
                                         scxml_syntax_node node) {
     const scxml_syntax_attribute label_attribute = scxml_analyze_find_attribute(node, "label");
-    const salts_xml_string_view label =
+    const xml_string_view label =
         label_attribute.impl != NULL
             ? scxml_syntax_attribute_value(label_attribute)
-            : (salts_xml_string_view){NULL, 0u};
+            : (xml_string_view){NULL, 0u};
     const size_t step = build->step_index;
     size_t retained_bytes;
     char *stored_label;
@@ -1505,7 +1505,7 @@ static scxml_status emit_data_initializer(
             return status;
         }
     } else {
-        const salts_xml_string_view literal =
+        const xml_string_view literal =
             scxml_syntax_serialized_children(data);
         if (literal.data == NULL || literal.size == 0u) {
             free(location_source);
@@ -1730,7 +1730,7 @@ static scxml_status initialize_done_data_schema(
         field_count, sizeof(*descriptor->fields));
     if (descriptor->fields == NULL)
         return scxml_analyze_fail(
-            build, SCXML_ALLOCATION_FAILED, (salts_xml_location){0},
+            build, SCXML_ALLOCATION_FAILED, (xml_location){0},
             "unable to allocate donedata schema storage");
     descriptor->shape = (cmeta_data_struct_shape){
         .layout = root_shape->layout,
@@ -1762,7 +1762,7 @@ static scxml_status finalize_done_data_schema_id(
         !scxml_analyze_checked_add(root_size, (size_t)suffix_size,
                                    &stable_id_size))
         return scxml_analyze_fail(
-            build, SCXML_LIMIT_EXCEEDED, (salts_xml_location){0},
+            build, SCXML_LIMIT_EXCEEDED, (xml_location){0},
             "donedata schema identifier exceeds the size bound");
     for (field_index = 0u; field_index < descriptor->shape.field_count;
          ++field_index) {
@@ -1781,17 +1781,17 @@ static scxml_status finalize_done_data_schema_id(
             !scxml_analyze_checked_add(
                 stable_id_size, encoded_size, &stable_id_size))
             return scxml_analyze_fail(
-                build, SCXML_LIMIT_EXCEEDED, (salts_xml_location){0},
+                build, SCXML_LIMIT_EXCEEDED, (xml_location){0},
                 "donedata schema identifier exceeds the size bound");
     }
     if (!scxml_analyze_checked_add(stable_id_size, 1u, &stable_id_size))
         return scxml_analyze_fail(
-            build, SCXML_LIMIT_EXCEEDED, (salts_xml_location){0},
+            build, SCXML_LIMIT_EXCEEDED, (xml_location){0},
             "donedata schema identifier exceeds the size bound");
     descriptor->schema_stable_id = (char *)malloc(stable_id_size);
     if (descriptor->schema_stable_id == NULL)
         return scxml_analyze_fail(
-            build, SCXML_ALLOCATION_FAILED, (salts_xml_location){0},
+            build, SCXML_ALLOCATION_FAILED, (xml_location){0},
             "unable to allocate donedata schema identifier");
     memcpy(descriptor->schema_stable_id,
            build->cmeta_root->stable_id, root_size);
@@ -1808,7 +1808,7 @@ static scxml_status finalize_done_data_schema_id(
         if (written < 0 ||
             (size_t)written >= stable_id_size - offset)
             return scxml_analyze_fail(
-                build, SCXML_LIMIT_EXCEEDED, (salts_xml_location){0},
+                build, SCXML_LIMIT_EXCEEDED, (xml_location){0},
                 "donedata schema identifier emission exceeded its bound");
         offset += (size_t)written;
         memcpy(descriptor->schema_stable_id + offset, name, field_size);
@@ -2016,7 +2016,7 @@ static scxml_syntax_attribute find_custom_action_attribute(
     for (index = 0u; index < scxml_syntax_node_attribute_count(node); ++index) {
         const scxml_syntax_attribute attribute =
             scxml_syntax_node_attribute_at(node, index);
-        const salts_xml_string_view local_name =
+        const xml_string_view local_name =
             scxml_syntax_attribute_local_name(attribute);
         if (scxml_syntax_attribute_namespace_uri(attribute).size == 0u &&
             local_name.size == name_size &&
@@ -2195,7 +2195,7 @@ static scxml_status emit_invoke_lifecycle_block(
     if (invocation >= build->invocation_capacity ||
         step_index >= build->step_capacity) {
         return scxml_analyze_fail(build, SCXML_NATIVE_IR_REJECTED,
-                          (salts_xml_location){0u, 0u, 0u},
+                          (xml_location){0u, 0u, 0u},
                           "invoke lifecycle block exceeded admitted storage");
     }
     ++build->step_index;
@@ -2392,7 +2392,7 @@ static scxml_status emit_early_initializer_block(
         step_index >= build->step_capacity) {
         return scxml_analyze_fail(
             build, SCXML_NATIVE_IR_REJECTED,
-            (salts_xml_location){0u, 0u, 0u},
+            (xml_location){0u, 0u, 0u},
             "early initializer exceeded admitted storage");
     }
     if (build->data_initializer_count != 0u) {
@@ -2409,7 +2409,7 @@ static scxml_status emit_early_initializer_block(
             !build->scripts[script].root)
             return scxml_analyze_fail(
                 build, SCXML_NATIVE_IR_REJECTED,
-                (salts_xml_location){0u, 0u, 0u},
+                (xml_location){0u, 0u, 0u},
                 "root script exceeded admitted startup storage");
         build->steps[build->step_index] = (scxml_step){
             .kind = SCXML_STEP_SCRIPT,
@@ -2468,7 +2468,7 @@ static scxml_status emit_done_data_block(
         step_index >= build->step_capacity) {
         return scxml_analyze_fail(
             build, SCXML_NATIVE_IR_REJECTED,
-            (salts_xml_location){0u, 0u, 0u},
+            (xml_location){0u, 0u, 0u},
             "donedata entry block exceeded admitted storage");
     }
     build->steps[step_index] = (scxml_step){
@@ -2684,8 +2684,8 @@ scxml_status scxml_emit_state_executables(scxml_build *build,
 
 static scxml_status emit_transition_targets(
     scxml_build *build, cflow_statechart_transition_id transition,
-    salts_xml_string_view value, salts_xml_location location) {
-    salts_xml_string_view target;
+    xml_string_view value, xml_location location) {
+    xml_string_view target;
     size_t cursor = 0u;
     uint32_t order = 0u;
     while (scxml_analyze_token_next(value, &cursor, &target)) {
@@ -2711,7 +2711,7 @@ static scxml_status emit_transition_targets(
 
 static scxml_status emit_transition_token(
     scxml_build *build, cflow_machine_state_id source,
-    scxml_syntax_node transition_node, salts_xml_string_view event_token,
+    scxml_syntax_node transition_node, xml_string_view event_token,
     bool has_event, cflow_event_id event_override,
     cflow_machine_state_id completion_override,
     cflow_statechart_transition_id *out_transition) {
@@ -2750,7 +2750,7 @@ static scxml_status emit_transition_token(
         row.trigger = CFLOW_STATECHART_TRIGGER_EVENT;
         row.event = event_override;
     } else {
-        salts_xml_string_view completed = {NULL, 0u};
+        xml_string_view completed = {NULL, 0u};
         if (scxml_analyze_completion_token(event_token, &completed)) {
             const scxml_name_ref *state =
                 scxml_analyze_find_name_ref(build->state_names, build->state_name_index,
@@ -2843,7 +2843,7 @@ static const scxml_synthetic_initial *find_synthetic(
 
 static scxml_status emit_transition_with_action(
     scxml_build *build, cflow_machine_state_id source,
-    scxml_syntax_node transition_node, salts_xml_string_view event_name,
+    scxml_syntax_node transition_node, xml_string_view event_name,
     bool has_event, cflow_statechart_executable_id executable) {
     cflow_statechart_transition_id transition = 0u;
     scxml_status status = emit_transition_token(
@@ -2863,7 +2863,7 @@ static scxml_status emit_private_external_transition_with_action(
     scxml_syntax_node transition_node,
     cflow_statechart_executable_id executable) {
     cflow_statechart_transition_id transition = 0u;
-    const salts_xml_string_view empty = {NULL, 0u};
+    const xml_string_view empty = {NULL, 0u};
     scxml_status status = emit_transition_token(
         build, source, transition_node, empty, true,
         build->external_unmatched_event, 0u, &transition);
@@ -2880,7 +2880,7 @@ static scxml_status emit_completion_transition_with_action(
     scxml_syntax_node transition_node, cflow_machine_state_id completion,
     cflow_statechart_executable_id executable) {
     cflow_statechart_transition_id transition = 0u;
-    const salts_xml_string_view empty = {NULL, 0u};
+    const xml_string_view empty = {NULL, 0u};
     scxml_status status = emit_transition_token(
         build, source, transition_node, empty, true, 0u, completion,
         &transition);
@@ -2939,16 +2939,16 @@ scxml_status scxml_emit_transitions(scxml_build *build,
             if (status != SCXML_OK) return status;
             if (event_attribute.impl == NULL) {
                 status = emit_transition_with_action(
-                    build, source, child, (salts_xml_string_view){NULL, 0u},
+                    build, source, child, (xml_string_view){NULL, 0u},
                     false, executable);
                 if (status != SCXML_OK) return status;
             } else {
-                const salts_xml_string_view value =
+                const xml_string_view value =
                     scxml_syntax_attribute_value(event_attribute);
-                salts_xml_string_view token;
+                xml_string_view token;
                 size_t cursor = 0u;
                 while (scxml_analyze_token_next(value, &cursor, &token)) {
-                    salts_xml_string_view completed = {NULL, 0u};
+                    xml_string_view completed = {NULL, 0u};
                     if (!scxml_analyze_completion_token(token, &completed)) continue;
                     status = emit_transition_with_action(
                         build, source, child, token, true, executable);
@@ -2956,14 +2956,14 @@ scxml_status scxml_emit_transitions(scxml_build *build,
                 }
                 for (cursor = 0u; cursor < build->event_name_count;
                      ++cursor) {
-                    const salts_xml_string_view event_name =
+                    const xml_string_view event_name =
                         build->event_names[cursor].name;
-                    salts_xml_string_view descriptor;
+                    xml_string_view descriptor;
                     size_t descriptor_cursor = 0u;
                     bool matches = false;
                     while (scxml_analyze_token_next(value, &descriptor_cursor,
                                       &descriptor)) {
-                        salts_xml_string_view completed = {NULL, 0u};
+                        xml_string_view completed = {NULL, 0u};
                         if (!scxml_analyze_completion_token(descriptor, &completed) &&
                             scxml_analyze_event_descriptor_matches(
                                 descriptor, event_name)) {
@@ -2977,7 +2977,7 @@ scxml_status scxml_emit_transitions(scxml_build *build,
                     if (status != SCXML_OK) return status;
                 }
                 for (cursor = 0u; ; ) {
-                    salts_xml_string_view descriptor;
+                    xml_string_view descriptor;
                     if (!scxml_analyze_token_next(
                             value, &cursor, &descriptor))
                         break;
@@ -2992,7 +2992,7 @@ scxml_status scxml_emit_transitions(scxml_build *build,
                      ++cursor) {
                     const scxml_name_ref *completed_state =
                         &build->state_names[cursor];
-                    salts_xml_string_view descriptor;
+                    xml_string_view descriptor;
                     size_t descriptor_cursor = 0u;
                     bool matches = false;
                     if (!emitted_state_can_complete(
@@ -3001,7 +3001,7 @@ scxml_status scxml_emit_transitions(scxml_build *build,
                         continue;
                     while (scxml_analyze_token_next(value, &descriptor_cursor,
                                       &descriptor)) {
-                        salts_xml_string_view exact = {NULL, 0u};
+                        xml_string_view exact = {NULL, 0u};
                         if (!scxml_analyze_completion_token(descriptor, &exact) &&
                             scxml_analyze_completion_descriptor_matches(
                                 descriptor, completed_state->name)) {

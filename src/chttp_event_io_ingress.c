@@ -176,7 +176,7 @@ static int ingress_handler(
         ingress.entries = form.entries;
         ingress.entry_count = form.entry_count;
     }
-    if (!scxml_analyze_is_xml_nmtoken((salts_xml_string_view){
+    if (!scxml_analyze_is_xml_nmtoken((xml_string_view){
             event_name, event_name_size})) {
         http_status = 400u;
         goto reply;
