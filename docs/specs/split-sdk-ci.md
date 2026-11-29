@@ -40,3 +40,7 @@ SDK graph; the new CI uses the direct configure-native.sh entry point.
 ## CHTTP 0.1.6 Application boundary
 
 The raw Server lifecycle/route functions are private to CHTTP 0.1.6. BasicHTTP ingress is now a reflected CHttp::App controller with one explicit bounded worker configuration (one worker is required for the shared decode scratch). CHTTP owns listener, request snapshots, response publication, worker drain and the Configurator receiver. SCXML retains its existing Session/mailbox and egress owner. The App receives the remaining stop deadline; a retained App handle blocks processor destruction. Real loopback tests use the public App API rather than private server headers. All consumers must rebuild for the revised processor configuration layout; no old ABI fallback is supplied.
+
+## Dynamic Provider admission
+
+CI #700 passed static Component tests, but ServiceHost rejected DSO providers with legacy R/V method rows. All public SCXML provider interfaces and the test-only CNet probe now publish explicit FunctionDesc/FunctionAbi, enum/scalar and borrowed pointer direction metadata with stable native type identities. ServiceHost's strict dynamic admission remains unchanged. Windows' RPC header uuid_t macro is isolated in the Winsock-only test translation unit; no UUID ABI alias is introduced.

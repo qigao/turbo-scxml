@@ -7,6 +7,11 @@
 #ifdef interface
 #undef interface
 #endif
+/* rpcdce.h also aliases uuid_t to GUID. This fixture uses Winsock, not RPC;
+ * preserve the canonical Core UUID type when including SCXML/DataBind. */
+#ifdef uuid_t
+#undef uuid_t
+#endif
 #else
 #include <fcntl.h>
 #include <sys/socket.h>

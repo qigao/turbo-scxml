@@ -226,6 +226,13 @@ static int generation_build(
 }
 
 spec("TurboSCXML Component provider scope") {
+    it("publishes fully reflected borrowed native Provider contracts") {
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_event_io_provider_interface()));
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_invoke_provider_interface()));
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_data_resource_provider_interface()));
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_text_resource_provider_interface()));
+    }
+
     it("pins Event I/O and Invoke providers to one Component generation") {
         fixture_state state1;
         fixture_state state2;
