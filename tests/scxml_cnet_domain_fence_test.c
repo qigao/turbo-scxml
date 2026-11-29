@@ -49,6 +49,7 @@ typedef struct fence_submit {
     fence_invoke *invoke;
     cflow_mailbox_status invoke_done_status;
     size_t invoke_done_calls;
+    bool completed_during_cancel;
 #endif
 #ifdef SCXML_CNET_TEST_HOST
     scxml_host_router *router;
@@ -145,6 +146,12 @@ static void submit_complete(void *user, const cnet_send_result *result) {
             ++submit->invoke_done_calls;
             submit->invoke_done_status = scxml_session_report_invoke_done(
                 &submit->invoke->session, submit->invoke->token);
+            if (submit->invoke->cancel_gate != NULL) {
+                const fence_cancel_gate *gate = submit->invoke->cancel_gate;
+                submit->completed_during_cancel =
+                    atomic_load_explicit(&gate->entered, memory_order_acquire) &&
+                    !atomic_load_explicit(&gate->exited, memory_order_acquire);
+            }
 #ifdef SCXML_CNET_TEST_HOST
             /* A transport notice has its own captured Host endpoint identity.
                Never resolve the current occupant of a recycled slot. */
@@ -307,6 +314,7 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
 #endif
             "<final id='done'/><final id='bad'/></scxml>";
         fence_component components[2] = {{0}, {0}};
+        fence_cancel_gate cancel_gate;
         salts_service_host_runtime runtime = {0};
         salts_service_host_generation *previous = NULL;
         scxml_program program = {0};
@@ -326,6 +334,10 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_true(scxml_program_event(&program, "leave", 5u, &leave));
         check_equal(fence_component_build(&components[0], gen1), SALTS_SERVICE_HOST_OK);
         check_equal(fence_component_build(&components[1], gen2), SALTS_SERVICE_HOST_OK);
+        atomic_init(&cancel_gate.entered, false);
+        atomic_init(&cancel_gate.release, false);
+        atomic_init(&cancel_gate.exited, false);
+        components[0].invoke.cancel_gate = &cancel_gate;
         check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
         check_equal(salts_service_host_runtime_publish(
             &runtime, &components[0].generation, &previous), SALTS_SERVICE_HOST_OK);
@@ -431,8 +443,9 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_true(cflow_executor_wait_idle(&components[1].invoke.executor));
         check_equal(components[1].invoke.starts, (size_t)1u);
 
-        /* The old Invoke's committed exit cancels its language token while
-           the accepted native send still owns its distinct completion. */
+        /* The old Invoke's committed exit invalidates its language token.
+           Hold its provider prepare_cancel on the Session executor while
+           the real CNet owner progresses accepted writes. */
 #ifdef SCXML_CNET_TEST_HOST
         check_equal(scxml_host_router_enqueue(&router, old_ref,
             "leave", sizeof("leave") - 1u, NULL, 0u), SALTS_OK);
@@ -443,11 +456,15 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_equal(scxml_session_try_send(&components[0].invoke.session, &leave),
                     CFLOW_MAILBOX_OK);
 #endif
-        check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
-        check_equal(components[0].invoke.cancels, (size_t)1u);
+        deadline = monotonic_ms() + FENCE_TEST_TIMEOUT_MS;
+        while (!atomic_load_explicit(&cancel_gate.entered, memory_order_acquire) &&
+               monotonic_ms() < deadline)
+            sync_thread_yield();
+        check_true(atomic_load_explicit(&cancel_gate.entered, memory_order_acquire));
+        check_false(atomic_load_explicit(&cancel_gate.exited, memory_order_acquire));
         check_true(scxml_session_get_invoke_stats(&components[0].invoke.session, &invoke_stats));
         check_equal(invoke_stats.active, (size_t)0u);
-        check_equal(invoke_stats.cancelled, UINT64_C(1));
+        check_equal(invoke_stats.cancelled, UINT64_C(0));
         check_equal(send1.completion_count, (size_t)0u);
         check_true(atomic_load_explicit(&components[0].invoke.native_pending, memory_order_acquire));
         check_equal(scxml_component_invoke_provider_destroy(&components[0].provider),
@@ -502,6 +519,16 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_true(memcmp(recv_probe.received, "AB", 2u) == 0);
         /* Real CNet completion is necessary, but not sufficient: the original
            Component scope / deferred provider borrowers must also quiesce. */
+#ifdef SCXML_CNET_TEST_COMPONENT
+        /* Both authentic native callbacks have run on this owner. Release
+           the blocked old provider only after its late done admission. */
+        check_true(send1.completed_during_cancel);
+        check_false(atomic_load_explicit(&cancel_gate.exited, memory_order_acquire));
+        atomic_store_explicit(&cancel_gate.release, true, memory_order_release);
+        check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
+        check_true(atomic_load_explicit(&cancel_gate.exited, memory_order_acquire));
+        check_equal(components[0].invoke.cancels, (size_t)1u);
+#endif
         check_equal(send1.completion_count, (size_t)1u);
         check_equal(send2.completion_count, (size_t)1u);
         check_equal(send1.completion.operation.id, send1.operation.id);
@@ -526,6 +553,9 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_true(scxml_session_get_invoke_stats(&components[0].invoke.session, &invoke_stats));
         check_equal(invoke_stats.returned_rejected, UINT64_C(1));
         check_equal(invoke_stats.completed, UINT64_C(0));
+        check_equal(invoke_stats.active, (size_t)0u);
+        check_equal(invoke_stats.cancelled, UINT64_C(1));
+        check_equal(invoke_stats.cancel_failed, UINT64_C(0));
 #ifdef SCXML_CNET_TEST_HOST
         check_equal(send1.host_enqueue_calls, (size_t)1u);
         check_equal(send2.host_enqueue_calls, (size_t)1u);
