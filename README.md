@@ -397,6 +397,32 @@ SDKs, not standalone runtime bundles. They require the matching external SDK
 family. A release bundle is assembled only after the entire CI matrix passes;
 the manifest and SHA256SUMS bind its seven archives to the producer run.
 
+### Migration from 0.1.0 to 0.1.1
+
+0.1.1 is a pre-1.0 SDK revision with deliberate source/ABI breaks, not an
+ABI-compatible patch for prebuilt applications. Rebuild callers against the
+matching static SDK family and its included dependency lock.
+
+- Use current CMeta/ACE static Providers and scoped ServiceHost ownership;
+  the former TurboSCXML Plugin/DSO graph is gone.
+- Use `scxml_compile_cmeta_v4` and `scxml_session_init_cmeta_v5` with
+  the exact current option/descriptor shapes and concrete reflection lifecycle.
+- Use `vxml_session_submit_v4`, `vxml_session_navigation_request` and
+  `vxml_dialog_manager_init_v4`. Migrate old submit/navigation projections
+  and manager configurations directly.
+- Use the current VoiceXML V2 Collect and PromptMedia adapter records and
+  V3 completion/progress records. Retired layouts are not admitted.
+- Rebuild CCXML callers against the current exact datamodel and telephony
+  adapter contracts.
+
+The consolidation is tracked in [#320](https://github.com/qigao/turbo-scxml/issues/320)
+and was qualified on main at
+[`f02fe87e`](https://github.com/qigao/turbo-scxml/commit/f02fe87e29df4b209f9849fbfd72980c0f5ea163)
+by [Native SDK CI #793](https://github.com/qigao/turbo-scxml/actions/runs/46280178642).
+This is source qualification before the version bump, not a claim that the
+0.1.1 package has already been produced or published. A new successful main
+producer is mandatory for release.
+
 ### Publishing an SDK release
 
 Use the **Publish native SDK** workflow on `main` with a successful
@@ -410,8 +436,10 @@ overwritten; any failed draft upload requires explicit maintainer cleanup.
 No release is triggered by pull requests or ordinary pushes.
 
 ```sh
-gh workflow run release-sdk.yml --ref main -f version=0.1.0 -f producer_run=46208039294 -f publish=true
+gh workflow run release-sdk.yml --ref main -f version=0.1.1 -f producer_run="$PRODUCER_RUN" -f publish=false
 ```
 
-The command above identifies the first v0.1.0 candidate from main CI #705.
-Use a current successful producer run for future versions.
+Set `PRODUCER_RUN` to the successful **main push** Native SDK CI run
+ID that built exactly 0.1.1. After verification and explicit publication
+approval, invoke the same workflow with `publish=true`. Never reuse a
+0.1.0 producer for a new version.
