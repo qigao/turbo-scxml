@@ -386,7 +386,7 @@ the generic CMeta expression grammar. Form-scoped VoiceXML 2.1
 policy. The complete collect request V2 exposes recording intent, requested
 media type, duration ceiling, and byte ceiling for every directed field.
 
-Collect completion V3 combines the existing bounded typed result slots with one
+The sole collect completion V3 combines bounded named typed result slots with one
 optional move-only `vxml_cmeta_recording_lease_v1`. An explicit
 `recordutterancetype` is fail-fast: a completion that substitutes another MIME
 type is incompatible rather than silently accepted.

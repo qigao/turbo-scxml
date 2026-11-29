@@ -45,7 +45,7 @@ Capability/tail mismatches fail before the provider callback.
 
 ## Completion and PROCESS
 
-An initial generation accepts only V2 multi-slot semantic completion. Every
+An initial generation accepts the exact named-slot completion without recording. Every
 slot must resolve to a real field in the same form. Unknown, duplicate, or
 out-of-form slots are incompatible and do not mutate Session state.
 

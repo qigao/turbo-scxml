@@ -100,11 +100,11 @@ Completion admission is separate from semantic mutation:
 ```text
 provider/host completion producer(s)
     |
-    | generation + exact cmeta_data_desc* + native object
+    | generation + named slots (exact descriptor + native object)
     v
 vxml_session_cmeta_collect_try_complete()
     |
-    +-- MPSC one-slot admission
+    +-- MPSC bounded slot-set admission
     +-- fixed byte copy only
     +-- FULL / CLOSED / STALE / INCOMPATIBLE_RESULT
     |
@@ -154,9 +154,9 @@ ownership:
 The provider must treat cancel of an already-completed generation as an
 idempotent settlement.
 
-## Multi-slot completion V2
+## Canonical bounded completion
 
-V2 completion admission accepts a bounded slot set:
+The exact V3 completion accepts a bounded named slot set, including a single slot:
 
 ```text
 generation
@@ -170,6 +170,10 @@ field, stale generation, or capacity overflow publish nothing.
 Owner progress stages every accepted slot inside one CMeta transaction. A later
 directed field may therefore be pre-filled by the same recognition result and
 will be skipped by the next SELECT.
+
+A recording-enabled FIELD may additionally transfer an optional recording
+lease at ACCEPTED. An ordinary FIELD or INITIAL rejects a recording payload.
+No recording is represented by empty recording fields, not a separate ABI.
 
 ## PROCESS and filled
 

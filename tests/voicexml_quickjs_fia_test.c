@@ -841,9 +841,15 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(committed(&session)->other, 6);
         const uint64_t first_generation = collect.generation;
         const int value = 8;
-        vxml_cmeta_collect_completion_v1 result = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(result),
-            .generation = collect.generation, .data = &cmeta_data_int, .value = &value};
+        vxml_cmeta_collect_result_slot_v1 result_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &value
+        };
+        vxml_cmeta_collect_completion_v3 result = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(result),
+            .generation = collect.generation,
+            .slots = &result_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_FULL);
         check_equal(committed(&session)->other, 6);
@@ -962,9 +968,15 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(collect.commits, (size_t)1u);
         check_equal(committed(&session)->other, 6);
         const int recognized = 7;
-        const vxml_cmeta_collect_completion_v1 result = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(result),
-            .generation = collect.generation, .data = &cmeta_data_int, .value = &recognized};
+        vxml_cmeta_collect_result_slot_v1 result_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &recognized
+        };
+        const vxml_cmeta_collect_completion_v3 result = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(result),
+            .generation = collect.generation,
+            .slots = &result_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_equal(exit_value(&session).data.sint, (int64_t)13);
@@ -1192,9 +1204,15 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_false(progressed);
         const int recognized = 7;
-        const vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(completion),
-            .generation = probe.generation, .data = &cmeta_data_int, .value = &recognized};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &recognized
+        };
+        const vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
+            .generation = probe.generation,
+            .slots = &completion_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
@@ -1369,9 +1387,15 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_true(progressed);
         const uint64_t first_generation = collect.generation;
         int value = 8;
-        vxml_cmeta_collect_completion_v1 result = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(result),
-            .generation = first_generation, .data = &cmeta_data_int, .value = &value};
+        vxml_cmeta_collect_result_slot_v1 result_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &value
+        };
+        vxml_cmeta_collect_completion_v3 result = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(result),
+            .generation = first_generation,
+            .slots = &result_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_FULL);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
@@ -1975,9 +1999,15 @@ spec("External scripts inside the QuickJS FIA transaction") {
         bool progressed = false;
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         const int recognized = 41;
-        const vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(completion),
-            .generation = collect.generation, .data = &cmeta_data_int, .value = &recognized};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &recognized
+        };
+        const vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
+            .generation = collect.generation,
+            .slots = &completion_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
@@ -2003,9 +2033,15 @@ spec("External scripts inside the QuickJS FIA transaction") {
         bool progressed = false;
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         const int recognized = 41;
-        const vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(completion),
-            .generation = collect.generation, .data = &cmeta_data_int, .value = &recognized};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &recognized
+        };
+        const vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
+            .generation = collect.generation,
+            .slots = &completion_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
@@ -2028,9 +2064,15 @@ spec("External scripts inside the QuickJS FIA transaction") {
         bool progressed = false;
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         const int recognized = 41;
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(completion),
-            .generation = collect.generation, .data = &cmeta_data_int, .value = &recognized};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &recognized
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
+            .generation = collect.generation,
+            .slots = &completion_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_equal(vxml_session_get_state(&session), VXML_SESSION_RUNNING);
@@ -2094,10 +2136,10 @@ spec("External scripts inside the QuickJS FIA transaction") {
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         const int recognized = 41;
         const vxml_cmeta_collect_result_slot_v1 slot = {{"value", 5u}, &cmeta_data_int, &recognized};
-        const vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2, .struct_size = sizeof(completion),
+        const vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
             .generation = collect.generation, .slots = &slot, .slot_count = 1u};
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
+        check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_equal(exit_value(&session).data.sint, (int64_t)5);
     }
@@ -2544,9 +2586,15 @@ spec("External scripts inside the QuickJS FIA transaction") {
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_false(progressed);
         const int recognized = 7;
-        const vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(completion),
-            .generation = collect.generation, .data = &cmeta_data_int, .value = &recognized};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &recognized
+        };
+        const vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
+            .generation = collect.generation,
+            .slots = &completion_slot, .slot_count = 1u};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);

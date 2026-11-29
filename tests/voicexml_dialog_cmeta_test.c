@@ -321,9 +321,15 @@ static void tick(dialog_probe *probe) {
 }
 static void complete(collect_probe *probe) {
     static const int value = 7;
-    const vxml_cmeta_collect_completion_v1 completion = {
-        .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(completion),
-        .generation = probe->generation, .data = &cmeta_data_int, .value = &value};
+    vxml_cmeta_collect_result_slot_v1 completion_slot = {
+        .name = {"value", sizeof("value") - 1u},
+        .data = &cmeta_data_int,
+        .value = &value
+    };
+    const vxml_cmeta_collect_completion_v3 completion = {
+        .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
+        .generation = probe->generation,
+        .slots = &completion_slot, .slot_count = 1u};
     check_equal(vxml_session_cmeta_collect_try_complete(probe->session, &completion),
         VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
 }
