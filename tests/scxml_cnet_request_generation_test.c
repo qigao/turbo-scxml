@@ -2,11 +2,11 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
-/* Windows RPC/COM can define interface as a macro; CMeta has a descriptor
-   field with that exact identifier. Do not rewrite CMeta's public C ABI. */
-#ifdef interface
+/* This fixture uses Winsock and Win32 pipe APIs, not RPC/COM aliases.
+   Remove SDK macros at the Windows header boundary before importing the
+   native CMeta interface and SaltsBase UUID declarations. */
 #undef interface
-#endif
+#undef uuid_t
 #endif
 
 #include <cnet/cnet.h>
