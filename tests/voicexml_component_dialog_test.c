@@ -8,8 +8,11 @@
 #ifdef VXML_COMPONENT_TEST_QUICKJS
 #include <voicexml/quickjs.h>
 #endif
-#if defined(VXML_COMPONENT_TEST_CMETA) || defined(VXML_COMPONENT_TEST_QUICKJS)
+#ifdef VXML_COMPONENT_TEST_QUICKJS
 #include <cmeta/data_reflect.h>
+#endif
+#ifdef VXML_COMPONENT_TEST_CMETA
+#include <stddef.h>
 #endif
 #include <cflow/actor.h>
 #include <core/clock.h>
@@ -199,7 +202,7 @@ static const vxml_data_resource_provider_vtable voice_data_vtable = {
     .close = voice_data_close
 };
 
-#if defined(VXML_COMPONENT_TEST_CMETA) || defined(VXML_COMPONENT_TEST_QUICKJS)
+#ifdef VXML_COMPONENT_TEST_QUICKJS
 typedef struct voice_component_data_state {
     int value;
 } voice_component_data_state;
@@ -208,6 +211,57 @@ cmeta_reflect_value(voice_component_data_state,
     "test.voicexml.component.request-state",
     cmeta_field(int, value)
 );
+#endif
+
+#ifdef VXML_COMPONENT_TEST_CMETA
+/* The native CMeta transaction profile requires explicit native copy/destroy
+ * traits. QuickJS's fieldwise reflected value above is a different contract. */
+typedef struct voice_component_native_data_state {
+    int value;
+} voice_component_native_data_state;
+
+static const cmeta_type_identity voice_native_data_identity =
+    CMETA_TYPE_ID_ATOM_INIT("test.voicexml.component.native-data.state");
+static const cmeta_type_traits voice_native_data_traits = {
+    .flags = CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY
+};
+static const cmeta_type_desc voice_native_data_type = {
+    .name = "voice_component_native_data_state",
+    .size = sizeof(voice_component_native_data_state),
+    .align = _Alignof(voice_component_native_data_state),
+    .kind = CMETA_T_OBJECT,
+    .traits = &voice_native_data_traits,
+    .identity = &voice_native_data_identity
+};
+static const cmeta_field_desc voice_native_data_layout_fields[] = {
+    {"value", "int", offsetof(voice_component_native_data_state, value),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
+};
+static const cmeta_struct_desc voice_native_data_layout = {
+    .name = "voice_component_native_data_state",
+    .size = sizeof(voice_component_native_data_state),
+    .align = _Alignof(voice_component_native_data_state),
+    .fields = voice_native_data_layout_fields,
+    .field_count = 1u
+};
+static const cmeta_data_field_desc voice_native_data_fields[] = {
+    {"test.voicexml.component.native-data.value", "value",
+     offsetof(voice_component_native_data_state, value), &cmeta_data_int}
+};
+static const cmeta_data_struct_shape voice_native_data_shape = {
+    .layout = &voice_native_data_layout,
+    .fields = voice_native_data_fields,
+    .field_count = 1u
+};
+static const cmeta_data_desc voice_native_data_desc = {
+    .struct_size = sizeof(cmeta_data_desc),
+    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .stable_id = "test.voicexml.component.native-data",
+    .display_name = "VoiceXML static Component native data state",
+    .kind = CMETA_DATA_STRUCT,
+    .storage_type = &voice_native_data_type,
+    .shape = &voice_native_data_shape
+};
 #endif
 
 static cmeta_status voice_component_project(
@@ -1589,7 +1643,7 @@ spec("VoiceXML/CCXML Component resource generation") {
             "<form><block><exit expr='value'/></block></form></vxml>";
         static const char uri[] = "component.json";
         const char *bodies[] = {"100", "200"};
-        const voice_component_data_state initial[] = {{7}, {8}};
+        const voice_component_native_data_state initial[] = {{7}, {8}};
         voice_resource_state states[2] = {{0}, {0}};
         voice_generation generations[2] = {{0}, {0}};
         salts_service_host_runtime runtime = {0};
@@ -1605,7 +1659,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         const vxml_cmeta_compile_options_v1 compile = {
             .abi_version = VXML_CMETA_COMPILE_OPTIONS_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_compile_options_v1),
-            .root = cmeta_reflected_data(voice_component_data_state),
+            .root = &voice_native_data_desc,
             .max_expression_bytes = 1024u,
             .max_expression_instructions = 256u,
             .max_expression_operands = 32u,
