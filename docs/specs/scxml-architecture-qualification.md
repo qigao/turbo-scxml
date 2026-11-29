@@ -147,6 +147,19 @@ those issues describe their original snapshots.
 | [#303](https://github.com/qigao/turbo-scxml/issues/303) VoiceXML / CCXML and independent Host Actor | [`voicexml_component_dialog_test.c`](../../tests/voicexml_component_dialog_test.c), [`ccxml_session_test.c`](../../tests/ccxml_session_test.c) | Real controllers and DialogManager, DSO publication, rollback, terminal Event backpressure, bounded Actor FULL/STALE and teardown; fixture composition does not expose an installed Actor facade or qualify concurrent dispatch into one Session |
 | [#51](https://github.com/qigao/turbo-scxml/issues/51), [#276](https://github.com/qigao/turbo-scxml/issues/276), [#286](https://github.com/qigao/turbo-scxml/issues/286) VoiceXML hardening | [Support matrix](voicexml-support-matrix.md), [bounded fuzz targets](../../tests/fuzz/README.md), [security policy](voicexml-security-policy.md), Native SDK profile tests | All four scoped smoke targets are present; local evidence and explicit profile limits do not imply full VoiceXML conformance |
 
+The public `scxml_component_text_resource_provider` binding is an
+address-stable, owner-serialized projection of the canonical text Resource
+Interface. It increments the enclosing Component Scope's binding count and
+owns at most one synchronous upstream lease. A failed open publishes no
+bytes; an active lease prevents binding destruction; the Scope remains busy
+until binding destruction. The owner must retire all DialogManager/Store
+borrowers before destroying the binding. Media and fetch-policy admission
+remain in the caller's VoiceXML adapter, not the generic Component binding.
+The focused public-binding test in `voicexml_component_dialog_test.c` exercises
+capability rejection, admission limits, one open/close pair, BUSY teardown
+and subsequent real DialogManager progress. Qualification is pending CI for
+the implementing commit; the earlier DSO/Actor witnesses are unchanged.
+
 The distinct Statechart Actor adoption study
 [#304](https://github.com/qigao/turbo-scxml/issues/304) remains deferred. It
 requires comparable throughput, latency, memory and shutdown measurements plus
