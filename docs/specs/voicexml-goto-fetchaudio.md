@@ -28,9 +28,9 @@ compile time.
 
 ## Navigation ABI
 
-The historical URI-only `vxml_session_navigation()` remains unchanged.
-
-A size-versioned request exposes the optional fetch hint:
+The sole `vxml_session_navigation_request()` API exposes the complete
+navigation target and its optional fetch-audio policy. The URI-only
+projection is removed.
 
 ```c
 typedef struct vxml_navigation_request_v1 {
@@ -50,7 +50,7 @@ typedef struct vxml_navigation_request_v1 {
 
 All views borrow Program-owned immutable bytes.
 
-## DialogManager V3
+## DialogManager V4
 
 For external navigation:
 

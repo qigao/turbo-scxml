@@ -276,7 +276,6 @@ spec("VoiceXML session") {
             static const char wait_audio[] = "media/wait.wav";
             vxml_program program = {0};
             vxml_session session = {0};
-            vxml_navigation_target target = {0};
             vxml_navigation_request_v1 navigation = {0};
 
             check_equal(compile_program(source, &program), VXML_OK);
@@ -285,10 +284,6 @@ spec("VoiceXML session") {
             check_equal(
                 vxml_session_get_state(&session),
                 VXML_SESSION_NAVIGATING);
-            check_equal(
-                vxml_session_navigation(&session, &target), VXML_OK);
-            check_equal(target.uri_size, sizeof(expected) - 1u);
-            check_equal(target.uri, expected);
             check_equal(
                 vxml_session_navigation_request(
                     &session, &navigation), VXML_OK);
@@ -299,6 +294,7 @@ spec("VoiceXML session") {
                 navigation.struct_size,
                 sizeof(vxml_navigation_request_v1));
             check_equal(navigation.uri, expected);
+            check_equal(navigation.uri_size, sizeof(expected) - 1u);
             check_equal(
                 navigation.fetchaudio_uri_size,
                 sizeof(wait_audio) - 1u);
@@ -477,8 +473,8 @@ spec("VoiceXML session") {
                 }
             }
             check_equal(
-                vxml_session_navigation(
-                    &session, &(vxml_navigation_target){0}),
+                vxml_session_navigation_request(
+                    &session, &(vxml_navigation_request_v1){0}),
                 VXML_INVALID_STATE);
             check_equal(vxml_session_close(&session), VXML_OK);
             check_equal(
@@ -499,7 +495,7 @@ spec("VoiceXML session") {
             static const char expected[] = "next.vxml";
             vxml_program program = {0};
             vxml_session session = {0};
-            vxml_navigation_target target = {0};
+            vxml_navigation_request_v1 target = {0};
 
             check_equal(compile_program(source, &program), VXML_OK);
             check_equal(vxml_session_init(&session, &program), VXML_OK);
@@ -511,9 +507,13 @@ spec("VoiceXML session") {
                 vxml_session_get_state(&session),
                 VXML_SESSION_NAVIGATING);
             check_equal(
-                vxml_session_navigation(&session, &target), VXML_OK);
+                vxml_session_navigation_request(&session, &target), VXML_OK);
             check_equal(target.uri, expected);
             check_equal(target.uri_size, sizeof(expected) - 1u);
+            check_null(target.fetchaudio_uri);
+            check_equal(target.fetchaudio_uri_size, (size_t)0u);
+            check_false(target.has_fetchaudio_delay);
+            check_false(target.has_fetchaudio_minimum);
 
             vxml_session_destroy(&session);
             vxml_program_destroy(&program);

@@ -399,21 +399,6 @@ vxml_status vxml_session_navigation_request(
     return VXML_OK;
 }
 
-vxml_status vxml_session_navigation(
-    const vxml_session *session,
-    vxml_navigation_target *out_target) {
-    vxml_navigation_request_v1 request = {0};
-    vxml_status status;
-    if (out_target == NULL) return VXML_INVALID_ARGUMENT;
-    *out_target = (vxml_navigation_target){0};
-    status = vxml_session_navigation_request(
-        session, &request);
-    if (status != VXML_OK) return status;
-    out_target->uri = request.uri;
-    out_target->uri_size = request.uri_size;
-    return VXML_OK;
-}
-
 static bool submit_field_view_valid(
     const vxml_submit_field_v1 *field) {
     if (field == NULL ||

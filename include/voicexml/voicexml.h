@@ -154,11 +154,6 @@ typedef struct vxml_external_script_target_v1 {
     size_t charset_size;
 } vxml_external_script_target_v1;
 
-typedef struct vxml_navigation_target {
-    const char *uri;
-    size_t uri_size;
-} vxml_navigation_target;
-
 #define VXML_NAVIGATION_REQUEST_ABI_V1 1u
 
 typedef struct vxml_navigation_request_v1 {
@@ -169,7 +164,7 @@ typedef struct vxml_navigation_request_v1 {
     const char *fetchaudio_uri;
     size_t fetchaudio_uri_size;
 
-    /* Optional append-only inherited VoiceXML fetch-audio timing policy. */
+    /* Optional inherited VoiceXML fetch-audio timing policy. */
     bool has_fetchaudio_delay;
     uint64_t fetchaudio_delay_us;
     bool has_fetchaudio_minimum;
@@ -224,14 +219,10 @@ vxml_status vxml_session_start_at_form(
     size_t form_id_size);
 
 /**
- * Borrow the external goto target while state is VXML_SESSION_NAVIGATING.
- *
- * The returned Program-owned view remains valid until close/destruction.
+ * Borrow the complete external goto request while NAVIGATING.
+ * The URI and optional fetch-audio policy remain borrowed until close or
+ * destruction. The request always has the exact V1 layout.
  */
-vxml_status vxml_session_navigation(
-    const vxml_session *session,
-    vxml_navigation_target *out_target);
-
 vxml_status vxml_session_navigation_request(
     const vxml_session *session,
     vxml_navigation_request_v1 *out_request);
