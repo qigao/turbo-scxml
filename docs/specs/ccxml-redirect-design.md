@@ -57,8 +57,8 @@ scxml_adapter_status (*prepare_redirect)(
 `ccxml_redirect_request` borrows the current event connection identifier and
 the compiled destination only for the callback. A provider retaining either
 value must copy it before returning. A program containing `<redirect>` requires
-the complete tail field and a non-NULL callback. Older adapter prefixes remain
-valid for programs that do not use redirect.
+a non-NULL callback in the exact current table. Programs that do not use
+redirect may omit the callback.
 
 The callback returns the existing move-only effect ticket. Actions prepare in
 document order, commit in document order, and discard in reverse order after
@@ -98,6 +98,6 @@ The slice is complete when tests prove:
 3. dispatch passes exact connection and destination bytes and commits once;
 4. missing or malformed event connection IDs roll back earlier tickets;
 5. mixed actions retain document-order commit and reverse-order rollback;
-6. older adapter prefixes remain valid for programs without redirect;
-7. redirect programs reject absent, NULL, or truncated callback tails;
+6. unused optional callbacks may be NULL;
+7. redirect programs reject a missing callback;
 8. all presets and installed consumers remain green.

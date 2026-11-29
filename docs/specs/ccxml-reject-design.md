@@ -45,9 +45,8 @@ scxml_adapter_status (*prepare_reject)(
 
 `ccxml_reject_request` borrows the current event's connection identifier only
 for the callback. A provider that retains it must copy it before returning. A
-program containing `<reject/>` requires the complete tail field and a non-NULL
-callback. Older adapter prefixes remain valid for programs that do not use
-reject.
+program containing `<reject/>` requires a non-NULL callback in the exact current table. Programs that do not
+use reject may omit the callback.
 
 The callback returns the existing move-only effect ticket. Actions prepare in
 document order, commit in document order, and discard in reverse order after
@@ -86,6 +85,6 @@ The slice is complete when tests prove:
 2. dispatch prepares and commits the exact current connection identifier;
 3. missing or malformed event connection identifiers fail before the callback;
 4. mixed actions retain document-order commit and reverse-order rollback;
-5. adapters without the appended callback remain valid for older programs;
-6. reject programs reject missing, NULL, or truncated callback tails;
+5. unused optional callbacks may be NULL;
+6. reject programs reject a missing callback;
 7. the full preset matrix and installed consumers remain green.

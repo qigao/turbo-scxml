@@ -66,5 +66,5 @@ destruction.
 Tests cover both expression forms, strict syntax and storage bounds,
 source-independent copies, datamodel capability and location validation,
 exact evaluated provider requests, read/provider failures, reverse rollback,
-malformed views/tickets, append-only callback-prefix compatibility, CMeta
+malformed views/tickets, required telephony callback admission, CMeta
 nested string reads, and the supported build/install matrix.

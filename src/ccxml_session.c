@@ -10,23 +10,11 @@
 #include <core/tstr.h>
 
 static bool adapter_valid(const ccxml_telephony_adapter_v1 *adapter) {
-    const size_t legacy_size =
-        offsetof(ccxml_telephony_adapter_v1, is_quiescent) +
-        sizeof(adapter->is_quiescent);
     return adapter != NULL &&
            adapter->abi_version == CCXML_TELEPHONY_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= legacy_size &&
+           adapter->struct_size == sizeof(*adapter) &&
            adapter->prepare_accept != NULL && adapter->close != NULL &&
            adapter->is_quiescent != NULL;
-}
-
-static ccxml_telephony_adapter_v1 copy_adapter(
-    const ccxml_telephony_adapter_v1 *adapter) {
-    ccxml_telephony_adapter_v1 copy = {0};
-    const size_t copy_size = adapter->struct_size < sizeof(copy)
-        ? adapter->struct_size : sizeof(copy);
-    memcpy(&copy, adapter, copy_size);
-    return copy;
 }
 
 static bool event_io_send_adapter_valid(
@@ -622,7 +610,7 @@ ccxml_status ccxml_session_init(
         return CCXML_INVALID_ARGUMENT;
     }
     program = (const ccxml_program_impl *)config->program->impl;
-    telephony = copy_adapter(config->telephony);
+    telephony = *config->telephony;
     if (program->uses_send || program->uses_cancel) {
         if (!event_io_send_adapter_valid(config->event_io))
             return CCXML_INVALID_ARGUMENT;
@@ -734,76 +722,42 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_create_call) {
-        const size_t create_call_size =
-            offsetof(ccxml_telephony_adapter_v1, prepare_create_call) +
-            sizeof(telephony.prepare_create_call);
-        if (config->telephony->struct_size < create_call_size ||
-            telephony.prepare_create_call == NULL) {
+        if (telephony.prepare_create_call == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_disconnect) {
-        const size_t disconnect_size =
-            offsetof(ccxml_telephony_adapter_v1, prepare_disconnect) +
-            sizeof(telephony.prepare_disconnect);
-        if (config->telephony->struct_size < disconnect_size ||
-            telephony.prepare_disconnect == NULL) {
+        if (telephony.prepare_disconnect == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_reject) {
-        const size_t reject_size =
-            offsetof(ccxml_telephony_adapter_v1, prepare_reject) +
-            sizeof(telephony.prepare_reject);
-        if (config->telephony->struct_size < reject_size ||
-            telephony.prepare_reject == NULL) {
+        if (telephony.prepare_reject == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_redirect) {
-        const size_t redirect_size =
-            offsetof(ccxml_telephony_adapter_v1, prepare_redirect) +
-            sizeof(telephony.prepare_redirect);
-        if (config->telephony->struct_size < redirect_size ||
-            telephony.prepare_redirect == NULL) {
+        if (telephony.prepare_redirect == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_join) {
-        const size_t join_size =
-            offsetof(ccxml_telephony_adapter_v1, prepare_join) +
-            sizeof(telephony.prepare_join);
-        if (config->telephony->struct_size < join_size ||
-            telephony.prepare_join == NULL) {
+        if (telephony.prepare_join == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_unjoin) {
-        const size_t unjoin_size =
-            offsetof(ccxml_telephony_adapter_v1, prepare_unjoin) +
-            sizeof(telephony.prepare_unjoin);
-        if (config->telephony->struct_size < unjoin_size ||
-            telephony.prepare_unjoin == NULL) {
+        if (telephony.prepare_unjoin == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_merge) {
-        const size_t merge_size =
-            offsetof(ccxml_telephony_adapter_v1, prepare_merge) +
-            sizeof(telephony.prepare_merge);
-        if (config->telephony->struct_size < merge_size ||
-            telephony.prepare_merge == NULL) {
+        if (telephony.prepare_merge == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_create_conference) {
-        const size_t create_conference_size =
-            offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_create_conference) +
-            sizeof(telephony.prepare_create_conference);
-        if (config->telephony->struct_size < create_conference_size ||
-            telephony.prepare_create_conference == NULL ||
+        if (telephony.prepare_create_conference == NULL ||
             !datamodel_write_adapter_valid(config->datamodel)) {
             return CCXML_INVALID_ARGUMENT;
         }
@@ -823,24 +777,12 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_destroy_conference) {
-        const size_t destroy_conference_size =
-            offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_destroy_conference) +
-            sizeof(telephony.prepare_destroy_conference);
-        if (config->telephony->struct_size < destroy_conference_size ||
-            telephony.prepare_destroy_conference == NULL) {
+        if (telephony.prepare_destroy_conference == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_dialog_prepare) {
-        const size_t dialog_prepare_size =
-            offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_dialog_prepare) +
-            sizeof(telephony.prepare_dialog_prepare);
-        if (config->telephony->struct_size < dialog_prepare_size ||
-            telephony.prepare_dialog_prepare == NULL ||
+        if (telephony.prepare_dialog_prepare == NULL ||
             !datamodel_write_adapter_valid(config->datamodel)) {
             return CCXML_INVALID_ARGUMENT;
         }
@@ -860,13 +802,7 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_dialog_start) {
-        const size_t dialog_start_size =
-            offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_dialog_start) +
-            sizeof(telephony.prepare_dialog_start);
-        if (config->telephony->struct_size < dialog_start_size ||
-            telephony.prepare_dialog_start == NULL ||
+        if (telephony.prepare_dialog_start == NULL ||
             !datamodel_write_adapter_valid(config->datamodel)) {
             return CCXML_INVALID_ARGUMENT;
         }
@@ -886,24 +822,12 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_prepared_dialog_start) {
-        const size_t prepared_dialog_start_size =
-            offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_prepared_dialog_start) +
-            sizeof(telephony.prepare_prepared_dialog_start);
-        if (config->telephony->struct_size < prepared_dialog_start_size ||
-            telephony.prepare_prepared_dialog_start == NULL) {
+        if (telephony.prepare_prepared_dialog_start == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }
     if (program->uses_dialog_terminate) {
-        const size_t dialog_terminate_size =
-            offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_dialog_terminate) +
-            sizeof(telephony.prepare_dialog_terminate);
-        if (config->telephony->struct_size < dialog_terminate_size ||
-            telephony.prepare_dialog_terminate == NULL) {
+        if (telephony.prepare_dialog_terminate == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
     }

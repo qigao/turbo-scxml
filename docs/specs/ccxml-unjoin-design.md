@@ -44,9 +44,8 @@ scxml_adapter_status (*prepare_unjoin)(
 
 The request contains borrowed `id1`/`id1_size` and `id2`/`id2_size` views.
 They are valid only during `prepare_unjoin`; providers must copy retained
-values. Programs containing `<unjoin>` require the complete callback field and
-a non-NULL callback. Join-era adapter prefixes remain valid for programs that
-do not use unjoin.
+values. Programs containing `<unjoin>` require a non-NULL callback in the exact current table.
+Programs that do not use unjoin may omit the callback.
 
 The callback returns the existing move-only effect ticket. Actions prepare and
 commit in document order; failure discards prepared tickets in reverse order.
@@ -78,5 +77,5 @@ events from successful prepare or commit.
 
 The slice is complete when tests prove strict syntax and retained-budget
 failures, exact source-independent request bytes, ordered commit and reverse
-rollback, session non-termination, join-era prefix compatibility, required
-callback-tail validation, and a green supported build/install matrix.
+rollback, session non-termination, optional unused callbacks, required
+callback validation, and a green supported build/install matrix.
