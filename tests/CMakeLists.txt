@@ -271,6 +271,10 @@ if(TURBOSCXML_ENABLE_CNET_EVENT_IO)
     scxml_cnet_domain_fence_test
     scxml_cnet_domain_fence_test.c
     LIBS TurboSCXML::CNetEventIO Salts::Core)
+  if(TURBOSCXML_ENABLE_COMPONENT)
+    target_link_libraries(scxml_cnet_domain_fence_test PRIVATE TurboSCXML::Component)
+    target_compile_definitions(scxml_cnet_domain_fence_test PRIVATE SCXML_CNET_TEST_COMPONENT=1)
+  endif()
   set_tests_properties(scxml_cnet_domain_fence_test PROPERTIES TIMEOUT 40)
   turboscxml_add_test(
     scxml_cnet_request_generation_test
