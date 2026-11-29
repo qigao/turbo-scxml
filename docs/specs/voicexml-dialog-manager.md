@@ -71,11 +71,12 @@ CCXML session
   -> upstream CCXML telephony provider for non-dialog operations
 ```
 
-The manager owns copied source/media/connection bytes, VoiceXML sessions, and
-registry rows. V1 also owns compiled VoiceXML Programs. The canonical store-backed V4 configuration instead retains
-generation-safe borrows from `VoiceXMLDocumentStore`, which remains
-caller-owned. The manager borrows the upstream telephony adapter/user and Event
-sink/user until manager destruction.
+The manager owns copied source/media/connection bytes, VoiceXML Sessions and
+registry rows. Fetched Programs are generation-safe borrows from the
+caller-owned `VoiceXMLDocumentStore`. Submit response Programs are transient
+dialog-owned objects compiled by the Store's compiler. The caller keeps the
+Store, upstream telephony adapter/user and Event sink/user alive until manager
+destruction.
 
 ## Ticket protocol
 
@@ -187,8 +188,10 @@ goto and initial fragments; positive bounds enable navigation. A NULL
 `submit` provider disables submit; otherwise the navigation bound and all
 submit bounds must be positive. The complete current configuration and
 factory layouts are required. No V2/V3 conversion or prefix acceptance remains.
-The older direct-document V1 path remains temporarily pending migration of
-its distinct document-provider and Component/Actor fixtures to DocumentStore.
+All document providers, including static Component/Actor bindings, are
+installed on the Store. There is no separate manager-owned direct document
+fetch/compile path. Cached Programs can be reused by successive dialog IDs;
+a prepared dialog retains its borrow until start, termination or close.
 
 ## External navigation
 
@@ -320,7 +323,8 @@ rejected upstream operation in a synthetic ticket.
 Manager close:
 
 1. stops new dialog admission;
-2. destroys manager-owned dialog/program/session rows;
+2. destroys manager-owned Sessions and transient submit Programs, and releases
+   each cached Program borrow;
 3. calls upstream `close` exactly once.
 
 Quiescence requires both an empty manager registry and upstream

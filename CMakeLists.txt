@@ -376,8 +376,8 @@ target_link_libraries(turbo_voicexml_dialog_manager
   PUBLIC
     TurboSCXML::VoiceXML
     TurboSCXML::CCXML
-  PRIVATE
     TurboSCXML::VoiceXMLDocumentStore
+  PRIVATE
     TurboSCXML::VoiceXMLSubmitResource)
 
 if(BUILD_TESTING)

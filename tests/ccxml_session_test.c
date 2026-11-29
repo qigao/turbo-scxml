@@ -1,5 +1,6 @@
 #include <ccxml/ccxml.h>
 #include <voicexml/dialog_manager.h>
+#include <voicexml/document_store.h>
 
 #include "tinytest.h"
 
@@ -727,6 +728,7 @@ static ccxml_event loaded_event(void) {
 }
 
 typedef struct dialog_manager_document_probe {
+    vxml_document_store store;
     size_t open_calls;
     size_t close_calls;
 } dialog_manager_document_probe;
@@ -737,7 +739,7 @@ static vxml_dialog_manager_status dialog_manager_document_open(
     const char *media_type, size_t media_type_size,
     size_t max_bytes,
     vxml_dialog_document *out_document) {
-    static const char expected_source[] = "app.vxml";
+    static const char expected_source[] = "https://voice.example/app.vxml";
     static const char expected_media[] = "application/voicexml+xml";
     static const char document[] =
         "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
@@ -777,6 +779,21 @@ dialog_manager_document_adapter = {
     .struct_size = sizeof(vxml_dialog_document_adapter_v1),
     .open = dialog_manager_document_open,
     .close = dialog_manager_document_close};
+
+static vxml_document_store_status dialog_manager_store_init(
+    dialog_manager_document_probe *probe, size_t capacity) {
+    const vxml_document_store_config_v1 config = {
+        .abi_version = VXML_DOCUMENT_STORE_CONFIG_ABI_V1,
+        .struct_size = sizeof(config),
+        .application_uri = "https://voice.example/root.vxml",
+        .application_uri_size = sizeof("https://voice.example/root.vxml") - 1u,
+        .capacity = capacity, .max_uri_bytes = 255u,
+        .max_document_bytes = 1024u, .max_cache_bytes = 4096u,
+        .voice_limits = vxml_default_limits(),
+        .documents = &dialog_manager_document_adapter,
+        .document_user = probe};
+    return vxml_document_store_init(&probe->store, &config);
+}
 
 typedef struct dialog_manager_event_probe {
     size_t count;
@@ -1006,16 +1023,18 @@ spec("CCXML session") {
                     .string_expression_result_size = sizeof("app.vxml") - 1u};
                 documents = (dialog_manager_document_probe){0};
                 events = (dialog_manager_event_probe){0};
-                vxml_dialog_manager_config_v1 config =
-                    vxml_dialog_manager_default_config_v1();
+                vxml_dialog_manager_config_v4 config =
+                    vxml_dialog_manager_default_config_v4();
                 config.capacity = 1u;
                 config.upstream = &provider_adapter;
                 config.upstream_user = &upstream;
-                config.documents = &dialog_manager_document_adapter;
-                config.document_user = &documents;
+                check_equal(dialog_manager_store_init(&documents, config.capacity),
+                            VXML_DOCUMENT_STORE_OK);
+                config.document_store = &documents.store;
+                config.max_navigation_hops = 0u;
                 config.events = &dialog_manager_event_sink;
                 config.event_user = &events;
-                check_equal(vxml_dialog_manager_init(&manager, &config),
+                check_equal(vxml_dialog_manager_init_v4(&manager, &config),
                             VXML_DIALOG_MANAGER_OK);
                 check_equal(compile_program(&program, dynamic
                     ? "<dialogstart dialogid='dialog.id' src='mode' "
@@ -1039,6 +1058,9 @@ spec("CCXML session") {
                     check_equal(vxml_dialog_manager_destroy(&manager),
                                 VXML_DIALOG_MANAGER_OK);
                 }
+                if (documents.store.impl != NULL)
+                    check_equal(vxml_document_store_destroy(&documents.store),
+                                VXML_DOCUMENT_STORE_OK);
                 ccxml_program_destroy(&program);
             }
 
@@ -1082,8 +1104,9 @@ spec("CCXML session") {
                             VXML_DIALOG_MANAGER_OK);
                 check_equal(events.count, (size_t)4u);
                 check_equal(events.dialog_id, datamodel.value);
-                check_equal(documents.open_calls, (size_t)2u);
-                check_equal(documents.close_calls, (size_t)2u);
+                /* The second dialog reuses the immutable cached Program. */
+                check_equal(documents.open_calls, (size_t)1u);
+                check_equal(documents.close_calls, (size_t)1u);
             }
 
             it("rolls back the dialog and ID tickets when a later telephony action fails") {
@@ -3711,8 +3734,8 @@ spec("CCXML session") {
             dialog_manager_document_probe documents = {0};
             dialog_manager_event_probe events = {0};
             vxml_dialog_manager manager = {0};
-            vxml_dialog_manager_config_v1 manager_config =
-                vxml_dialog_manager_default_config_v1();
+            vxml_dialog_manager_config_v4 manager_config =
+                vxml_dialog_manager_default_config_v4();
             vxml_dialog_manager_stats manager_stats = {0};
             ccxml_session_config session_config;
             ccxml_event event = alerting_event();
@@ -3721,12 +3744,14 @@ spec("CCXML session") {
             manager_config.capacity = 2u;
             manager_config.upstream = &provider_adapter;
             manager_config.upstream_user = &upstream;
-            manager_config.documents = &dialog_manager_document_adapter;
-            manager_config.document_user = &documents;
+            check_equal(dialog_manager_store_init(&documents, manager_config.capacity),
+                        VXML_DOCUMENT_STORE_OK);
+            manager_config.document_store = &documents.store;
+            manager_config.max_navigation_hops = 0u;
             manager_config.events = &dialog_manager_event_sink;
             manager_config.event_user = &events;
             check_equal(
-                vxml_dialog_manager_init(&manager, &manager_config),
+                vxml_dialog_manager_init_v4(&manager, &manager_config),
                 VXML_DIALOG_MANAGER_OK);
 
             check_equal(
@@ -3779,6 +3804,8 @@ spec("CCXML session") {
             check_equal(
                 vxml_dialog_manager_destroy(&manager),
                 VXML_DIALOG_MANAGER_OK);
+            check_equal(vxml_document_store_destroy(&documents.store),
+                        VXML_DOCUMENT_STORE_OK);
             check_equal(upstream.close_count, (size_t)1u);
             ccxml_program_destroy(&program);
         }
@@ -3791,8 +3818,8 @@ spec("CCXML session") {
             dialog_manager_document_probe documents = {0};
             dialog_manager_event_probe events = {0};
             vxml_dialog_manager manager = {0};
-            vxml_dialog_manager_config_v1 manager_config =
-                vxml_dialog_manager_default_config_v1();
+            vxml_dialog_manager_config_v4 manager_config =
+                vxml_dialog_manager_default_config_v4();
             vxml_dialog_manager_stats manager_stats = {0};
             ccxml_session_config session_config;
             ccxml_event event = alerting_event();
@@ -3800,12 +3827,14 @@ spec("CCXML session") {
             manager_config.capacity = 1u;
             manager_config.upstream = &provider_adapter;
             manager_config.upstream_user = &upstream;
-            manager_config.documents = &dialog_manager_document_adapter;
-            manager_config.document_user = &documents;
+            check_equal(dialog_manager_store_init(&documents, manager_config.capacity),
+                        VXML_DOCUMENT_STORE_OK);
+            manager_config.document_store = &documents.store;
+            manager_config.max_navigation_hops = 0u;
             manager_config.events = &dialog_manager_event_sink;
             manager_config.event_user = &events;
             check_equal(
-                vxml_dialog_manager_init(&manager, &manager_config),
+                vxml_dialog_manager_init_v4(&manager, &manager_config),
                 VXML_DIALOG_MANAGER_OK);
 
             check_equal(
@@ -3840,6 +3869,8 @@ spec("CCXML session") {
             check_equal(
                 vxml_dialog_manager_destroy(&manager),
                 VXML_DIALOG_MANAGER_OK);
+            check_equal(vxml_document_store_destroy(&documents.store),
+                        VXML_DOCUMENT_STORE_OK);
             ccxml_program_destroy(&program);
         }
 

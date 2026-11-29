@@ -95,15 +95,11 @@ struct vxml_dialog_manager_impl {
     size_t max_media_type_bytes;
     size_t max_connection_id_bytes;
     size_t max_dialog_id_bytes;
-    size_t max_document_bytes;
     vxml_limits voice_limits;
 
     ccxml_telephony_adapter_v1 upstream;
     void *upstream_user;
-    vxml_dialog_document_adapter_v1 documents;
-    void *document_user;
     vxml_document_store *document_store;
-    bool store_backed;
     bool navigation_enabled;
     bool submit_enabled;
     vxml_submit_resource_adapter_v1 submit;
@@ -213,8 +209,7 @@ static void row_destroy_runtime(vxml_dialog_row *row) {
         vxml_program_destroy(&row->program);
         row->program_live = false;
     }
-    if (row->document_ref_live && row->owner != NULL &&
-        row->owner->document_store != NULL) {
+    if (row->document_ref_live) {
         (void)vxml_document_store_release(
             row->owner->document_store, &row->document_ref);
         row->document_ref_live = false;
@@ -750,47 +745,6 @@ static vxml_dialog_manager_status publish_event(
     return VXML_DIALOG_MANAGER_OK;
 }
 
-static vxml_dialog_manager_status compile_document(
-    vxml_dialog_row *row,
-    vxml_dialog_event_kind failure_event) {
-    vxml_dialog_manager_impl *impl;
-    vxml_dialog_document document = {0};
-    vxml_dialog_manager_status resource_status;
-    vxml_diagnostic diagnostic = {0};
-    vxml_status status;
-    if (row == NULL || row->owner == NULL)
-        return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
-    impl = row->owner;
-    resource_status = impl->documents.open(
-        impl->document_user,
-        row->source, row->source_size,
-        row->media_type, row->media_type_size,
-        impl->max_document_bytes, &document);
-    if (resource_status != VXML_DIALOG_MANAGER_OK) {
-        (void)queue_event(row, failure_event, VXML_INVALID_STATE);
-        return VXML_DIALOG_MANAGER_OK;
-    }
-    if (document.size > impl->max_document_bytes ||
-        (document.size != 0u && document.data == NULL)) {
-        impl->documents.close(impl->document_user, &document);
-        (void)queue_event(row, failure_event, VXML_LIMIT_EXCEEDED);
-        return VXML_DIALOG_MANAGER_OK;
-    }
-
-    status = vxml_compile(
-        document.data, document.size,
-        &impl->voice_limits, &row->program, &diagnostic);
-    impl->documents.close(impl->document_user, &document);
-    if (status != VXML_OK) {
-        row->program = (vxml_program){0};
-        (void)queue_event(row, failure_event, status);
-        return VXML_DIALOG_MANAGER_OK;
-    }
-    row->program_live = true;
-    row->program_view = &row->program;
-    return VXML_DIALOG_MANAGER_OK;
-}
-
 static vxml_status store_failure_voice_status(
     vxml_document_store_status status,
     const vxml_document_store_error *error) {
@@ -821,11 +775,6 @@ static vxml_dialog_manager_status acquire_store_document(
     if (row == NULL || row->owner == NULL)
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
     impl = row->owner;
-    if (!impl->store_backed || impl->document_store == NULL ||
-        impl->resolve_uri_scratch == NULL ||
-        impl->resolve_fragment_scratch == NULL)
-        return VXML_DIALOG_MANAGER_INVALID_STATE;
-
     resolved = (vxml_resolved_uri_v1){
         .abi_version = 1u,
         .struct_size = sizeof(vxml_resolved_uri_v1),
@@ -906,16 +855,6 @@ static vxml_dialog_manager_status acquire_store_document(
     return VXML_DIALOG_MANAGER_OK;
 }
 
-static vxml_dialog_manager_status load_document_program(
-    vxml_dialog_row *row,
-    vxml_dialog_event_kind failure_event) {
-    if (row == NULL || row->owner == NULL)
-        return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
-    return row->owner->store_backed
-        ? acquire_store_document(row, failure_event)
-        : compile_document(row, failure_event);
-}
-
 static vxml_status start_current_session(
     vxml_dialog_row *row,
     const char *fragment,
@@ -936,11 +875,9 @@ static vxml_status start_current_session(
         return status;
     row->session_live = true;
     row->session_quiesced = false;
-    if (impl->store_backed) {
-        status = vxml_session_bind_document(&row->session, impl->document_store,
-            row->current_document_uri, row->current_document_uri_size);
-        if (status != VXML_OK) return status;
-    }
+    status = vxml_session_bind_document(&row->session, impl->document_store,
+        row->current_document_uri, row->current_document_uri_size);
+    if (status != VXML_OK) return status;
     return fragment_size != 0u
         ? vxml_session_start_at_form(
               &row->session, fragment, fragment_size)
@@ -1023,8 +960,6 @@ static vxml_dialog_manager_status follow_one_submit(
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
     impl = row->owner;
     if (!impl->submit_enabled ||
-        !impl->store_backed ||
-        impl->document_store == NULL ||
         row->current_document_uri == NULL ||
         row->current_document_uri_size == 0u)
         return queue_event(
@@ -1355,8 +1290,6 @@ static vxml_dialog_manager_status follow_session_handoffs(
         }
 
         if (!impl->navigation_enabled ||
-            !impl->store_backed ||
-            impl->document_store == NULL ||
             row->current_document_uri == NULL ||
             row->current_document_uri_size == 0u) {
             (void)queue_event(
@@ -1557,7 +1490,7 @@ static vxml_dialog_manager_status progress_row(
     if (row == NULL) return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
     switch (row->state) {
     case VXML_DIALOG_ROW_PENDING_PREPARE:
-        status = load_document_program(row, VXML_DIALOG_EVENT_ERROR_PREPARE);
+        status = acquire_store_document(row, VXML_DIALOG_EVENT_ERROR_PREPARE);
         if (status != VXML_DIALOG_MANAGER_OK)
             return status;
         if (row->state == VXML_DIALOG_ROW_PENDING_PREPARE)
@@ -1565,7 +1498,7 @@ static vxml_dialog_manager_status progress_row(
         break;
 
     case VXML_DIALOG_ROW_PENDING_DIRECT_START:
-        status = load_document_program(row, VXML_DIALOG_EVENT_ERROR_START);
+        status = acquire_store_document(row, VXML_DIALOG_EVENT_ERROR_START);
         if (status != VXML_DIALOG_MANAGER_OK)
             return status;
         if (row->state == VXML_DIALOG_ROW_PENDING_DIRECT_START) {
@@ -1627,21 +1560,6 @@ static vxml_dialog_manager_status progress_row(
     return VXML_DIALOG_MANAGER_OK;
 }
 
-vxml_dialog_manager_config_v1 vxml_dialog_manager_default_config_v1(void) {
-    vxml_dialog_manager_config_v1 config;
-    memset(&config, 0, sizeof(config));
-    config.abi_version = VXML_DIALOG_MANAGER_CONFIG_ABI_V1;
-    config.struct_size = sizeof(config);
-    config.capacity = 32u;
-    config.max_source_bytes = 4096u;
-    config.max_media_type_bytes = 127u;
-    config.max_connection_id_bytes = 511u;
-    config.max_dialog_id_bytes = 63u;
-    config.max_document_bytes = 1024u * 1024u;
-    config.voice_limits = vxml_default_limits();
-    return config;
-}
-
 vxml_dialog_manager_config_v4 vxml_dialog_manager_default_config_v4(void) {
     vxml_dialog_manager_config_v4 config;
     memset(&config, 0, sizeof(config));
@@ -1693,84 +1611,6 @@ const char *vxml_dialog_manager_status_string(
     default:
         return "unknown";
     }
-}
-
-vxml_dialog_manager_status vxml_dialog_manager_init(
-    vxml_dialog_manager *manager,
-    const vxml_dialog_manager_config_v1 *config) {
-    vxml_dialog_manager_impl *impl;
-    size_t index;
-    if (manager == NULL || manager->impl != NULL ||
-        config == NULL ||
-        config->abi_version != VXML_DIALOG_MANAGER_CONFIG_ABI_V1 ||
-        config->struct_size != sizeof(*config) ||
-        config->capacity == 0u ||
-        config->max_source_bytes == 0u ||
-        config->max_media_type_bytes < sizeof(VXML_MEDIA_TYPE) - 1u ||
-        config->max_connection_id_bytes == 0u ||
-        config->max_dialog_id_bytes < 16u ||
-        config->max_document_bytes == 0u ||
-        !upstream_prefix_valid(config->upstream) ||
-        config->documents == NULL ||
-        config->documents->abi_version !=
-            VXML_DIALOG_DOCUMENT_ADAPTER_ABI_V1 ||
-        config->documents->struct_size < sizeof(*config->documents) ||
-        config->documents->open == NULL ||
-        config->documents->close == NULL ||
-        config->events == NULL ||
-        config->events->abi_version != VXML_DIALOG_EVENT_SINK_ABI_V1 ||
-        config->events->struct_size < sizeof(*config->events) ||
-        config->events->try_publish == NULL)
-        return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
-
-    impl = (vxml_dialog_manager_impl *)calloc(1u, sizeof(*impl));
-    if (impl == NULL)
-        return VXML_DIALOG_MANAGER_ALLOCATION_FAILED;
-    impl->rows = (vxml_dialog_row *)calloc(
-        config->capacity, sizeof(*impl->rows));
-    if (impl->rows == NULL) {
-        free(impl);
-        return VXML_DIALOG_MANAGER_ALLOCATION_FAILED;
-    }
-
-    impl->capacity = config->capacity;
-    impl->max_source_bytes = config->max_source_bytes;
-    impl->max_media_type_bytes = config->max_media_type_bytes;
-    impl->max_connection_id_bytes = config->max_connection_id_bytes;
-    impl->max_dialog_id_bytes = config->max_dialog_id_bytes;
-    impl->max_document_bytes = config->max_document_bytes;
-    impl->voice_limits = config->voice_limits;
-    memset(&impl->upstream, 0, sizeof(impl->upstream));
-    memcpy(
-        &impl->upstream, config->upstream,
-        min_size(config->upstream->struct_size, sizeof(impl->upstream)));
-    impl->upstream_user = config->upstream_user;
-    impl->documents = *config->documents;
-    impl->document_user = config->document_user;
-    impl->events = *config->events;
-    impl->event_user = config->event_user;
-
-    for (index = 0u; index < impl->capacity; ++index) {
-        vxml_dialog_row *row = &impl->rows[index];
-        row->owner = impl;
-        row->slot = index;
-        row->state = VXML_DIALOG_ROW_EMPTY;
-        if (!row_allocate_buffers(
-                row, impl->max_source_bytes,
-                impl->max_media_type_bytes,
-                impl->max_connection_id_bytes,
-                impl->max_dialog_id_bytes)) {
-            size_t cleanup;
-            for (cleanup = 0u; cleanup <= index; ++cleanup)
-                row_free_buffers(&impl->rows[cleanup]);
-            free(impl->rows);
-            free(impl);
-            return VXML_DIALOG_MANAGER_ALLOCATION_FAILED;
-        }
-    }
-
-    manager->impl = impl;
-    return VXML_DIALOG_MANAGER_OK;
 }
 
 vxml_dialog_manager_status vxml_dialog_manager_init_v4(
@@ -1843,7 +1683,6 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v4(
     impl->max_connection_id_bytes = config->max_connection_id_bytes;
     impl->max_dialog_id_bytes = config->max_dialog_id_bytes;
     impl->document_store = config->document_store;
-    impl->store_backed = true;
     impl->navigation_enabled = config->max_navigation_hops != 0u;
     impl->max_navigation_hops = config->max_navigation_hops;
     if (config->submit != NULL) {

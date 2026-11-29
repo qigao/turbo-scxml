@@ -14,7 +14,6 @@
 extern "C" {
 #endif
 
-#define VXML_DIALOG_MANAGER_CONFIG_ABI_V1 1u
 #define VXML_DIALOG_MANAGER_CONFIG_ABI_V4 4u
 #define VXML_DIALOG_EVENT_SINK_ABI_V1 1u
 
@@ -107,45 +106,15 @@ typedef struct vxml_session_factory_v1 {
     void (*quiesce)(void *user, vxml_session *session);
 } vxml_session_factory_v1;
 
-/*
- * Store-backed managers may append this factory to pair a DocumentStore
- * compiler profile with its matching Session initializer. When absent,
- * vxml_session_init() remains the exact historical default.
- */
-
-typedef struct vxml_dialog_manager_config_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-
-    /** Fixed number of dialog rows. */
-    size_t capacity;
-    /** Hard copied-byte bounds per row. */
-    size_t max_source_bytes;
-    size_t max_media_type_bytes;
-    size_t max_connection_id_bytes;
-    size_t max_dialog_id_bytes;
-    /** Hard provider document bound. */
-    size_t max_document_bytes;
-
-    /** VoiceXML compile limits applied to every acquired document. */
-    vxml_limits voice_limits;
-
-    /** Existing call/conference provider; copied as a size-versioned prefix. */
-    const ccxml_telephony_adapter_v1 *upstream;
-    void *upstream_user;
-
-    const vxml_dialog_document_adapter_v1 *documents;
-    void *document_user;
-
-    const vxml_dialog_event_sink_v1 *events;
-    void *event_user;
-} vxml_dialog_manager_config_v1;
-
+/* A complete factory may pair a DocumentStore compiler with its matching
+ * Session initializer. Without a factory the base VoiceXML Session is used. */
 /**
  * Canonical DocumentStore-backed configuration. A zero navigation-hop bound
  * disables external navigation and initial fragments. A NULL submit provider
  * disables submit; otherwise navigation and all submit bounds must be positive.
- * Store owns immutable Programs; each dialog retains its generation-safe ref.
+ * The caller owns the Store, which owns immutable fetched Programs. Each
+ * dialog retains its generation-safe ref. Submit responses compile through
+ * the same Store compiler but remain transient dialog-owned Programs.
  * max_source_bytes also bounds URI-resolution scratch.
  */
 typedef struct vxml_dialog_manager_config_v4 {
@@ -205,15 +174,10 @@ typedef struct vxml_dialog_manager {
 } vxml_dialog_manager;
 
 /** Defaults include bounded capacities but no provider pointers. */
-vxml_dialog_manager_config_v1 vxml_dialog_manager_default_config_v1(void);
 vxml_dialog_manager_config_v4 vxml_dialog_manager_default_config_v4(void);
 
 const char *vxml_dialog_manager_status_string(
     vxml_dialog_manager_status status);
-
-vxml_dialog_manager_status vxml_dialog_manager_init(
-    vxml_dialog_manager *manager,
-    const vxml_dialog_manager_config_v1 *config);
 
 vxml_dialog_manager_status vxml_dialog_manager_init_v4(
     vxml_dialog_manager *manager,
