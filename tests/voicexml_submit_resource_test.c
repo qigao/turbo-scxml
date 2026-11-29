@@ -240,7 +240,9 @@ static vxml_dialog_manager_status unused_document_open(
     const char *source, size_t source_size,
     const char *media_type, size_t media_type_size,
     size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out_document) {
+    (void)policy;
     (void)user;
     (void)source;
     (void)source_size;

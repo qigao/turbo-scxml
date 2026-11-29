@@ -196,29 +196,14 @@ vxml_document_store_status vxml_document_store_resolve(
     vxml_resolved_uri_v1 *out);
 
 /**
- * Acquire one immutable compiled document by normalized fetch URI.
- *
- * Cache hit increments a pin without provider I/O. Cache miss opens the
- * provider, copies source bytes, closes the provider exactly once, compiles
- * from owned bytes, and then publishes the entry atomically. If capacity or
- * byte budget requires eviction, only unpinned least-recently-used entries may
- * be evicted. Total simultaneous live borrows are bounded by cache capacity.
+ * Acquire one immutable compiled document by normalized fetch URI. NULL
+ * policy requests the provider's ordinary fetch. A cache hit acquires a
+ * distinct borrow without I/O or timeout capability requirements. A timed
+ * cache miss requires supports_timeout before audio or document admission.
+ * A successful open is copied, closed exactly once, then compiled and
+ * published atomically; only unpinned LRU entries may be evicted.
  */
 vxml_document_store_status vxml_document_store_acquire(
-    vxml_document_store *store,
-    const char *document_uri,
-    size_t document_uri_size,
-    vxml_document_ref *out_ref,
-    vxml_document_store_error *out_error);
-
-/**
- * Acquire with an optional callback-borrowed per-request fetch policy.
- *
- * Cache hits do not call the provider and therefore do not require
- * open_with_policy. On a cache miss, an explicit timeout requires that
- * callback and fails closed when the provider cannot honor it.
- */
-vxml_document_store_status vxml_document_store_acquire_with_policy(
     vxml_document_store *store,
     const char *document_uri,
     size_t document_uri_size,

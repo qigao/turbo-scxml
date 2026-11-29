@@ -816,6 +816,7 @@ static vxml_dialog_manager_status acquire_store_document(
     store_status = vxml_document_store_acquire(
         impl->document_store,
         resolved.document_uri, resolved.document_uri_size,
+        NULL,
         &row->document_ref, &error);
     if (store_status != VXML_DOCUMENT_STORE_OK) {
         row->document_ref = (vxml_document_ref){0};
@@ -1332,6 +1333,8 @@ static vxml_dialog_manager_status follow_session_handoffs(
             return VXML_DIALOG_MANAGER_OK;
         }
 
+        vxml_document_fetch_policy_v1 policy =
+            VXML_DOCUMENT_FETCH_POLICY_V1_INIT;
         if (navigation.fetchaudio_uri_size != 0u) {
             vxml_resolved_uri_v1 fetchaudio_resolved = {
                 .abi_version = 1u,
@@ -1344,8 +1347,6 @@ static vxml_dialog_manager_status follow_session_handoffs(
                     impl->resolve_fetchaudio_fragment_scratch,
                 .fragment_capacity =
                     impl->max_source_bytes + 1u};
-            vxml_document_fetch_policy_v1 policy =
-                VXML_DOCUMENT_FETCH_POLICY_V1_INIT;
             store_status = vxml_document_store_resolve(
                 impl->document_store,
                 row->current_document_uri,
@@ -1372,22 +1373,10 @@ static vxml_dialog_manager_status follow_session_handoffs(
                 navigation.has_fetchaudio_minimum;
             policy.fetchaudio_minimum_us =
                 navigation.fetchaudio_minimum_us;
-            store_status =
-                vxml_document_store_acquire_with_policy(
-                    impl->document_store,
-                    resolved.document_uri,
-                    resolved.document_uri_size,
-                    &policy,
-                    &next_ref,
-                    &error);
-        } else {
-            store_status = vxml_document_store_acquire(
-                impl->document_store,
-                resolved.document_uri,
-                resolved.document_uri_size,
-                &next_ref,
-                &error);
         }
+        store_status = vxml_document_store_acquire(
+            impl->document_store, resolved.document_uri, resolved.document_uri_size,
+            &policy, &next_ref, &error);
         if (store_status != VXML_DOCUMENT_STORE_OK) {
             (void)queue_event(
                 row, VXML_DIALOG_EVENT_ERROR_START,

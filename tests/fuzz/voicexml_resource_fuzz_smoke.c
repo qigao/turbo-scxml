@@ -26,7 +26,10 @@ static vxml_dialog_manager_status document_open(
     const char *source, size_t source_size,
     const char *media_type, size_t media_type_size,
     size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out_document) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     (void)user;
     (void)source;
     (void)source_size;

@@ -166,7 +166,10 @@ static vxml_status compile_document(void *user, const void *bytes, size_t size,
     return status;
 }
 static vxml_dialog_manager_status open_document(void *user, const char *uri, size_t uri_size,
-    const char *media, size_t media_size, size_t max_bytes, vxml_dialog_document *out) {
+    const char *media, size_t media_size, size_t max_bytes, const vxml_document_fetch_policy_v1 *policy,
+    vxml_dialog_document *out) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     dialog_probe *probe = user;
     (void)media; (void)media_size;
     const char *source = probe->source;

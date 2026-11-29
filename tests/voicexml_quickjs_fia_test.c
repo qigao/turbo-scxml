@@ -331,7 +331,10 @@ static void script_body(script_probe *probe, const char *source) {
 }
 static vxml_dialog_manager_status unused_document_open(void *user,
     const char *uri, size_t uri_size, const char *media, size_t media_size,
-    size_t max_bytes, vxml_dialog_document *out) {
+    size_t max_bytes, const vxml_document_fetch_policy_v1 *policy,
+    vxml_dialog_document *out) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     (void)user; (void)uri; (void)uri_size; (void)media; (void)media_size; (void)max_bytes;
     *out = (vxml_dialog_document){0};
     return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;

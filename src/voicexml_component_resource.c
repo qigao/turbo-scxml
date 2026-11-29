@@ -5,6 +5,7 @@
 static vxml_dialog_manager_status document_open(
     void *user, const char *source, size_t source_size,
     const char *media_type, size_t media_type_size, size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out_document) {
     static const char expected_media[] = "application/voicexml+xml";
     scxml_component_text_resource_provider *binding =
@@ -21,6 +22,13 @@ static vxml_dialog_manager_status document_open(
         media_type_size != sizeof(expected_media) - 1u ||
         memcmp(media_type, expected_media, media_type_size) != 0)
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
+    if (policy != NULL) {
+        if (policy->abi_version != VXML_DOCUMENT_FETCH_POLICY_ABI_V1 ||
+            policy->struct_size != sizeof(*policy))
+            return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
+        if (policy->has_timeout)
+            return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
+    }
     if (!binding->live)
         return VXML_DIALOG_MANAGER_INVALID_STATE;
     if (binding->active)
@@ -51,7 +59,7 @@ static const vxml_dialog_document_adapter_v1 DOCUMENT_ADAPTER = {
     .struct_size = sizeof(vxml_dialog_document_adapter_v1),
     .open = document_open,
     .close = document_close,
-    .open_with_policy = NULL
+    .supports_timeout = false
 };
 
 const vxml_dialog_document_adapter_v1 *vxml_component_document_adapter(void) {

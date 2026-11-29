@@ -334,7 +334,10 @@ static bool voice_resource_bind(
 static vxml_dialog_manager_status voice_document_open(
     void *user, const char *source, size_t source_size,
     const char *media, size_t media_size, size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     static const char expected_media[] = "application/voicexml+xml";
     voice_resource_borrow *borrow = (voice_resource_borrow *)user;
     if (borrow == NULL || out == NULL || source == NULL ||
@@ -1158,15 +1161,15 @@ spec("VoiceXML/CCXML Component resource generation") {
             vxml_component_document_adapter();
         vxml_dialog_document document = {0}, rejected = {0};
         check_equal(documents->open(&binding, source, sizeof(source) - 1u,
-            "text/plain", sizeof("text/plain") - 1u, sizeof(voice_document), &rejected),
+            "text/plain", sizeof("text/plain") - 1u, sizeof(voice_document), NULL, &rejected),
             VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
         check_null(rejected.lease);
         check_equal(state.open_count, (size_t)1u);
         check_equal(documents->open(&binding, source, sizeof(source) - 1u,
-            media, sizeof(media) - 1u, sizeof(voice_document), &document),
+            media, sizeof(media) - 1u, sizeof(voice_document), NULL, &document),
             VXML_DIALOG_MANAGER_OK);
         check_equal(documents->open(&binding, source, sizeof(source) - 1u,
-            media, sizeof(media) - 1u, sizeof(voice_document), &rejected),
+            media, sizeof(media) - 1u, sizeof(voice_document), NULL, &rejected),
             VXML_DIALOG_MANAGER_BUSY);
         check_null(rejected.lease);
         check_equal(state.open_count, (size_t)2u);
@@ -1236,13 +1239,13 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(vxml_document_store_init(&store, &store_config), VXML_DOCUMENT_STORE_OK);
         policy.has_timeout = true;
         policy.timeout_us = UINT64_C(1000);
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
             &store, source, sizeof(source) - 1u, &policy, &first, &store_error),
             VXML_DOCUMENT_STORE_RESOURCE_ERROR);
         check_equal(first.slot, (uint32_t)0u);
         check_equal(state.open_count, (size_t)3u);
         check_equal(vxml_document_store_acquire(
-            &store, source, sizeof(source) - 1u, &first, &store_error),
+            &store, source, sizeof(source) - 1u, NULL, &first, &store_error),
             VXML_DOCUMENT_STORE_OK);
         check_equal(state.open_count, (size_t)4u);
         check_equal(state.close_count, (size_t)4u);
@@ -1251,7 +1254,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_true(view.source != voice_document);
         check_equal(view.source_size, sizeof(voice_document) - 1u);
         check_true(memcmp(view.source, voice_document, view.source_size) == 0);
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
             &store, source, sizeof(source) - 1u, &policy, &second, &store_error),
             VXML_DOCUMENT_STORE_OK);
         check_equal(state.open_count, (size_t)4u);
