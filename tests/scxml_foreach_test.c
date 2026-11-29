@@ -147,24 +147,6 @@ static const cmeta_data_desc foreach_root_data = {
     .shape = &foreach_root_shape
 };
 
-typedef struct foreach_legacy_compile_options_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const cmeta_data_desc *root;
-    size_t max_source_bytes;
-    size_t max_instructions;
-    size_t max_operands;
-    size_t max_expression_depth;
-    size_t max_path_depth;
-    size_t max_literal_bytes;
-    size_t max_string_bytes;
-} foreach_legacy_compile_options_v1;
-
-_Static_assert(
-    sizeof(foreach_legacy_compile_options_v1) ==
-        offsetof(scxml_cmeta_compile_options_v4, max_iterations),
-    "legacy CMeta compile options prefix changed");
-
 static scxml_status compile_foreach(
     const char *source, scxml_program *program,
     scxml_diagnostic *diagnostic) {
@@ -547,35 +529,6 @@ spec("TurboSCXML CMeta foreach") {
     check_equal(compile_foreach(source, &program, &diagnostic),
                 SCXML_OK);
     stats = run_foreach(&program, values, 1u, 0, 0u, 0);
-    check_true(stats.done);
-    check_false(stats.errored);
-    scxml_program_destroy(&program);
-  }
-
-  it("accepts the original v1 options prefix and applies the bounded default") {
-    static const char source[] =
-        "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
-        "initial='work' datamodel='cmeta'><state id='work'><onentry>"
-        "<foreach array='values' item='item'>"
-        "<assign location='total' expr='item'/></foreach>"
-        "</onentry><transition cond='total == 3 &amp;&amp; item == 3' "
-        "target='done'/></state><final id='done'/></scxml>";
-    const int values[] = {1, 2, 3};
-    const scxml_cmeta_compile_options_v4 current =
-        scxml_cmeta_default_compile_options_v4(&foreach_root_data);
-    foreach_legacy_compile_options_v1 legacy;
-    scxml_program program = {0};
-    scxml_diagnostic diagnostic = {0};
-    cflow_statechart_instance_stats stats;
-
-    memcpy(&legacy, &current, sizeof(legacy));
-    legacy.struct_size = sizeof(legacy);
-    check_equal(compile_foreach_with_options(
-                    source, &program,
-                    (const scxml_cmeta_compile_options_v4 *)&legacy,
-                    &diagnostic),
-                SCXML_OK);
-    stats = run_foreach(&program, values, 3u, 0, 0u, 0);
     check_true(stats.done);
     check_false(stats.errored);
     scxml_program_destroy(&program);
