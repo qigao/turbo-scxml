@@ -306,41 +306,24 @@ static cflow_statechart_instance_status retain_data_resource_options(
         const DataBindNativeRequirements *plan_requirements = NULL;
         const char *uri = NULL;
         size_t uri_size = 0u;
-        DataBindNativeRequirements requirements =
-            DATA_BIND_NATIVE_REQUIREMENTS_INIT;
-        DataBindNativeDiagnostic bind_diagnostic =
-            DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-        DataBindStatus bind_status;
+        size_t required_workspace;
         if (scxml_session_data_initializer_is_overridden(session, assignment) ||
             !scxml_assign_external_source(
                 &session->program->assignments[assignment], &uri, &uri_size,
                 &destination))
             continue;
-        if (scxml_assign_external_plan_requirements(
+        if (!scxml_assign_external_plan_requirements(
                 &session->program->assignments[assignment],
-                &plan_requirements)) {
-            size_t required_workspace;
-            if (plan_requirements == NULL ||
-                plan_requirements->workspace_alignment == 0u ||
-                options->max_data_depth <
-                    plan_requirements->descriptor_depth ||
-                options->max_data_items <
-                    plan_requirements->descriptor_nodes ||
-                !scxml_analyze_checked_add(
-                    plan_requirements->decode_bytes,
-                    plan_requirements->workspace_alignment - 1u,
-                    &required_workspace) ||
-                options->data_bind_workspace_bytes < required_workspace)
-                return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-            continue;
-        }
-        bind_status = data_bind_native_measure(
-            &session->data_bind_options, destination,
-            &requirements, &bind_diagnostic);
-        if (bind_status != DATA_BIND_OK)
-            return bind_status == DATA_BIND_ERR_LIMIT
-                ? CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT
-                : CFLOW_STATECHART_INSTANCE_INVALID_CONFIGURATION;
+                &plan_requirements))
+            return CFLOW_STATECHART_INSTANCE_INVALID_CONFIGURATION;
+        if (options->max_data_depth < plan_requirements->descriptor_depth ||
+            options->max_data_items < plan_requirements->descriptor_nodes ||
+            !scxml_analyze_checked_add(
+                plan_requirements->decode_bytes,
+                plan_requirements->workspace_alignment - 1u,
+                &required_workspace) ||
+            options->data_bind_workspace_bytes < required_workspace)
+            return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
     }
 
     session->has_data_resources = true;

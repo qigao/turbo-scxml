@@ -1745,8 +1745,8 @@ cleanup:
 
 scxml_quickjs_compile_options_v1
 scxml_quickjs_default_compile_options_impl(const cmeta_data_desc *root) {
-    const scxml_cmeta_compile_options_v1 cmeta =
-        scxml_cmeta_default_compile_options(root);
+    const scxml_cmeta_compile_options_v4 cmeta =
+        scxml_cmeta_default_compile_options_v4(root);
     const scxml_quickjs_compile_options_v1 options = {
         .abi_version = SCXML_QUICKJS_COMPILE_OPTIONS_ABI_V1,
         .struct_size = sizeof(scxml_quickjs_compile_options_v1),

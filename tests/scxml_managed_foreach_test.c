@@ -393,8 +393,8 @@ spec("TurboSCXML CMeta managed foreach") {
         "item.observed == 3 &amp;&amp; index == 2' target='done'/></state>"
         "<final id='done'/></scxml>";
     const int values[] = {1, 2, 3};
-    const scxml_cmeta_compile_options_v1 options =
-        scxml_cmeta_default_compile_options(&managed_root_data);
+    const scxml_cmeta_compile_options_v4 options =
+        scxml_cmeta_default_compile_options_v4(&managed_root_data);
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
     cflow_statechart_instance_stats stats;
@@ -404,7 +404,7 @@ spec("TurboSCXML CMeta managed foreach") {
     managed_foreach_move_count = 0u;
     managed_foreach_copy_fail_after = SIZE_MAX;
     {
-        const scxml_status status = scxml_compile_cmeta(
+        const scxml_status status = scxml_compile_cmeta_v4(
             &program, source, strlen(source), NULL, &options, &diagnostic);
         info("diagnostic=%s", diagnostic.message);
         check_equal(status, SCXML_OK);
@@ -428,8 +428,8 @@ spec("TurboSCXML CMeta managed foreach") {
         "auto_item.observed == 3 &amp;&amp; auto_index == 2' target='done'/>"
         "</state><final id='done'/></scxml>";
     const int values[] = {1, 2, 3};
-    const scxml_cmeta_compile_options_v1 options =
-        scxml_cmeta_default_compile_options(&managed_root_data);
+    const scxml_cmeta_compile_options_v4 options =
+        scxml_cmeta_default_compile_options_v4(&managed_root_data);
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
     cflow_statechart_instance_stats stats;
@@ -438,7 +438,7 @@ spec("TurboSCXML CMeta managed foreach") {
     managed_foreach_copy_count = 0u;
     managed_foreach_move_count = 0u;
     managed_foreach_copy_fail_after = SIZE_MAX;
-    check_equal(scxml_compile_cmeta(
+    check_equal(scxml_compile_cmeta_v4(
                     &program, source, strlen(source), NULL, &options,
                     &diagnostic), SCXML_OK);
     stats = run_managed_foreach(&program, values, 3u);
@@ -459,8 +459,8 @@ spec("TurboSCXML CMeta managed foreach") {
         "cond='total == 0 &amp;&amp; item.observed == 41 &amp;&amp; "
         "index == 0' target='done'/></state><final id='done'/></scxml>";
     const int values[] = {7};
-    const scxml_cmeta_compile_options_v1 options =
-        scxml_cmeta_default_compile_options(&managed_root_data);
+    const scxml_cmeta_compile_options_v4 options =
+        scxml_cmeta_default_compile_options_v4(&managed_root_data);
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
     cflow_statechart_instance_stats stats;
@@ -469,7 +469,7 @@ spec("TurboSCXML CMeta managed foreach") {
     managed_foreach_copy_count = 0u;
     managed_foreach_move_count = 0u;
     managed_foreach_copy_fail_after = SIZE_MAX;
-    check_equal(scxml_compile_cmeta(
+    check_equal(scxml_compile_cmeta_v4(
                     &program, source, strlen(source), NULL, &options,
                     &diagnostic), SCXML_OK);
     stats = run_managed_foreach(&program, values, 1u);

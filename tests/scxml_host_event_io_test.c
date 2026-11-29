@@ -270,14 +270,14 @@ spec("Staged Host Session and canonical SCXML SEND composition") {
             .struct_size = sizeof(session_options),
             .initial_state = &initial
         };
-        const scxml_cmeta_compile_options_v1 compile_options =
-            scxml_cmeta_default_compile_options(&host_content_root_desc);
+        const scxml_cmeta_compile_options_v4 compile_options =
+            scxml_cmeta_default_compile_options_v4(&host_content_root_desc);
         size_t delivered = 0u;
 
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
             &programs[0], receiver_source, sizeof(receiver_source) - 1u,
             NULL, &compile_options, &diagnostics[0]), SCXML_OK);
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
             &programs[1], sender_source, sizeof(sender_source) - 1u,
             NULL, &compile_options, &diagnostics[1]), SCXML_OK);
         check_equal(scxml_host_router_init(

@@ -18,13 +18,12 @@ scxml_limits scxml_default_limits(void) {
     return limits;
 }
 
-scxml_cmeta_compile_options_v1
-scxml_cmeta_default_compile_options(const cmeta_data_desc *root) {
-    const scxml_expr_limits limits =
-        scxml_expr_default_limits();
-    const scxml_cmeta_compile_options_v1 options = {
-        .abi_version = SCXML_CMETA_COMPILE_OPTIONS_ABI_V1,
-        .struct_size = sizeof(scxml_cmeta_compile_options_v1),
+scxml_cmeta_compile_options_v4
+scxml_cmeta_default_compile_options_v4(const cmeta_data_desc *root) {
+    const scxml_expr_limits limits = scxml_expr_default_limits();
+    return (scxml_cmeta_compile_options_v4){
+        .abi_version = SCXML_CMETA_COMPILE_OPTIONS_ABI_V4,
+        .struct_size = sizeof(scxml_cmeta_compile_options_v4),
         .root = root,
         .max_source_bytes = limits.max_source_bytes,
         .max_instructions = limits.max_instructions,
@@ -33,70 +32,10 @@ scxml_cmeta_default_compile_options(const cmeta_data_desc *root) {
         .max_path_depth = limits.max_path_depth,
         .max_literal_bytes = limits.max_literal_bytes,
         .max_string_bytes = limits.max_string_bytes,
-        .max_iterations = SCXML_CMETA_DEFAULT_MAX_ITERATIONS
-    };
-    return options;
-}
-
-scxml_cmeta_compile_options_v2
-scxml_cmeta_default_compile_options_v2(const cmeta_data_desc *root) {
-    const scxml_cmeta_compile_options_v1 base =
-        scxml_cmeta_default_compile_options(root);
-    const scxml_cmeta_compile_options_v2 options = {
-        .abi_version = SCXML_CMETA_COMPILE_OPTIONS_ABI_V2,
-        .struct_size = sizeof(scxml_cmeta_compile_options_v2),
-        .root = base.root,
-        .max_source_bytes = base.max_source_bytes,
-        .max_instructions = base.max_instructions,
-        .max_operands = base.max_operands,
-        .max_expression_depth = base.max_expression_depth,
-        .max_path_depth = base.max_path_depth,
-        .max_literal_bytes = base.max_literal_bytes,
-        .max_string_bytes = base.max_string_bytes,
-        .max_iterations = base.max_iterations};
-    return options;
-}
-
-scxml_cmeta_compile_options_v3
-scxml_cmeta_default_compile_options_v3(const cmeta_data_desc *root) {
-    const scxml_cmeta_compile_options_v1 base =
-        scxml_cmeta_default_compile_options(root);
-    const scxml_cmeta_compile_options_v3 options = {
-        .abi_version = SCXML_CMETA_COMPILE_OPTIONS_ABI_V3,
-        .struct_size = sizeof(scxml_cmeta_compile_options_v3),
-        .root = base.root,
-        .max_source_bytes = base.max_source_bytes,
-        .max_instructions = base.max_instructions,
-        .max_operands = base.max_operands,
-        .max_expression_depth = base.max_expression_depth,
-        .max_path_depth = base.max_path_depth,
-        .max_literal_bytes = base.max_literal_bytes,
-        .max_string_bytes = base.max_string_bytes,
-        .max_iterations = base.max_iterations};
-    return options;
-}
-
-scxml_cmeta_compile_options_v4
-scxml_cmeta_default_compile_options_v4(const cmeta_data_desc *root) {
-    const scxml_cmeta_compile_options_v3 base =
-        scxml_cmeta_default_compile_options_v3(root);
-    const scxml_cmeta_compile_options_v4 options = {
-        .abi_version = SCXML_CMETA_COMPILE_OPTIONS_ABI_V4,
-        .struct_size = sizeof(scxml_cmeta_compile_options_v4),
-        .root = base.root,
-        .max_source_bytes = base.max_source_bytes,
-        .max_instructions = base.max_instructions,
-        .max_operands = base.max_operands,
-        .max_expression_depth = base.max_expression_depth,
-        .max_path_depth = base.max_path_depth,
-        .max_literal_bytes = base.max_literal_bytes,
-        .max_string_bytes = base.max_string_bytes,
-        .max_iterations = base.max_iterations,
-        .actions = base.actions,
-        .action_count = base.action_count,
+        .max_iterations = SCXML_CMETA_DEFAULT_MAX_ITERATIONS,
         .max_data_depth = SCXML_CMETA_DEFAULT_MAX_DATA_DEPTH,
-        .max_data_items = SCXML_CMETA_DEFAULT_MAX_DATA_ITEMS};
-    return options;
+        .max_data_items = SCXML_CMETA_DEFAULT_MAX_DATA_ITEMS
+    };
 }
 
 scxml_quickjs_compile_options_v1
@@ -110,8 +49,6 @@ static scxml_status compile_scxml_model(
     scxml_data_model data_model, const cmeta_data_desc *cmeta_root,
     const scxml_expr_limits *expression_limits,
     size_t cmeta_max_iterations,
-    const scxml_cmeta_custom_action_v1 *legacy_custom_actions,
-    size_t legacy_custom_action_count,
     const scxml_cmeta_custom_action_v2 *function_custom_actions,
     size_t function_custom_action_count,
     size_t data_bind_max_depth, size_t data_bind_max_items,
@@ -157,16 +94,12 @@ static scxml_status compile_scxml_model(
     build.diagnostic = diagnostic;
     build.data_model = data_model;
     build.cmeta_root = cmeta_root;
-    build.legacy_custom_action_registry = legacy_custom_actions;
-    build.legacy_custom_action_registry_count = legacy_custom_action_count;
     build.function_custom_action_registry = function_custom_actions;
     build.function_custom_action_registry_count =
         function_custom_action_count;
     build.max_iterations = cmeta_max_iterations;
     build.data_bind_max_depth = data_bind_max_depth;
     build.data_bind_max_items = data_bind_max_items;
-    build.precompile_data_bind_plans =
-        data_bind_max_depth != 0u && data_bind_max_items != 0u;
     build.quickjs_profile = quickjs_options != NULL;
     if (quickjs_options != NULL)
         build.quickjs_options = *quickjs_options;
@@ -1004,20 +937,6 @@ cleanup:
     return status;
 }
 
-static scxml_expr_limits expression_limits_from_options(
-    const scxml_cmeta_compile_options_v1 *options) {
-    const scxml_expr_limits limits = {
-        options->max_source_bytes,
-        options->max_instructions,
-        options->max_operands,
-        options->max_expression_depth,
-        options->max_path_depth,
-        options->max_literal_bytes,
-        options->max_string_bytes
-    };
-    return limits;
-}
-
 static bool cmeta_state_type_supported(const cmeta_type_desc *type) {
     return cmeta_type_require_traits(
                type,
@@ -1035,56 +954,7 @@ scxml_status scxml_compile(
     scxml_diagnostic *diagnostic) {
     return compile_scxml_model(
         out, input, input_size, limits, SCXML_DATA_MODEL_NULL, NULL, NULL,
-        0u, NULL, 0u, NULL, 0u, 0u, 0u, NULL, diagnostic);
-}
-
-scxml_status scxml_compile_cmeta(
-    scxml_program *out, const char *input, size_t input_size,
-    const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v1 *options,
-    scxml_diagnostic *diagnostic) {
-    const size_t legacy_size =
-        offsetof(scxml_cmeta_compile_options_v1, max_iterations);
-    bool has_current_tail;
-    size_t max_iterations;
-    scxml_expr_limits expression_limits;
-    has_current_tail = options != NULL &&
-        options->struct_size >= sizeof(*options);
-    if (options == NULL ||
-        options->abi_version !=
-            SCXML_CMETA_COMPILE_OPTIONS_ABI_V1 ||
-        (options->struct_size != legacy_size && !has_current_tail) ||
-        !cmeta_data_desc_valid(options->root) ||
-        options->root->kind != CMETA_DATA_STRUCT ||
-        options->root->storage_type == NULL ||
-        !cmeta_type_desc_valid(options->root->storage_type) ||
-        !cmeta_state_type_supported(options->root->storage_type)) {
-        if (diagnostic != NULL) {
-            memset(diagnostic, 0, sizeof(*diagnostic));
-            diagnostic->status = SCXML_INVALID_ARGUMENT;
-            (void)snprintf(diagnostic->message, sizeof(diagnostic->message),
-                           "%s", "invalid CMeta compile provider");
-        }
-        return SCXML_INVALID_ARGUMENT;
-    }
-    max_iterations = has_current_tail
-        ? options->max_iterations
-        : SCXML_CMETA_DEFAULT_MAX_ITERATIONS;
-    expression_limits = expression_limits_from_options(options);
-    if (!scxml_expr_limits_valid(&expression_limits) ||
-        max_iterations == 0u) {
-        if (diagnostic != NULL) {
-            memset(diagnostic, 0, sizeof(*diagnostic));
-            diagnostic->status = SCXML_INVALID_ARGUMENT;
-            (void)snprintf(diagnostic->message, sizeof(diagnostic->message),
-                           "%s", "invalid SCXML expression limits");
-        }
-        return SCXML_INVALID_ARGUMENT;
-    }
-    return compile_scxml_model(
-        out, input, input_size, limits, SCXML_DATA_MODEL_CMETA,
-        options->root, &expression_limits, max_iterations,
-        NULL, 0u, NULL, 0u, 0u, 0u, NULL, diagnostic);
+        0u, NULL, 0u, 0u, 0u, NULL, diagnostic);
 }
 
 static bool custom_action_scalar_type_supported(
@@ -1096,108 +966,16 @@ static bool custom_action_scalar_type_supported(
            cmeta_type_equal(type, &cmeta_type_double);
 }
 
-static bool custom_action_table_valid(
-    const scxml_cmeta_custom_action_v1 *actions, size_t count) {
-    size_t index;
-    if (count != 0u && actions == NULL) return false;
-    for (index = 0u; index < count; ++index) {
-        const scxml_cmeta_custom_action_v1 *action = &actions[index];
-        cmeta_callable bound;
-        const cmeta_sig_desc *signature;
-        size_t parameter, prior;
-        if (action->namespace_uri == NULL || action->namespace_uri_size == 0u ||
-            action->local_name == NULL || action->local_name_size == 0u ||
-            (action->parameter_count != 0u &&
-             action->parameter_names == NULL) ||
-            !cmeta_callable_bind(action->callable, &bound) ||
-            (signature = cmeta_callable_signature(bound)) == NULL ||
-            signature->protocol != CMETA_FN_PROTOCOL_VALUE ||
-            signature->param_count != action->parameter_count ||
-            !custom_action_scalar_type_supported(signature->return_type))
-            return false;
-        for (parameter = 0u;
-             parameter < action->parameter_count; ++parameter) {
-            const char *name = action->parameter_names[parameter];
-            if (name == NULL || name[0] == '\0' ||
-                !custom_action_scalar_type_supported(
-                    signature->params[parameter]))
-                return false;
-            for (prior = 0u; prior < parameter; ++prior) {
-                if (strcmp(name, action->parameter_names[prior]) == 0)
-                    return false;
-            }
-        }
-        for (prior = 0u; prior < index; ++prior) {
-            const scxml_cmeta_custom_action_v1 *other = &actions[prior];
-            if (other->namespace_uri_size == action->namespace_uri_size &&
-                other->local_name_size == action->local_name_size &&
-                memcmp(other->namespace_uri, action->namespace_uri,
-                       action->namespace_uri_size) == 0 &&
-                memcmp(other->local_name, action->local_name,
-                       action->local_name_size) == 0)
-                return false;
-        }
-    }
-    return true;
-}
-
-scxml_status scxml_compile_cmeta_v2(
-    scxml_program *out, const char *input, size_t input_size,
-    const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v2 *options,
-    scxml_diagnostic *diagnostic) {
-    scxml_expr_limits expression_limits;
-    if (options == NULL ||
-        options->abi_version != SCXML_CMETA_COMPILE_OPTIONS_ABI_V2 ||
-        options->struct_size < sizeof(*options) ||
-        !cmeta_data_desc_valid(options->root) ||
-        options->root->kind != CMETA_DATA_STRUCT ||
-        options->root->storage_type == NULL ||
-        !cmeta_type_desc_valid(options->root->storage_type) ||
-        !cmeta_state_type_supported(options->root->storage_type) ||
-        !custom_action_table_valid(options->actions, options->action_count)) {
-        if (diagnostic != NULL) {
-            memset(diagnostic, 0, sizeof(*diagnostic));
-            diagnostic->status = SCXML_INVALID_ARGUMENT;
-            (void)snprintf(diagnostic->message, sizeof(diagnostic->message),
-                           "%s", "invalid CMeta V2 compile provider");
-        }
-        return SCXML_INVALID_ARGUMENT;
-    }
-    expression_limits = (scxml_expr_limits){
-        options->max_source_bytes, options->max_instructions,
-        options->max_operands, options->max_expression_depth,
-        options->max_path_depth, options->max_literal_bytes,
-        options->max_string_bytes};
-    if (!scxml_expr_limits_valid(&expression_limits) ||
-        options->max_iterations == 0u) {
-        if (diagnostic != NULL) {
-            memset(diagnostic, 0, sizeof(*diagnostic));
-            diagnostic->status = SCXML_INVALID_ARGUMENT;
-            (void)snprintf(diagnostic->message, sizeof(diagnostic->message),
-                           "%s", "invalid SCXML expression limits");
-        }
-        return SCXML_INVALID_ARGUMENT;
-    }
-    return compile_scxml_model(
-        out, input, input_size, limits, SCXML_DATA_MODEL_CMETA,
-        options->root, &expression_limits, options->max_iterations,
-        options->actions, options->action_count, NULL, 0u,
-        0u, 0u, NULL, diagnostic);
-}
-
-
 static bool custom_action_function_row_valid(
     const scxml_cmeta_custom_action_v2 *action,
     const scxml_cmeta_custom_action_v2 *prior_actions,
-    size_t prior_count,
-    cmeta_callable *out_bound) {
+    size_t prior_count) {
     cflow_function_action_projection projection = {0};
     const cmeta_sig_desc *signature;
     size_t parameter;
     size_t prior;
 
-    if (action == NULL || action->struct_size < sizeof(*action) ||
+    if (action == NULL || action->struct_size != sizeof(*action) ||
         action->namespace_uri == NULL || action->namespace_uri_size == 0u ||
         action->local_name == NULL || action->local_name_size == 0u ||
         action->function == NULL ||
@@ -1235,23 +1013,22 @@ static bool custom_action_function_row_valid(
             return false;
     }
 
-    if (out_bound != NULL) *out_bound = projection.callable;
     return true;
 }
 
 
-static scxml_status compile_cmeta_function_desc(
+scxml_status scxml_compile_cmeta_v4(
     scxml_program *out, const char *input, size_t input_size,
     const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v3 *options,
-    size_t data_bind_max_depth, size_t data_bind_max_items,
+    const scxml_cmeta_compile_options_v4 *options,
     scxml_diagnostic *diagnostic) {
     scxml_expr_limits expression_limits;
     size_t index;
 
     if (options == NULL ||
-        options->abi_version != SCXML_CMETA_COMPILE_OPTIONS_ABI_V3 ||
-        options->struct_size < sizeof(*options) ||
+        options->abi_version != SCXML_CMETA_COMPILE_OPTIONS_ABI_V4 ||
+        options->struct_size != sizeof(*options) ||
+        options->max_data_depth == 0u || options->max_data_items == 0u ||
         !cmeta_data_desc_valid(options->root) ||
         options->root->kind != CMETA_DATA_STRUCT ||
         options->root->storage_type == NULL ||
@@ -1273,15 +1050,15 @@ static scxml_status compile_cmeta_function_desc(
     for (index = 0u; index < options->action_count; ++index) {
         const scxml_cmeta_custom_action_v2 *action = &options->actions[index];
         if (!custom_action_function_row_valid(
-                action, options->actions, index, NULL))
+                action, options->actions, index))
             goto invalid;
     }
 
     return compile_scxml_model(
         out, input, input_size, limits, SCXML_DATA_MODEL_CMETA,
         options->root, &expression_limits, options->max_iterations,
-        NULL, 0u, options->actions, options->action_count,
-        data_bind_max_depth, data_bind_max_items, NULL, diagnostic);
+        options->actions, options->action_count,
+        options->max_data_depth, options->max_data_items, NULL, diagnostic);
 
 invalid:
     if (diagnostic != NULL) {
@@ -1291,54 +1068,6 @@ invalid:
                        "%s", "invalid FunctionDesc-first CMeta compile provider");
     }
     return SCXML_INVALID_ARGUMENT;
-}
-
-scxml_status scxml_compile_cmeta_v3(
-    scxml_program *out, const char *input, size_t input_size,
-    const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v3 *options,
-    scxml_diagnostic *diagnostic) {
-    return compile_cmeta_function_desc(
-        out, input, input_size, limits, options, 0u, 0u, diagnostic);
-}
-
-scxml_status scxml_compile_cmeta_v4(
-    scxml_program *out, const char *input, size_t input_size,
-    const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v4 *options,
-    scxml_diagnostic *diagnostic) {
-    scxml_cmeta_compile_options_v3 base;
-    if (options == NULL ||
-        options->abi_version != SCXML_CMETA_COMPILE_OPTIONS_ABI_V4 ||
-        options->struct_size < sizeof(*options) ||
-        options->max_data_depth == 0u ||
-        options->max_data_items == 0u) {
-        if (diagnostic != NULL) {
-            memset(diagnostic, 0, sizeof(*diagnostic));
-            diagnostic->status = SCXML_INVALID_ARGUMENT;
-            (void)snprintf(
-                diagnostic->message, sizeof(diagnostic->message), "%s",
-                "invalid precompiled-DataBind CMeta compile provider");
-        }
-        return SCXML_INVALID_ARGUMENT;
-    }
-    base = (scxml_cmeta_compile_options_v3){
-        .abi_version = SCXML_CMETA_COMPILE_OPTIONS_ABI_V3,
-        .struct_size = sizeof(base),
-        .root = options->root,
-        .max_source_bytes = options->max_source_bytes,
-        .max_instructions = options->max_instructions,
-        .max_operands = options->max_operands,
-        .max_expression_depth = options->max_expression_depth,
-        .max_path_depth = options->max_path_depth,
-        .max_literal_bytes = options->max_literal_bytes,
-        .max_string_bytes = options->max_string_bytes,
-        .max_iterations = options->max_iterations,
-        .actions = options->actions,
-        .action_count = options->action_count};
-    return compile_cmeta_function_desc(
-        out, input, input_size, limits, &base,
-        options->max_data_depth, options->max_data_items, diagnostic);
 }
 
 scxml_status scxml_program_compile_quickjs_model(
@@ -1378,7 +1107,7 @@ scxml_status scxml_program_compile_quickjs_model(
     return compile_scxml_model(
         out, input, input_size, limits, SCXML_DATA_MODEL_CMETA,
         options->root, &expression_limits, options->max_iterations,
-        NULL, 0u, NULL, 0u, 0u, 0u, options, diagnostic);
+        NULL, 0u, 0u, 0u, options, diagnostic);
 }
 
 scxml_status scxml_compile_quickjs(

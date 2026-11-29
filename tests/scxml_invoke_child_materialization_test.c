@@ -575,8 +575,8 @@ static bool run_one_child(
     child_state initial = {0};
     size_t recognized = 0u;
     size_t ignored = 0u;
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&child_state_schema_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&child_state_schema_desc);
     scxml_cmeta_session_options_v5 data = {0};
     const scxml_event_io_adapter event_io = {
         .abi_version = SCXML_ADAPTER_ABI,
@@ -614,7 +614,7 @@ static bool run_one_child(
         goto cleanup;
     host->recognized_values += recognized;
     host->ignored_values += ignored;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("child source=%s compile_status=%d diagnostic=%s",
@@ -718,8 +718,8 @@ static bool run_child_materialization_fixture(
     send_probe result = {0};
     child_expectations expected = {0};
     parent_state initial = {0};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&parent_state_schema_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&parent_state_schema_desc);
     scxml_cmeta_session_options_v5 data = {0};
     const scxml_event_io_adapter event_io = {
         .abi_version = SCXML_ADAPTER_ABI,
@@ -750,7 +750,7 @@ static bool run_child_materialization_fixture(
         goto cleanup;
     initial.child_value = expected.parent_child_value;
     initial.unknown_value = expected.parent_unknown_value;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile_status=%d diagnostic=%s", fixture_name,

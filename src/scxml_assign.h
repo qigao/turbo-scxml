@@ -61,14 +61,6 @@ scxml_expr_status scxml_assign_compile_string_literal(
     scxml_assign_location_policy location_policy,
     scxml_expr_diagnostic *diagnostic);
 
-scxml_expr_status scxml_assign_compile_external(
-    scxml_assign_program *out,
-    const char *location, size_t location_size,
-    const char *uri, size_t uri_size,
-    const cmeta_data_desc *root,
-    const scxml_expr_limits *limits,
-    scxml_expr_diagnostic *diagnostic);
-
 scxml_expr_status scxml_assign_compile_external_plan(
     scxml_assign_program *out,
     const char *location, size_t location_size,
@@ -96,15 +88,6 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
     void *staged_root,
     scxml_expr_diagnostic *diagnostic,
     DataBindNativeDiagnostic *out_bind_diagnostic);
-
-scxml_expr_status scxml_assign_apply_external(
-    const scxml_assign_program *program,
-    cserde_reader *reader,
-    const DataBindNativeOptions *options,
-    size_t max_buffer_bytes,
-    void *decode_storage, size_t decode_storage_size,
-    void *staged_root,
-    scxml_expr_diagnostic *diagnostic);
 
 /* Mutates only staged_root. Callers discard the whole staged object on error. */
 scxml_expr_status scxml_assign_apply(

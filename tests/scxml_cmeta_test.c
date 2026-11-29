@@ -617,15 +617,6 @@ static const cmeta_data_desc public_data_desc = {
 static scxml_status compile_cmeta(
     const char *source, scxml_program *program,
     scxml_diagnostic *diagnostic) {
-    const scxml_cmeta_compile_options_v1 options =
-        scxml_cmeta_default_compile_options(&public_data_desc);
-    return scxml_compile_cmeta(
-        program, source, strlen(source), NULL, &options, diagnostic);
-}
-
-static scxml_status compile_cmeta_v4(
-    const char *source, scxml_program *program,
-    scxml_diagnostic *diagnostic) {
     scxml_cmeta_compile_options_v4 options =
         scxml_cmeta_default_compile_options_v4(&public_data_desc);
     options.max_data_depth = 8u;
@@ -1365,28 +1356,28 @@ spec("TurboSCXML public CMeta data model") {
             "<state id='only'/></scxml>";
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
-        scxml_cmeta_compile_options_v1 options =
-            scxml_cmeta_default_compile_options(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
 
         check_equal(scxml_compile(
                         &program, cmeta_source, strlen(cmeta_source), NULL,
                         &diagnostic),
                     SCXML_UNSUPPORTED_DATAMODEL);
         check_null(program.impl);
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, null_source, strlen(null_source), NULL,
                         &options, &diagnostic),
                     SCXML_UNSUPPORTED_DATAMODEL);
         check_null(program.impl);
 
         options.abi_version = 0u;
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, cmeta_source, strlen(cmeta_source), NULL,
                         &options, &diagnostic),
                     SCXML_INVALID_ARGUMENT);
-        options = scxml_cmeta_default_compile_options(&public_data_desc);
+        options = scxml_cmeta_default_compile_options_v4(&public_data_desc);
         options.struct_size -= 1u;
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, cmeta_source, strlen(cmeta_source), NULL,
                         &options, &diagnostic),
                     SCXML_INVALID_ARGUMENT);
@@ -1514,32 +1505,32 @@ spec("TurboSCXML public CMeta data model") {
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='cmeta'><state id='worker'><invoke "
             "idlocation='nested.invoke_id'/></state></scxml>";
-        scxml_cmeta_compile_options_v1 options =
-            scxml_cmeta_default_compile_options(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
 
         options.max_source_bytes = sizeof("send_id") - 1u;
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, top_level, strlen(top_level), NULL,
                         &options, &diagnostic),
                     SCXML_OK);
         scxml_program_destroy(&program);
         options.max_source_bytes = sizeof("send_id") - 2u;
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, top_level, strlen(top_level), NULL,
                         &options, &diagnostic),
                     SCXML_LIMIT_EXCEEDED);
-        options = scxml_cmeta_default_compile_options(
+        options = scxml_cmeta_default_compile_options_v4(
             &public_data_desc);
         options.max_path_depth = 2u;
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, nested, strlen(nested), NULL,
                         &options, &diagnostic),
                     SCXML_OK);
         scxml_program_destroy(&program);
         options.max_path_depth = 1u;
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, nested, strlen(nested), NULL,
                         &options, &diagnostic),
                     SCXML_LIMIT_EXCEEDED);
@@ -1737,15 +1728,15 @@ spec("TurboSCXML public CMeta data model") {
     }
 
     it("runs CMeta finalize conditions, raises, sends, and cancels transactionally") {
-        static const char *const parameter_names[] = {"value"};
-        const scxml_cmeta_custom_action_v1 actions[] = {{
+        const scxml_cmeta_custom_action_v2 actions[] = {{
             .namespace_uri = "urn:test:actions",
             .namespace_uri_size = sizeof("urn:test:actions") - 1u,
             .local_name = "record",
             .local_name_size = sizeof("record") - 1u,
-            .callable = scxml_test_custom_action,
-            .parameter_names = parameter_names,
-            .parameter_count = 1u}};
+            .struct_size = sizeof(scxml_cmeta_custom_action_v2),
+            .function = &scxml_test_custom_action_function,
+            .abi = &scxml_test_custom_action_abi,
+            .callable = scxml_test_custom_action}};
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "xmlns:a='urn:test:actions' datamodel='cmeta' initial='active'>"
@@ -1786,8 +1777,8 @@ spec("TurboSCXML public CMeta data model") {
             .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
-        scxml_cmeta_compile_options_v2 options =
-            scxml_cmeta_default_compile_options_v2(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         scxml_session session = {0};
@@ -1815,7 +1806,7 @@ spec("TurboSCXML public CMeta data model") {
         options.action_count = sizeof(actions) / sizeof(actions[0]);
         atomic_store_explicit(
             &custom_action_observed, 0, memory_order_relaxed);
-        compile_status = scxml_compile_cmeta_v2(
+        compile_status = scxml_compile_cmeta_v4(
             &program, source, strlen(source), NULL,
             &options, &diagnostic);
         if (compile_status != SCXML_OK)
@@ -4894,13 +4885,13 @@ spec("TurboSCXML public CMeta data model") {
             "datamodel='cmeta'><datamodel>"
             "<data id='send_id'>ready</data></datamodel>"
             "<state id='active'/></scxml>";
-        scxml_cmeta_compile_options_v1 options =
-            scxml_cmeta_default_compile_options(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
 
         options.max_literal_bytes = sizeof("ready") - 2u;
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_LIMIT_EXCEEDED);
@@ -5341,7 +5332,7 @@ spec("TurboSCXML public CMeta data model") {
             .max_data_buffer_bytes = 1024u,
             .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(scxml_program_requirements(&program, &requirements));
         check_true((requirements & SCXML_REQUIREMENT_DATA_RESOURCE) != 0u);
         check_true(cflow_executor_serial_init(&executor));
@@ -5401,7 +5392,7 @@ spec("TurboSCXML public CMeta data model") {
             .max_data_buffer_bytes = 1024u,
             .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
         check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
@@ -5490,7 +5481,7 @@ spec("TurboSCXML public CMeta data model") {
             .max_data_buffer_bytes = 1024u,
             .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
         check_equal(
             scxml_session_init_cmeta_v5(&session, &config, &data),
@@ -5865,7 +5856,7 @@ spec("TurboSCXML public CMeta data model") {
             .max_data_buffer_bytes = 1024u,
             .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
         check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
@@ -5919,7 +5910,7 @@ spec("TurboSCXML public CMeta data model") {
             .max_data_buffer_bytes = 1024u,
             .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
         check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
@@ -5980,7 +5971,7 @@ spec("TurboSCXML public CMeta data model") {
             .max_data_buffer_bytes = 1024u,
             .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
         check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
@@ -6579,8 +6570,8 @@ spec("TurboSCXML public CMeta data model") {
             .abi = &scxml_test_custom_action_abi,
             .callable = scxml_test_custom_action
         }};
-        scxml_cmeta_compile_options_v3 options =
-            scxml_cmeta_default_compile_options_v3(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         cflow_statechart_instance_stats stats;
@@ -6589,7 +6580,7 @@ spec("TurboSCXML public CMeta data model") {
         options.action_count = sizeof(actions) / sizeof(actions[0]);
         atomic_store_explicit(
             &custom_action_observed, 0, memory_order_relaxed);
-        check_equal(scxml_compile_cmeta_v3(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_OK);
@@ -6623,8 +6614,8 @@ spec("TurboSCXML public CMeta data model") {
             .abi = &scxml_test_custom_action_pair_abi,
             .callable = scxml_test_custom_action_pair
         }};
-        scxml_cmeta_compile_options_v3 options =
-            scxml_cmeta_default_compile_options_v3(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         cflow_statechart_instance_stats stats;
@@ -6633,7 +6624,7 @@ spec("TurboSCXML public CMeta data model") {
         options.action_count = sizeof(actions) / sizeof(actions[0]);
         atomic_store_explicit(
             &custom_action_observed, 0, memory_order_relaxed);
-        check_equal(scxml_compile_cmeta_v3(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_OK);
@@ -6723,15 +6714,15 @@ spec("TurboSCXML public CMeta data model") {
             .abi = &abi,
             .callable = scxml_test_custom_action
         };
-        scxml_cmeta_compile_options_v3 options =
-            scxml_cmeta_default_compile_options_v3(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
 
         options.actions = &action;
         options.action_count = 1u;
         check_equal(
-            scxml_compile_cmeta_v3(
+            scxml_compile_cmeta_v4(
                 &program, source, sizeof(source) - 1u,
                 NULL, &options, &diagnostic),
             SCXML_INVALID_ARGUMENT);
@@ -6760,8 +6751,8 @@ spec("TurboSCXML public CMeta data model") {
             .abi = &invalid_abi,
             .callable = scxml_test_custom_action
         };
-        scxml_cmeta_compile_options_v3 options =
-            scxml_cmeta_default_compile_options_v3(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
 
@@ -6770,7 +6761,7 @@ spec("TurboSCXML public CMeta data model") {
         invalid_abi.function = &invalid_function;
         options.actions = &action;
         options.action_count = 1u;
-        check_equal(scxml_compile_cmeta_v3(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_INVALID_ARGUMENT);
@@ -6778,7 +6769,7 @@ spec("TurboSCXML public CMeta data model") {
 
         invalid_param.flags = CMETA_PARAM_IN;
         invalid_param.type = &cmeta_type_double;
-        check_equal(scxml_compile_cmeta_v3(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_INVALID_ARGUMENT);
@@ -6786,7 +6777,7 @@ spec("TurboSCXML public CMeta data model") {
 
         invalid_param.type = &cmeta_type_int;
         invalid_abi.function = &scxml_test_custom_action_function;
-        check_equal(scxml_compile_cmeta_v3(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_OK);
@@ -6797,7 +6788,7 @@ spec("TurboSCXML public CMeta data model") {
                 scxml_test_custom_action_function;
             mismatched_abi_function.name = "different_semantic_function";
             invalid_abi.function = &mismatched_abi_function;
-            check_equal(scxml_compile_cmeta_v3(
+            check_equal(scxml_compile_cmeta_v4(
                             &program, source, strlen(source), NULL,
                             &options, &diagnostic),
                         SCXML_INVALID_ARGUMENT);
@@ -6806,7 +6797,7 @@ spec("TurboSCXML public CMeta data model") {
 
         invalid_abi.function = &invalid_function;
         invalid_abi.return_carrier = CMETA_ABI_OBJECT_POINTER;
-        check_equal(scxml_compile_cmeta_v3(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_INVALID_ARGUMENT);
@@ -6814,54 +6805,11 @@ spec("TurboSCXML public CMeta data model") {
 
         invalid_abi.return_carrier = CMETA_ABI_SCALAR;
         action.callable.meta.effects = CMETA_EFFECT_STATEFUL;
-        check_equal(scxml_compile_cmeta_v3(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_INVALID_ARGUMENT);
         check_null(program.impl);
-    }
-
-    it("invokes a registered foreign executable element through CMeta") {
-        static const char *const parameter_names[] = {"value"};
-        const scxml_cmeta_custom_action_v1 actions[] = {{
-            .namespace_uri = "urn:test:actions",
-            .namespace_uri_size = sizeof("urn:test:actions") - 1u,
-            .local_name = "record",
-            .local_name_size = sizeof("record") - 1u,
-            .callable = scxml_test_custom_action,
-            .parameter_names = parameter_names,
-            .parameter_count = 1u}};
-        static const char source[] =
-            "<scxml xmlns='http://www.w3.org/2005/07/scxml' "
-            "xmlns:a='urn:test:actions' version='1.0' "
-            "datamodel='cmeta' initial='active'>"
-            "<state id='active'><onentry><if cond='enabled'>"
-            "<a:record value='count + 1'/></if>"
-            "</onentry><transition target='success'/></state>"
-            "<final id='success'/></scxml>";
-        scxml_cmeta_compile_options_v2 options =
-            scxml_cmeta_default_compile_options_v2(&public_data_desc);
-        scxml_program program = {0};
-        scxml_diagnostic diagnostic = {0};
-        cflow_statechart_instance_stats stats;
-
-        options.actions = actions;
-        options.action_count = sizeof(actions) / sizeof(actions[0]);
-        atomic_store_explicit(
-            &custom_action_observed, 0, memory_order_relaxed);
-        check_equal(scxml_compile_cmeta_v2(
-                        &program, source, strlen(source), NULL,
-                        &options, &diagnostic),
-                    SCXML_OK);
-        stats = run_to_idle(
-            &program,
-            (scxml_public_data){true, 7, SCXML_PUBLIC_SOURCE_GOOD});
-        check_true(stats.done);
-        check_false(stats.errored);
-        check_equal(atomic_load_explicit(
-                        &custom_action_observed, memory_order_relaxed),
-                    8);
-        scxml_program_destroy(&program);
     }
 
     it("rejects an unregistered foreign executable element") {
@@ -6871,12 +6819,12 @@ spec("TurboSCXML public CMeta data model") {
             "datamodel='cmeta' initial='active'>"
             "<state id='active'><onentry><a:missing value='count'/>"
             "</onentry></state></scxml>";
-        scxml_cmeta_compile_options_v2 options =
-            scxml_cmeta_default_compile_options_v2(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
 
-        check_equal(scxml_compile_cmeta_v2(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_UNSUPPORTED_FEATURE);
@@ -6884,16 +6832,16 @@ spec("TurboSCXML public CMeta data model") {
     }
 
     it("validates CMeta custom action registrations and element arguments") {
-        static const char *const parameter_names[] = {"value"};
-        const scxml_cmeta_custom_action_v1 action = {
+        const scxml_cmeta_custom_action_v2 action = {
             .namespace_uri = "urn:test:actions",
             .namespace_uri_size = sizeof("urn:test:actions") - 1u,
             .local_name = "record",
             .local_name_size = sizeof("record") - 1u,
-            .callable = scxml_test_custom_action,
-            .parameter_names = parameter_names,
-            .parameter_count = 1u};
-        const scxml_cmeta_custom_action_v1 duplicates[] = {action, action};
+            .struct_size = sizeof(scxml_cmeta_custom_action_v2),
+            .function = &scxml_test_custom_action_function,
+            .abi = &scxml_test_custom_action_abi,
+            .callable = scxml_test_custom_action};
+        const scxml_cmeta_custom_action_v2 duplicates[] = {action, action};
         static const char missing[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' "
             "xmlns:a='urn:test:actions' version='1.0' datamodel='cmeta'>"
@@ -6912,8 +6860,8 @@ spec("TurboSCXML public CMeta data model") {
             "<a:record value='count'><a:nested/></a:record></onentry>"
             "</state></scxml>";
         const char *invalid_elements[] = {missing, extra, child};
-        scxml_cmeta_compile_options_v2 options =
-            scxml_cmeta_default_compile_options_v2(&public_data_desc);
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         size_t index;
 
         options.actions = &action;
@@ -6923,7 +6871,7 @@ spec("TurboSCXML public CMeta data model") {
              ++index) {
             scxml_program program = {0};
             scxml_diagnostic diagnostic = {0};
-            check_equal(scxml_compile_cmeta_v2(
+            check_equal(scxml_compile_cmeta_v4(
                             &program, invalid_elements[index],
                             strlen(invalid_elements[index]), NULL,
                             &options, &diagnostic),
@@ -6935,7 +6883,7 @@ spec("TurboSCXML public CMeta data model") {
         {
             scxml_program program = {0};
             scxml_diagnostic diagnostic = {0};
-            check_equal(scxml_compile_cmeta_v2(
+            check_equal(scxml_compile_cmeta_v4(
                             &program, missing, strlen(missing), NULL,
                             &options, &diagnostic),
                         SCXML_INVALID_ARGUMENT);
@@ -6944,7 +6892,6 @@ spec("TurboSCXML public CMeta data model") {
     }
 
     it("raises error.execution when a CMeta custom action rejects invocation") {
-        static const char *const parameter_names[] = {"value"};
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' "
             "xmlns:a='urn:test:actions' version='1.0' datamodel='cmeta' "
@@ -6953,16 +6900,17 @@ spec("TurboSCXML public CMeta data model") {
             "</onentry><transition event='error.execution' target='success'/>"
             "<transition event='must.not.run' target='failed'/></state>"
             "<final id='success'/><state id='failed'/></scxml>";
-        scxml_cmeta_custom_action_v1 action = {
+        scxml_cmeta_custom_action_v2 action = {
             .namespace_uri = "urn:test:actions",
             .namespace_uri_size = sizeof("urn:test:actions") - 1u,
             .local_name = "record",
             .local_name_size = sizeof("record") - 1u,
-            .callable = scxml_test_custom_action,
-            .parameter_names = parameter_names,
-            .parameter_count = 1u};
-        scxml_cmeta_compile_options_v2 options =
-            scxml_cmeta_default_compile_options_v2(&public_data_desc);
+            .struct_size = sizeof(scxml_cmeta_custom_action_v2),
+            .function = &scxml_test_custom_action_function,
+            .abi = &scxml_test_custom_action_abi,
+            .callable = scxml_test_custom_action};
+        scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&public_data_desc);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         cflow_statechart_instance_stats stats;
@@ -6971,7 +6919,7 @@ spec("TurboSCXML public CMeta data model") {
         action.callable.dispatch = CMETA_CALLABLE_DISPATCH_ADAPTER;
         options.actions = &action;
         options.action_count = 1u;
-        check_equal(scxml_compile_cmeta_v2(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &options, &diagnostic),
                     SCXML_OK);
