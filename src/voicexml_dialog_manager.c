@@ -10,6 +10,7 @@ static const char VXML_MEDIA_TYPE[] = "application/voicexml+xml";
 static const char EVENT_DIALOG_PREPARED[] = "dialog.prepared";
 static const char EVENT_DIALOG_STARTED[] = "dialog.started";
 static const char EVENT_DIALOG_EXIT[] = "dialog.exit";
+static const char EVENT_DIALOG_DISCONNECT[] = "dialog.disconnect";
 static const char EVENT_ERROR_PREPARE[] = "error.dialog.notprepared";
 static const char EVENT_ERROR_START[] = "error.dialog.notstarted";
 static const char EVENT_ERROR_RUNTIME[] = "error.dialog";
@@ -26,6 +27,7 @@ typedef enum vxml_dialog_row_state {
     VXML_DIALOG_ROW_RESERVED_PREPARED_START,
     VXML_DIALOG_ROW_PENDING_PREPARED_START,
     VXML_DIALOG_ROW_RUNNING,
+    VXML_DIALOG_ROW_WAIT_DISCONNECT,
     VXML_DIALOG_ROW_RESERVED_TERMINATE,
     VXML_DIALOG_ROW_PENDING_TERMINATE,
     VXML_DIALOG_ROW_EVENT_PENDING
@@ -44,6 +46,7 @@ typedef enum vxml_dialog_event_kind {
     VXML_DIALOG_EVENT_PREPARED,
     VXML_DIALOG_EVENT_STARTED,
     VXML_DIALOG_EVENT_EXIT,
+    VXML_DIALOG_EVENT_DISCONNECT,
     VXML_DIALOG_EVENT_ERROR_PREPARE,
     VXML_DIALOG_EVENT_ERROR_START,
     VXML_DIALOG_EVENT_ERROR_RUNTIME
@@ -556,6 +559,7 @@ static scxml_adapter_status manager_prepare_dialog_terminate(
     if (row->ticket_live ||
         (row->state != VXML_DIALOG_ROW_PREPARED &&
          row->state != VXML_DIALOG_ROW_RUNNING &&
+         row->state != VXML_DIALOG_ROW_WAIT_DISCONNECT &&
          row->state != VXML_DIALOG_ROW_EVENT_PENDING &&
          !(request->immediate &&
            (row->state == VXML_DIALOG_ROW_PENDING_PREPARE ||
@@ -657,6 +661,8 @@ static const char *event_name(vxml_dialog_event_kind kind) {
         return EVENT_DIALOG_STARTED;
     case VXML_DIALOG_EVENT_EXIT:
         return EVENT_DIALOG_EXIT;
+    case VXML_DIALOG_EVENT_DISCONNECT:
+        return EVENT_DIALOG_DISCONNECT;
     case VXML_DIALOG_EVENT_ERROR_PREPARE:
         return EVENT_ERROR_PREPARE;
     case VXML_DIALOG_EVENT_ERROR_START:
@@ -712,6 +718,17 @@ static vxml_dialog_manager_status queue_event(
     return VXML_DIALOG_MANAGER_OK;
 }
 
+/* EXITED is a profile control boundary, not always a final dialog exit.
+   A disconnect is an owner-mediated request, never an implicit telephony call. */
+static vxml_dialog_manager_status queue_session_terminal(vxml_dialog_row *row) {
+    const vxml_session_impl *session = row->session.impl;
+    if (session->terminal_kind == VXML_CMETA_TERMINAL_DISCONNECT) {
+        row_quiesce_session(row);
+        return queue_event(row, VXML_DIALOG_EVENT_DISCONNECT, VXML_OK);
+    }
+    return queue_event(row, VXML_DIALOG_EVENT_EXIT, VXML_OK);
+}
+
 static vxml_dialog_manager_status publish_event(
     vxml_dialog_row *row) {
     vxml_dialog_manager_impl *impl;
@@ -759,11 +776,15 @@ static vxml_dialog_manager_status publish_event(
         row->started = true;
         if (row->session_live &&
             vxml_session_get_state(&row->session) == VXML_SESSION_EXITED)
-            (void)queue_event(row, VXML_DIALOG_EVENT_EXIT, VXML_OK);
+            (void)queue_session_terminal(row);
         else {
             row->event_kind = VXML_DIALOG_EVENT_NONE;
             row->state = VXML_DIALOG_ROW_RUNNING;
         }
+        break;
+    case VXML_DIALOG_EVENT_DISCONNECT:
+        row->event_kind = VXML_DIALOG_EVENT_NONE;
+        row->state = VXML_DIALOG_ROW_WAIT_DISCONNECT;
         break;
     case VXML_DIALOG_EVENT_EXIT:
     case VXML_DIALOG_EVENT_ERROR_PREPARE:
@@ -1434,7 +1455,7 @@ static vxml_dialog_manager_status follow_session_handoffs(
     if (!row->started)
         return queue_event(row, VXML_DIALOG_EVENT_STARTED, VXML_OK);
     if (vxml_session_get_state(&row->session) == VXML_SESSION_EXITED)
-        return queue_event(row, VXML_DIALOG_EVENT_EXIT, VXML_OK);
+        return queue_session_terminal(row);
     row->state = VXML_DIALOG_ROW_RUNNING;
     return VXML_DIALOG_MANAGER_OK;
 }
@@ -1468,8 +1489,10 @@ static vxml_status raise_normal_termination_event(
     vxml_status status;
     if (row == NULL || !row->session_live)
         return VXML_OK;
-    if (vxml_session_get_state(&row->session) !=
-        VXML_SESSION_RUNNING)
+    const vxml_session_impl *session = row->session.impl;
+    if (session->state != VXML_SESSION_RUNNING &&
+        !(session->state == VXML_SESSION_EXITED &&
+          session->terminal_kind == VXML_CMETA_TERMINAL_DISCONNECT))
         return VXML_OK;
     status = vxml_session_raise_event(
         &row->session,
@@ -1832,6 +1855,7 @@ bool vxml_dialog_manager_get_stats(
             ++stats.prepared;
             break;
         case VXML_DIALOG_ROW_RUNNING:
+        case VXML_DIALOG_ROW_WAIT_DISCONNECT:
             ++stats.active;
             break;
         case VXML_DIALOG_ROW_EVENT_PENDING:

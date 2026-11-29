@@ -123,6 +123,14 @@ typedef struct vxml_exit_result_view {
     size_t count;
 } vxml_exit_result_view;
 
+typedef enum vxml_cmeta_terminal_kind {
+    VXML_CMETA_TERMINAL_NONE = 0,
+    VXML_CMETA_TERMINAL_EXIT,
+    VXML_CMETA_TERMINAL_RETURN,
+    VXML_CMETA_TERMINAL_RETURN_EVENT,
+    VXML_CMETA_TERMINAL_DISCONNECT
+} vxml_cmeta_terminal_kind;
+
 typedef enum vxml_submit_enctype {
     VXML_SUBMIT_ENCTYPE_URLENCODED = 1,
     VXML_SUBMIT_ENCTYPE_MULTIPART_FORM_DATA
@@ -289,6 +297,8 @@ vxml_status vxml_session_script(
  *
  * Profiles without Event semantics return VXML_UNSUPPORTED_FEATURE without
  * mutating the Session. Event bytes are borrowed only for this call.
+ * A committed DISCONNECT control admits the owner's exact hangup response
+ * into its retained scoped handler; ordinary exited Sessions reject Events.
  */
 vxml_status vxml_session_raise_event(
     vxml_session *session,

@@ -163,6 +163,7 @@ struct vxml_session_impl {
     size_t script_charset_size;
     /* Borrowed from the profile's committed, Session-owned terminal snapshot. */
     vxml_exit_result_view exit_result;
+    vxml_cmeta_terminal_kind terminal_kind;
     void *profile_data;
 };
 
