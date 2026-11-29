@@ -157,6 +157,18 @@ bool quickjs_cmeta_schema_supported(
         root, 0u, limits, false, &properties);
 }
 
+bool quickjs_cmeta_value_schema_supported(
+    const cmeta_data_desc *descriptor,
+    size_t depth,
+    const quickjs_cmeta_limits *limits,
+    size_t *properties) {
+    if (!quickjs_cmeta_limits_valid(limits) || properties == NULL ||
+        *properties > limits->max_properties)
+        return false;
+    return quickjs_cmeta_schema_supported_impl(
+        descriptor, depth, limits, false, properties);
+}
+
 bool quickjs_cmeta_bridge_init(
     quickjs_cmeta_bridge *bridge,
     quickjs_sandbox_runtime *runtime,

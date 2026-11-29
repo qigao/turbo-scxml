@@ -47,6 +47,13 @@ bool quickjs_cmeta_schema_supported(
     const quickjs_cmeta_limits *limits,
     size_t supplemental_properties);
 
+/* Admission for one typed FIA lexical binding, using the same schema walk. */
+bool quickjs_cmeta_value_schema_supported(
+    const cmeta_data_desc *descriptor,
+    size_t depth,
+    const quickjs_cmeta_limits *limits,
+    size_t *properties);
+
 bool quickjs_cmeta_bridge_init(
     quickjs_cmeta_bridge *bridge,
     quickjs_sandbox_runtime *runtime,

@@ -265,6 +265,14 @@ For asynchronous CMeta media, supply the factory's `run_ready`/`quiesce` pair:
 forward progress to `vxml_session_cmeta_run_ready`, and stop/join completion
 producers in the barrier before Session replacement or release.
 
+SCXML, CCXML and both VoiceXML QuickJS execution profiles share one collection
+conversion path. A sequence must have a concrete CMeta storage/element
+descriptor and ordered collection borrow operations. Import uses CMeta's
+borrow cursor, export uses the bounded CMeta collector; no abstract
+`cmeta_data_sequence`/declared-type inference or selectable legacy conversion
+adapter remains. Generated typed CSTL providers can supply these descriptors
+directly. Nested collections remain outside the admitted QuickJS profile.
+
 VoiceXML typed QuickJS state accepts `cmeta_reflect_value` roots through
 CMeta's canonical fieldwise copy/move/cleanup operations. Reflection storage
 descriptors deliberately do not supply native storage traits, so the shared

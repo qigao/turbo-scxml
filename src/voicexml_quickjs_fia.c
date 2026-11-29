@@ -32,7 +32,6 @@ typedef struct fia_binding {
     size_t name_size;
     const cmeta_data_desc *data;
     const cmeta_type_desc *type;
-    const cmeta_declared_type *declared_type;
     void *destination;
     const void *prototype;
     unsigned char *bound;
@@ -327,7 +326,7 @@ static vxml_status bindings_create(const fia_expression *expression,
         }
         bindings[count++] = (fia_binding){
             .name = field->name, .name_size = name_size, .data = field->value,
-            .type = layout->type, .declared_type = layout->declared_type,
+            .type = layout->type,
             .destination = (unsigned char *)runtime->root + field->offset,
             .prototype = runtime->root_bound[i]
                 ? (const unsigned char *)runtime->root + field->offset : NULL,
