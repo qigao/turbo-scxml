@@ -24,12 +24,9 @@ static bool ascii_case_equal(
 
 static bool adapter_valid(
     const vxml_script_resource_adapter_v1 *adapter) {
-    const size_t prefix =
-        offsetof(vxml_script_resource_adapter_v1, close) +
-        sizeof(adapter->close);
     return adapter != NULL &&
         adapter->abi_version == VXML_SCRIPT_RESOURCE_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= prefix &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->open != NULL &&
         adapter->close != NULL;
 }
@@ -38,11 +35,9 @@ static void provider_close_if_live(
     const vxml_script_resource_adapter_v1 *adapter,
     void *user,
     vxml_script_source *source) {
-    if (adapter != NULL && adapter->close != NULL &&
-        source != NULL && source->lease != NULL)
+    if (source->lease != NULL)
         adapter->close(user, source);
-    if (source != NULL)
-        *source = (vxml_script_source){0};
+    *source = (vxml_script_source){0};
 }
 
 vxml_status vxml_compile_external_script_profile(
@@ -134,7 +129,7 @@ vxml_script_resource_status vxml_script_resource_acquire(
         !adapter_valid(adapter) ||
         request == NULL || out_source == NULL ||
         request->abi_version != VXML_SCRIPT_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->reference == NULL ||
         request->reference_size == 0u ||
         memchr(request->reference, '\0', request->reference_size) != NULL ||

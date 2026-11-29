@@ -1156,6 +1156,19 @@ spec("VoiceXML QuickJS script target profile") {
             ((const voice_quickjs_state *)state)->value,
             1);
 
+        vxml_script_resource_adapter_v1 invalid = quickjs_script_adapter;
+        execution.struct_size = sizeof(execution) + 1u;
+        check_equal(vxml_quickjs_session_execute_script(&session, &execution),
+                    VXML_INVALID_ARGUMENT);
+        execution.struct_size = sizeof(execution);
+        invalid.struct_size = sizeof(invalid) + 1u;
+        execution.script_resources = &invalid;
+        check_equal(vxml_quickjs_session_execute_script(&session, &execution),
+                    VXML_INVALID_ARGUMENT);
+        execution.script_resources = &quickjs_script_adapter;
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(probe.close_calls, (size_t)0u);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_SCRIPTING);
         check_equal(
             vxml_quickjs_session_execute_script(
                 &session, &execution),

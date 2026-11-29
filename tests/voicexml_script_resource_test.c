@@ -340,7 +340,27 @@ spec("VoiceXML external script resource") {
         vxml_script_request_v1 request =
             request_for("scripts/main.js", NULL);
 
+        vxml_script_resource_adapter_v1 invalid = script_adapter;
         init_resolver(&store);
+        for (size_t i = 0u; i < 2u; ++i) {
+            invalid.struct_size = i == 0u
+                ? sizeof(invalid) - 1u : sizeof(invalid) + 1u;
+            check_equal(
+                vxml_script_resource_acquire(
+                    &store, &invalid, &probe, &request, &source),
+                VXML_SCRIPT_RESOURCE_INVALID_ARGUMENT);
+            check_null(source.lease);
+            request.struct_size = i == 0u
+                ? sizeof(request) - 1u : sizeof(request) + 1u;
+            check_equal(
+                vxml_script_resource_acquire(
+                    &store, &script_adapter, &probe, &request, &source),
+                VXML_SCRIPT_RESOURCE_INVALID_ARGUMENT);
+            check_null(source.lease);
+            request.struct_size = sizeof(request);
+        }
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(probe.close_calls, (size_t)0u);
         check_equal(
             vxml_script_resource_acquire(
                 &store, &script_adapter, &probe,

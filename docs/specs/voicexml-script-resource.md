@@ -51,6 +51,11 @@ complete source resource.
 
 ## Provider lifetime
 
+The request and provider table must declare the exact current ABI and
+structure size. Old prefixes and oversized layouts are rejected before
+provider admission. QuickJS script execution also requires its exact
+current request and resource table.
+
 A provider open returns immutable bytes plus one non-null lease. The caller
 borrows those bytes until `vxml_script_resource_close()`.
 
