@@ -68,6 +68,24 @@ Reflection is descriptive, not authority-granting.
 - Resource open/close lifetime and byte budgets are unchanged.
 - No hidden worker, queue, timer, transport or event loop is introduced.
 
+## Component raw data resource binding
+
+The existing `TurboSCXML::Component` target exposes
+`scxml_component_data_resource_provider_bind()` and the matching V2 adapter,
+user and destroy functions. The binding pins one ServiceHost scope and retains
+one upstream raw-byte lease. A successful open publishes bounded bytes with the
+provider-selected DataBind format, not a parser or a native state object.
+An accepted oversized or invalid byte view is closed exactly once before
+returning failure. Duplicate active admission and destruction with a live
+lease are rejected.
+
+Pass the adapter/user into the existing CMeta V5 Session options. The Session
+and its immutable DataBindNativePlan retain ownership of decoding, native
+state and transaction semantics. Destroy borrowing Sessions before retiring
+the binding and scope. The VoiceXML V2/V3 fetch contract has additional
+timeout/cache/method/field semantics and is not silently mapped to this
+URI-only SCXML Interface.
+
 ## Plugin lifetime
 
 `TurboSCXML::Plugin` admits Interface exports with
