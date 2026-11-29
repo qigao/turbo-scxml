@@ -17,9 +17,12 @@ or completion, never waits for a completion, and returns its exact status.
 After a successful callback the manager observes Session state, follows
 navigation/submit/script handoffs using the existing per-dialog limits, and
 publishes `dialog.exit` at EXITED. `dialog.started` is published only once,
-including across asynchronous navigation and submit. Profile failures use
-the existing `error.dialog.start` status event. FULL retains the event and
-Session; retries publish only, without repeating profile work.
+including across asynchronous navigation and submit. Preparation failure
+publishes `error.dialog.notprepared`; a failure before the started event
+publishes `error.dialog.notstarted`, and a failure after it publishes
+`error.dialog`. These names follow CCXML 1.0 §7.3.7, §7.3.8 and §7.3.12.
+FULL retains the event and Session; retries publish only, without repeating
+profile work.
 
 Before releasing any initialized Session (normal exit, failure, terminate,
 close, navigation or submit replacement), the manager calls factory `quiesce`.
@@ -231,7 +234,7 @@ The next document is acquired before the old borrow is released, so a failed
 resolution/acquisition never leaves the row without an owned Program. Each
 successful handoff increments one row-local counter. When
 `max_navigation_hops` is reached, the manager publishes
-`error.dialog.start` with `VXML_LIMIT_EXCEEDED` and cleanup follows the same
+`error.dialog.notstarted` or `error.dialog` with `VXML_LIMIT_EXCEEDED` and cleanup follows the same
 row terminal path.
 
 `dialog.started` is published once for the CCXML dialog after the complete
@@ -275,7 +278,7 @@ static vxml_status execute_script(void *user, vxml_session *session,
 Set the callback and a nonzero `max_script_steps` together. Every invocation
 consumes one step before executing; the counter belongs to the dialog row and
 survives navigation and submit-response Session replacement. It resets only
-when the row is released. Exhaustion produces `error.dialog.start` with
+when the row is released. Exhaustion produces the appropriate startup or runtime error event with
 `VXML_LIMIT_EXCEEDED`. This bounds even a callback returning success without
 advancing the Session. It is independent of `max_navigation_hops` and of
 QuickJS's per-evaluation heap, stack, and time limits. `max_work` still counts
@@ -283,7 +286,7 @@ dialog rows, not scripts; a callback must enforce its own time/I/O bounds.
 
 Script, navigation, and submit handoffs compose in the same start chain.
 Navigation/submit updates the base URI before the next script callback.
-Callback failures produce `error.dialog.start` with their `vxml_status`, and
+Callback failures produce the appropriate startup or runtime error event with their `vxml_status`, and
 the existing terminal-row path destroys the Session and releases the Program.
 `dialog.started` is published once after the chain settles; an exited Session
 then produces `dialog.exit`. FULL retries only the pending event and never
@@ -306,8 +309,8 @@ pair. No additional dependency or separate executor is introduced.
 - normal `dialogterminate`: quiesce the producers and dispatch hangup.
   A successful exited Session retains its committed terminal result until
   `dialog.exit` is accepted; a non-exited or failed runtime is settled before
-  publication. An already-selected pending exit keeps its original status
-  and result when termination arrives before delivery.
+  publication. An already-selected pending terminal event keeps its original status,
+  reason and result when termination arrives before delivery.
 
 The manager Event carries a callback-scoped `vxml_exit_result_view` into the
 same Session-owned typed snapshot used by the native CMeta and QuickJS FIA
@@ -317,7 +320,13 @@ unnamed typed value (including explicit undefined); NAMELIST contains named
 typed entries. Name and string bytes are borrowed, not NUL-terminated by
 contract. The sink copies any retained data before ACCEPTED. FULL does not
 advance the Session or invalidate the snapshot; close releases the pending
-row. Non-exit and failed events have no result. The canonical `ccxml_event`
+row. Non-exit and failed events have no result. For a failed event the
+manager exposes the precise VoiceXML enum identifier (for example
+`VXML_LIMIT_EXCEEDED`) as a borrowed platform-specific `reason`, and retains
+its numeric `voice_status` for the sink. Successful events have no reason.
+The same failure reason can accompany `dialog.exit` if normal termination
+raises an error; this platform extension preserves the single terminal exit.
+The canonical `ccxml_event`
 uses this same borrowed result view. CCXML QuickJS follows CCXML 1.0 Appendix
 D.7: `event$.values` for expr and `event$.values.<name>` for namelist.
 The synchronous dispatch does not retain result bytes; an owner-local inbox
@@ -326,6 +335,8 @@ or result allocation is introduced by the CCXML adapter. Native CMeta uses
 the same result view, with explicitly declared result field names and scalar
 kinds in the datamodel configuration. Scalar and named reads compile once,
 then resolve against the bounded callback-scoped entries without coercion.
+Both profiles consume the borrowed `event$.reason` string; absent reasons
+are undefined in QuickJS and fail explicitly on native typed reads.
 The native profile fails explicitly on absent, undefined, duplicate or
 wrong-kind requested values; it does not add JavaScript truthiness or a
 dynamic type fallback. The existing asynchronous dialog fixture dispatches

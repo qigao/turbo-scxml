@@ -83,6 +83,7 @@ typedef enum expr_operand_kind {
     EXPR_OPERAND_CCXML_CONNECTION_ID,
     EXPR_OPERAND_CCXML_CONFERENCE_ID,
     EXPR_OPERAND_CCXML_DIALOG_ID,
+    EXPR_OPERAND_CCXML_REASON,
     EXPR_OPERAND_CCXML_RESULT
 } expr_operand_kind;
 
@@ -279,6 +280,8 @@ static bool parser_ccxml_event_field_kind(
         *out_kind = EXPR_OPERAND_CCXML_CONFERENCE_ID;
     else if (token_text_equal(parser, "dialogid"))
         *out_kind = EXPR_OPERAND_CCXML_DIALOG_ID;
+    else if (token_text_equal(parser, "reason"))
+        *out_kind = EXPR_OPERAND_CCXML_REASON;
     else if (token_text_equal(parser, "values"))
         *out_kind = EXPR_OPERAND_CCXML_RESULT;
     else
@@ -317,7 +320,8 @@ static uint32_t system_operand_flag(expr_operand_kind kind) {
         case EXPR_OPERAND_CCXML_CONNECTION_ID:
         case EXPR_OPERAND_CCXML_CONFERENCE_ID:
         case EXPR_OPERAND_CCXML_DIALOG_ID:
-            return CCXML_EXPR_SYSTEM_EVENT_IDS;
+        case EXPR_OPERAND_CCXML_REASON:
+            return CCXML_EXPR_SYSTEM_EVENT_STRINGS;
         case EXPR_OPERAND_CCXML_RESULT:
             return CCXML_EXPR_SYSTEM_EVENT_VALUES;
         default:
@@ -357,7 +361,7 @@ static void parser_next(expr_parser *parser) {
         /* Recognize only the standard CCXML event$ binding in its profile.
            Do not enable '$' in arbitrary SCXML/CMeta identifiers. */
         if ((parser->policy.allowed_system_operands &
-             CCXML_EXPR_SYSTEM_EVENT_IDS) != 0u &&
+             CCXML_EXPR_SYSTEM_EVENT_STRINGS) != 0u &&
             parser->cursor < parser->source_size &&
             parser->source[parser->cursor] == '$' &&
             parser->cursor - begin == sizeof("event") - 1u &&
@@ -1758,7 +1762,7 @@ static scxml_expr_status expr_compile(
          (unresolved_kind < SCXML_EXPR_VALUE_BOOL ||
           unresolved_kind > SCXML_EXPR_VALUE_STRING)) ||
         (policy.allowed_system_operands &
-         ~(SCXML_EXPR_SYSTEM_ALL | CCXML_EXPR_SYSTEM_EVENT_IDS |
+         ~(SCXML_EXPR_SYSTEM_ALL | CCXML_EXPR_SYSTEM_EVENT_STRINGS |
            CCXML_EXPR_SYSTEM_EVENT_VALUES)) != 0u ||
         (policy.ccxml_result_field_count != 0u &&
          policy.ccxml_result_fields == NULL) ||
@@ -2143,6 +2147,7 @@ static const scxml_expr_string_view *system_event_field_view(
         case EXPR_OPERAND_CCXML_CONNECTION_ID: return &values->ccxml_connection_id;
         case EXPR_OPERAND_CCXML_CONFERENCE_ID: return &values->ccxml_conference_id;
         case EXPR_OPERAND_CCXML_DIALOG_ID: return &values->ccxml_dialog_id;
+        case EXPR_OPERAND_CCXML_REASON: return &values->ccxml_reason;
         default: return NULL;
     }
 }
@@ -2385,6 +2390,7 @@ static int expr_resolve(void *user, uint32_t index, qvm_value_t *out) {
         case EXPR_OPERAND_CCXML_CONNECTION_ID:
         case EXPR_OPERAND_CCXML_CONFERENCE_ID:
         case EXPR_OPERAND_CCXML_DIALOG_ID:
+        case EXPR_OPERAND_CCXML_REASON:
         case EXPR_OPERAND_SYSTEM_EVENT_DATA: {
             const scxml_expr_string_view *view;
             if (context->system_values == NULL) {
@@ -2405,7 +2411,7 @@ static int expr_resolve(void *user, uint32_t index, qvm_value_t *out) {
             }
             if (view->data == NULL ||
                 view->size > context->program->max_string_bytes ||
-                ((system_operand_flag(operand->kind) == CCXML_EXPR_SYSTEM_EVENT_IDS) &&
+                ((system_operand_flag(operand->kind) == CCXML_EXPR_SYSTEM_EVENT_STRINGS) &&
                  (view->size == 0u || memchr(view->data, '\0', view->size) != NULL))) {
                 context->failed = true;
                 return 0;

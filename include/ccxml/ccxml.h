@@ -79,6 +79,9 @@ typedef struct ccxml_event {
     const char *dialog_id;
     size_t dialog_id_size;
     vxml_exit_result_view result;
+    /* Optional platform-specific error description, a NUL-free byte view. */
+    const char *reason;
+    size_t reason_size;
 } ccxml_event;
 
 typedef struct ccxml_string_view {

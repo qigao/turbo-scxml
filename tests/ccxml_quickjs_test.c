@@ -553,7 +553,7 @@ spec("CCXML QuickJS-NG expression adapter") {
 
     it("exposes absent event IDs as undefined and rejects invalid byte views") {
         static const char source[] =
-            "event$.connectionid === undefined && event$.conferenceid === undefined && event$.dialogid === undefined && event$.values === undefined";
+            "event$.connectionid === undefined && event$.conferenceid === undefined && event$.dialogid === undefined && event$.reason === undefined && event$.values === undefined";
         ccxml_event current = {.name = "go", .name_size = 2u};
         bool value = false;
         check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
@@ -598,8 +598,8 @@ spec("CCXML QuickJS-NG expression adapter") {
         ccxml_event current = {.name = "dialog.exit", .name_size = 11u,
             .result = {VXML_CMETA_EXIT_NAMELIST, entries, 6u}};
         bool value = false;
-        /* Two application properties, six fixed event properties, six names. */
-        config.max_properties = 14u;
+        /* Two application properties, seven fixed event properties, six names. */
+        config.max_properties = 15u;
         check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
         check_equal(adapter->compile_condition(&owner, source, sizeof(source)-1u,
             &condition, &error), SCXML_ADAPTER_ACCEPTED);

@@ -759,7 +759,7 @@ expression profile admits the CCXML-only identity fields `event$.dialogid`,
 `event$.connectionid` and `event$.conferenceid` without extending SCXML's
 `_event` surface. QuickJS represents absent IDs as undefined; native typed
 string reads of absent IDs fail explicitly. The bounded owner-local inbox
-copies manager event identity and the bounded typed result before returning
+copies manager event identity, failure reason and the bounded typed result before returning
 and dispatches after manager progress. The two-dialog test uses the same
 connection, completes the dialogs in reverse order, and requires different
 numeric values in the actual CCXML transition conditions. A normal hangup
@@ -787,7 +787,12 @@ coercion, result-specific VM or QuickJS dependency is introduced. The native
 integration witness copies the accepted result before Session destruction
 and selects actual CCXML telephony effects for two dialogs on one connection
 with distinct named results and reverse completion; a mismatched ID/result
-pair does not commit.
+pair does not commit. DialogManager emits the standard error event names
+`error.dialog.notprepared`, `error.dialog.notstarted` and `error.dialog` and
+projects the exact platform-specific VoiceXML failure reason through
+`event$.reason` in both CCXML expression profiles. A pending terminal event
+retains its reason and status across FULL and a later termination request.
+The runtime-failure integration transition checks the actual reason string.
 
 Rejected alternatives are a second JavaScript FIA, which would duplicate the
 state machine and media ownership, and an unconditional QuickJS dependency in

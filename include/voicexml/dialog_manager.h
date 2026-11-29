@@ -39,6 +39,10 @@ typedef struct vxml_dialog_event_v1 {
     size_t connection_id_size;
     vxml_status voice_status;
     vxml_exit_result_view result;
+    /* Exact VoiceXML status identifier on failure; absent on success.
+     * Project this byte view to CCXML event$.reason without translation. */
+    const char *reason;
+    size_t reason_size;
 } vxml_dialog_event_v1;
 
 /**
@@ -71,7 +75,8 @@ typedef struct vxml_session_factory_v1 {
      * session and the current absolute document URI only until return; it must
      * settle all script-resource leases and must not reenter the manager.
      * Execute one pending script and resume the Session, returning its status.
-     * A failure publishes error.dialog.start with that status. No script is
+     * A failure publishes error.dialog.notstarted before dialog.started,
+     * or error.dialog after it, with that status. No script is
      * executed by effect-ticket commit or retried because the Event sink is FULL.
      *
      * Supply this callback together with a nonzero max_script_steps, or leave
