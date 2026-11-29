@@ -359,3 +359,22 @@ CMake package exports, notices, the SDK lock and producer provenance. These are
 SDKs, not standalone runtime bundles. They require the matching external SDK
 family. A release bundle is assembled only after the entire CI matrix passes;
 the manifest and SHA256SUMS bind its seven archives to the producer run.
+
+### Publishing an SDK release
+
+Use the **Publish native SDK** workflow on `main` with a successful
+`Native SDK CI` main push run ID and its project version (`X.Y.Z`).
+The default `publish=false` verifies the original producer's artifact, source,
+dependency lock, manifest, tar contents and checksums without writing a release.
+Set `publish=true` to create a new draft, upload and verify all nine release
+assets (seven SDK archives, manifest, SHA256SUMS), create the exact producer
+source tag, and make the release public. Existing tags/releases are never
+overwritten; any failed draft upload requires explicit maintainer cleanup.
+No release is triggered by pull requests or ordinary pushes.
+
+```sh
+gh workflow run release-sdk.yml --ref main -f version=0.1.0 -f producer_run=46208039294 -f publish=true
+```
+
+The command above identifies the first v0.1.0 candidate from main CI #705.
+Use a current successful producer run for future versions.

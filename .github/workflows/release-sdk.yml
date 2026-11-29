@@ -1,0 +1,81 @@
+name: Publish native SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: SDK version (X.Y.Z, must match the producer source)
+        required: true
+        type: string
+      producer_run:
+        description: Successful Native SDK CI main push run ID
+        required: true
+        type: string
+      publish:
+        description: Publish the verified bundle (false only verifies)
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: turboscxml-native-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify qualified main producer
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify original release bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PRODUCER_RUN: ${{ inputs.producer_run }}
+        run: python cmake/ci/release-sdk.py prepare stage/verified "$VERSION" "$PRODUCER_RUN"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-native-release
+          path: |
+            stage/verified/bundle/
+            stage/verified/sdk-lock.json
+            stage/verified/producer.json
+          if-no-files-found: error
+  publish:
+    name: Publish verified release
+    needs: verify
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-native-release
+          path: stage/verified
+      - name: Publish draft after checking uploaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: python cmake/ci/release-sdk.py publish stage/verified "$VERSION"
