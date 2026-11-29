@@ -4871,8 +4871,7 @@ spec("VoiceXML CMeta session execution") {
         };
         vxml_cmeta_collect_completion_v3 scalar = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v3)
-        ,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = &scalar_slot, .slot_count = 1u};
 
         options.initially_undefined = undefined;
@@ -9249,6 +9248,16 @@ spec("VoiceXML CMeta session execution") {
         check_true(cmeta_data_desc_equal(&peer_int, &cmeta_data_int));
         completion_slot.data = &peer_int;
         completion_slot.value = &value;
+        completion.struct_size = sizeof(completion) + 1u;
+        check_equal(vxml_session_cmeta_collect_try_complete(
+                        &session, &completion),
+                    VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT);
+        completion.struct_size = sizeof(completion);
+        completion.recording_duration_us = UINT64_C(1);
+        check_equal(vxml_session_cmeta_collect_try_complete(
+                        &session, &completion),
+                    VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
+        completion.recording_duration_us = UINT64_C(0);
         probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),

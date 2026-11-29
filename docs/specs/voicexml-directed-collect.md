@@ -122,11 +122,12 @@ vxml_session_cmeta_collect_run_ready()
     +-- Directed FIA SELECT
 ```
 
-The mailbox accepts only exact fixed scalar CMeta descriptors:
-`BOOL`, `SINT`, `UINT`, and `FLOAT`. The native object is copied using
-the descriptor's fixed `storage_type->size` into preallocated aligned
-Session storage. No string, bytes, aggregate, or provider-owned view is retained
-by this slice.
+The scalar slots accept only exact fixed CMeta descriptors:
+`BOOL`, `SINT`, `UINT`, and `FLOAT`. The native objects are copied using
+each descriptor's fixed `storage_type->size` into preallocated aligned
+Session storage. No string, aggregate, or borrowed scalar value survives
+admission. The optional recording lease has its own explicit ownership
+contract.
 
 A wrong descriptor or stale generation does not claim the slot. A second
 producer after one accepted completion sees `FULL`; no overwrite or drop is
