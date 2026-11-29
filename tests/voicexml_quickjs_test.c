@@ -602,7 +602,7 @@ static void quickjs_dialog_close_submit(void *user, vxml_submit_response *respon
     *response = (vxml_submit_response){0};
 }
 
-static vxml_dialog_manager_config_v3 quickjs_dialog_config(quickjs_dialog_probe *probe) {
+static vxml_dialog_manager_config_v4 quickjs_dialog_config(quickjs_dialog_probe *probe) {
     static const ccxml_telephony_adapter_v1 upstream = {
         .abi_version = CCXML_TELEPHONY_ADAPTER_ABI_V1, .struct_size = sizeof(upstream),
         .prepare_accept = quickjs_dialog_accept, .close = quickjs_dialog_close_upstream,
@@ -610,7 +610,7 @@ static vxml_dialog_manager_config_v3 quickjs_dialog_config(quickjs_dialog_probe 
     static const vxml_dialog_event_sink_v1 events = {
         .abi_version = VXML_DIALOG_EVENT_SINK_ABI_V1, .struct_size = sizeof(events),
         .try_publish = quickjs_dialog_event};
-    vxml_dialog_manager_config_v3 config = vxml_dialog_manager_default_config_v3();
+    vxml_dialog_manager_config_v4 config = vxml_dialog_manager_default_config_v4();
     config.capacity = 1u;
     config.upstream = &upstream;
     config.document_store = &probe->store;
@@ -636,7 +636,7 @@ static void quickjs_dialog_start(quickjs_dialog_probe *probe) {
 spec("VoiceXML QuickJS DialogManager handoffs") {
     static quickjs_dialog_probe probe;
     static vxml_session_factory_v1 factory;
-    static vxml_dialog_manager_config_v3 config;
+    static vxml_dialog_manager_config_v4 config;
     static size_t processed;
     before_each() {
         static const vxml_dialog_document_adapter_v1 documents = {
@@ -684,7 +684,7 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
     }
     it("executes static and dynamic scripts once despite event backpressure") {
         probe.full = true;
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         /* The manager must own a table copy, not a borrow of this local table. */
         factory.execute_script = NULL;
         quickjs_dialog_start(&probe);
@@ -714,7 +714,7 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
         probe.scripts.first_body = "value = 8; throw new Error('stop');";
         probe.scripts.first_body_size = strlen(probe.scripts.first_body);
         probe.full = true;
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         quickjs_dialog_start(&probe);
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
         check_equal(probe.committed_value, 1);
@@ -728,7 +728,7 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
     }
     it("bounds a callback that returns success without advancing its Session") {
         probe.no_progress = true;
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         quickjs_dialog_start(&probe);
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_OK);
         check_equal(probe.executions, (size_t)2u);
@@ -746,7 +746,7 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'><form>"
             "<block><script src='second.js'/></block>"
             "<block><script src='third.js'/></block><block><exit/></block></form></vxml>";
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         quickjs_dialog_start(&probe);
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_OK);
         check_equal(probe.inits, (size_t)2u);
@@ -791,9 +791,10 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
         check_equal(probe.event_names[0], "dialog.started");
         check_equal(probe.event_names[1], "dialog.exit");
     }
-    it("keeps the historical factory prefix on the manual script handoff path") {
-        factory.struct_size = offsetof(vxml_session_factory_v1, init) + sizeof(factory.init);
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+    it("keeps explicit manual script handoff when the factory callback is omitted") {
+        factory.execute_script = NULL;
+        factory.max_script_steps = 0u;
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         quickjs_dialog_start(&probe);
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_OK);
         check_equal(probe.executions, (size_t)0u);
@@ -802,16 +803,16 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
     }
     it("rejects partial script tails and unpaired callbacks or budgets") {
         factory.struct_size = offsetof(vxml_session_factory_v1, max_script_steps);
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
         check_null(probe.manager.impl);
         factory.struct_size = sizeof(factory);
         factory.max_script_steps = 0u;
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
         factory.max_script_steps = 2u;
         factory.execute_script = NULL;
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
         factory.max_script_steps = 0u;
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
     }
 }
 

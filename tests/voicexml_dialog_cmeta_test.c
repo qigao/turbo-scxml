@@ -263,7 +263,7 @@ static scxml_adapter_status accept_call(void *user, const ccxml_accept_request *
 }
 static void close_upstream(void *user) { (void)user; }
 static bool upstream_quiescent(void *user) { (void)user; return true; }
-static vxml_dialog_manager_config_v3 setup(dialog_probe *probe, vxml_session_factory_v1 *factory) {
+static vxml_dialog_manager_config_v4 setup(dialog_probe *probe, vxml_session_factory_v1 *factory) {
     static const vxml_dialog_document_adapter_v1 documents = {
         .abi_version = VXML_DIALOG_DOCUMENT_ADAPTER_ABI_V1, .struct_size = sizeof(documents),
         .open = open_document, .close = close_document};
@@ -286,7 +286,7 @@ static vxml_dialog_manager_config_v3 setup(dialog_probe *probe, vxml_session_fac
     *factory = (vxml_session_factory_v1){
         .abi_version = VXML_SESSION_FACTORY_ABI_V1, .struct_size = sizeof(*factory),
         .init = init_session, .run_ready = progress_session, .quiesce = quiesce_session};
-    vxml_dialog_manager_config_v3 config = vxml_dialog_manager_default_config_v3();
+    vxml_dialog_manager_config_v4 config = vxml_dialog_manager_default_config_v4();
     config.capacity = DIALOG_CAPACITY;
     config.upstream = &upstream;
     config.document_store = &probe->store;
@@ -379,7 +379,7 @@ static scxml_adapter_status language_accept(void *user, const ccxml_accept_reque
     return SCXML_ADAPTER_ACCEPTED;
 }
 static void language_init(language_probe *language, dialog_probe *probe,
-    vxml_dialog_manager_config_v3 *config) {
+    vxml_dialog_manager_config_v4 *config) {
     static const vxml_dialog_event_sink_v1 sink = {
         .abi_version = VXML_DIALOG_EVENT_SINK_ABI_V1, .struct_size = sizeof(sink),
         .try_publish = language_publish};
@@ -399,7 +399,7 @@ static void language_init(language_probe *language, dialog_probe *probe,
     config->event_user = language;
     config->upstream = &upstream;
     config->upstream_user = language;
-    check_equal(vxml_dialog_manager_init_v3(&probe->manager, config), VXML_DIALOG_MANAGER_OK);
+    check_equal(vxml_dialog_manager_init_v4(&probe->manager, config), VXML_DIALOG_MANAGER_OK);
     language->state.count = 7;
     ccxml_quickjs_datamodel_config_v1 datamodel = ccxml_quickjs_default_datamodel_config();
     datamodel.state_config.root = cmeta_reflected_data(language_state);
@@ -450,7 +450,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
     static dialog_probe probe;
     static language_probe language;
     static vxml_session_factory_v1 factory;
-    static vxml_dialog_manager_config_v3 config;
+    static vxml_dialog_manager_config_v4 config;
     before_each() {
         probe = (dialog_probe){0};
         language = (language_probe){0};
@@ -589,7 +589,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
 spec("DialogManager asynchronous CMeta ownership") {
     static dialog_probe probe;
     static vxml_session_factory_v1 factory;
-    static vxml_dialog_manager_config_v3 config;
+    static vxml_dialog_manager_config_v4 config;
     before_each() {
         probe = (dialog_probe){0};
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
@@ -613,11 +613,11 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.script_opens, probe.script_closes);
         check_equal(probe.submit_opens, probe.submit_closes);
 #endif
-        const size_t expected_barriers = factory.struct_size <= offsetof(vxml_session_factory_v1, run_ready) ? 0u : 1u;
+        const size_t expected_barriers = factory.quiesce == NULL ? 0u : 1u;
         for (size_t i = 0; i < probe.inits; ++i) check_equal(probe.collect[i].barriers, expected_barriers);
     }
     it("publishes exit after a real collect completion and does not replay work on FULL") {
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         factory.run_ready = NULL;
         start_dialog(&probe);
         tick(&probe);
@@ -644,7 +644,7 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].cancels, (size_t)0u);
     }
     it("rotates past an idle running dialog with a one-row work budget") {
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         start_dialog(&probe); tick(&probe);
         check_equal(probe.inits, (size_t)2u);
@@ -656,14 +656,14 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[1].barriers, (size_t)1u);
     }
     it("quiesces producers before close cancels the in-flight collect") {
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         vxml_dialog_manager_close(&probe.manager);
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[0].cancels, (size_t)1u);
     }
     it("quiesces once before normal dialog termination dispatches hangup") {
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         const ccxml_string_view id = start_dialog(&probe);
         tick(&probe); tick(&probe);
         const ccxml_dialog_terminate_request request = {
@@ -684,7 +684,7 @@ spec("DialogManager asynchronous CMeta ownership") {
             "<filled><goto next='next.vxml'/></filled></field></form></vxml>";
         probe.next_source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><block><exit/></block></form></vxml>";
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         complete(&probe.collect[0]);
         tick(&probe);
@@ -696,7 +696,7 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[1].barriers, (size_t)1u);
     }
     it("publishes exact progress failure and settles the live provider once") {
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         probe.progress_status = VXML_LIMIT_EXCEEDED;
         tick(&probe);
@@ -706,14 +706,15 @@ spec("DialogManager asynchronous CMeta ownership") {
     }
     it("rejects partial progress tails and an unpaired quiescence barrier") {
         factory.struct_size = offsetof(vxml_session_factory_v1, quiesce);
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
         factory.struct_size = sizeof(factory);
         factory.quiesce = NULL;
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
     }
-    it("keeps the historical script factory prefix on manual asynchronous progress") {
-        factory.struct_size = offsetof(vxml_session_factory_v1, run_ready);
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+    it("keeps explicit manual asynchronous progress without progress callbacks") {
+        factory.run_ready = NULL;
+        factory.quiesce = NULL;
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe);
         size_t processed = 1u;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_OK);
@@ -730,7 +731,7 @@ spec("DialogManager asynchronous CMeta ownership") {
             "<filled><script src='scripts/missing.js'/></filled>"
             "<catch event='error.badfetch'><script>value = 13;</script><exit expr='value'/></catch>"
             "</field></form></vxml>";
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         complete(&probe.collect[0]);
         probe.full = true;
@@ -755,7 +756,7 @@ spec("DialogManager asynchronous CMeta ownership") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
             "<filled><script src='scripts/filled.js'/><exit expr='value'/></filled></field></form></vxml>";
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         complete(&probe.collect[0]);
         probe.full = true;
@@ -780,7 +781,7 @@ spec("DialogManager asynchronous CMeta ownership") {
             "</field></form></vxml>";
         probe.next_source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><script src='scripts/second.js'/><block><exit expr='value'/></block></form></vxml>";
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         complete(&probe.collect[0]);
         tick(&probe);
@@ -798,7 +799,7 @@ spec("DialogManager asynchronous CMeta ownership") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<script src='init.js'/><form><field name='value'>"
             "<grammar type='application/srgs+xml' src='a'/></field></form></vxml>";
-        check_equal(vxml_dialog_manager_init_v3(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
         check_equal(probe.script_opens, (size_t)1u);
         check_equal(probe.script_closes, (size_t)1u);

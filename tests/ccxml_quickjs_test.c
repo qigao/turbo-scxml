@@ -1200,7 +1200,8 @@ spec("CCXML QuickJS-NG expression adapter") {
             .compiler = &compiler};
         store_config.voice_limits = vxml_default_limits();
         check_equal(vxml_document_store_init(&voice.store, &store_config), VXML_DOCUMENT_STORE_OK);
-        vxml_dialog_manager_config_v2 manager_config = vxml_dialog_manager_default_config_v2();
+        vxml_dialog_manager_config_v4 manager_config = vxml_dialog_manager_default_config_v4();
+        manager_config.max_navigation_hops = 0u;
         manager_config.capacity = 1u;
         manager_config.document_store = &voice.store;
         manager_config.upstream = &telephony;
@@ -1209,7 +1210,7 @@ spec("CCXML QuickJS-NG expression adapter") {
         manager_config.event_user = &provider;
         manager_config.session_factory = &factory;
         manager_config.session_factory_user = &voice;
-        check_equal(vxml_dialog_manager_init_v2(&manager, &manager_config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&manager, &manager_config), VXML_DIALOG_MANAGER_OK);
         check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
         check_equal(ccxml_compile(&program, source, sizeof(source)-1u, NULL, NULL), CCXML_OK);
         const ccxml_session_config session_config = {

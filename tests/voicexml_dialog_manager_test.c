@@ -319,22 +319,23 @@ static vxml_document_store_status store_init(
     return vxml_document_store_init(store, &normalized);
 }
 
-static vxml_dialog_manager_status manager_init_v2(
+static vxml_dialog_manager_status manager_init_store_only(
     vxml_dialog_manager *manager,
     size_t capacity,
     upstream_probe *upstream,
     vxml_document_store *store,
     event_probe *events) {
-    vxml_dialog_manager_config_v2 config =
-        vxml_dialog_manager_default_config_v2();
+    vxml_dialog_manager_config_v4 config =
+        vxml_dialog_manager_default_config_v4();
     config.capacity = capacity;
+    config.max_navigation_hops = 0u;
     config.max_source_bytes = 256u;
     config.upstream = &upstream_adapter;
     config.upstream_user = upstream;
     config.document_store = store;
     config.events = &event_sink;
     config.event_user = events;
-    return vxml_dialog_manager_init_v2(manager, &config);
+    return vxml_dialog_manager_init_v4(manager, &config);
 }
 
 typedef struct navigation_document_entry {
@@ -884,15 +885,15 @@ static vxml_dialog_manager_status manager_init_v4_profile(
         manager, &config);
 }
 
-static vxml_dialog_manager_status manager_init_v3(
+static vxml_dialog_manager_status manager_init_navigation(
     vxml_dialog_manager *manager,
     size_t capacity,
     size_t max_navigation_hops,
     upstream_probe *upstream,
     vxml_document_store *store,
     event_probe *events) {
-    vxml_dialog_manager_config_v3 config =
-        vxml_dialog_manager_default_config_v3();
+    vxml_dialog_manager_config_v4 config =
+        vxml_dialog_manager_default_config_v4();
     config.capacity = capacity;
     config.max_source_bytes = 256u;
     config.max_navigation_hops = max_navigation_hops;
@@ -901,7 +902,7 @@ static vxml_dialog_manager_status manager_init_v3(
     config.document_store = store;
     config.events = &event_sink;
     config.event_user = events;
-    return vxml_dialog_manager_init_v3(manager, &config);
+    return vxml_dialog_manager_init_v4(manager, &config);
 }
 
 static void manager_close_destroy(
@@ -1264,7 +1265,7 @@ spec("VoiceXML dialog manager") {
                     VXML_DOCUMENT_STORE_OK);
 
         active_fake_profile = &profile_probe;
-        check_equal(manager_init_v2(
+        check_equal(manager_init_store_only(
                         &manager, 1u, &upstream, &store, &events),
                     VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -1443,7 +1444,7 @@ spec("VoiceXML dialog manager") {
             VXML_DIALOG_MANAGER_OK);
     }
 
-    it("V2 direct start reuses one cached immutable program across sequential dialogs") {
+    it("Store-only direct start reuses one cached immutable program across sequential dialogs") {
         static const char expected_source[] =
             "https://voice.example/app/dialogs/main.vxml";
         static const char source[] = "dialogs/main.vxml";
@@ -1472,7 +1473,7 @@ spec("VoiceXML dialog manager") {
 
         check_equal(store_init(&store, &documents, 2u),
                     VXML_DOCUMENT_STORE_OK);
-        check_equal(manager_init_v2(
+        check_equal(manager_init_store_only(
                         &manager, 2u, &upstream, &store, &events),
                     VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -1513,7 +1514,7 @@ spec("VoiceXML dialog manager") {
                     VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V2 prepared dialog pins its cached program until prepared start exits") {
+    it("Store-only prepared dialog pins its cached program until prepared start exits") {
         static const char expected_source[] =
             "https://voice.example/app/dialogs/prepared.vxml";
         static const char source[] = "dialogs/prepared.vxml";
@@ -1541,7 +1542,7 @@ spec("VoiceXML dialog manager") {
 
         check_equal(store_init(&store, &documents, 2u),
                     VXML_DOCUMENT_STORE_OK);
-        check_equal(manager_init_v2(
+        check_equal(manager_init_store_only(
                         &manager, 1u, &upstream, &store, &events),
                     VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -1587,7 +1588,7 @@ spec("VoiceXML dialog manager") {
                     VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V2 rejects a fragment source instead of silently entering the wrong form") {
+    it("Store-only rejects a fragment source instead of silently entering the wrong form") {
         static const char source[] = "dialogs/main.vxml#alternate";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "call-fragment";
@@ -1611,7 +1612,7 @@ spec("VoiceXML dialog manager") {
 
         check_equal(store_init(&store, &documents, 1u),
                     VXML_DOCUMENT_STORE_OK);
-        check_equal(manager_init_v2(
+        check_equal(manager_init_store_only(
                         &manager, 1u, &upstream, &store, &events),
                     VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -1636,7 +1637,7 @@ spec("VoiceXML dialog manager") {
                     VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V2 manager close releases a prepared DocumentStore borrow") {
+    it("Store-only manager close releases a prepared DocumentStore borrow") {
         static const char expected_source[] =
             "https://voice.example/app/dialogs/held.vxml";
         static const char source[] = "dialogs/held.vxml";
@@ -1662,7 +1663,7 @@ spec("VoiceXML dialog manager") {
 
         check_equal(store_init(&store, &documents, 1u),
                     VXML_DOCUMENT_STORE_OK);
-        check_equal(manager_init_v2(
+        check_equal(manager_init_store_only(
                         &manager, 1u, &upstream, &store, &events),
                     VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -1691,7 +1692,7 @@ spec("VoiceXML dialog manager") {
     }
 
 
-    it("V2 keeps external goto fail-closed without fetching the target document") {
+    it("Store-only keeps external goto fail-closed without fetching the target document") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -1734,7 +1735,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(&store, &documents, 2u),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
-            manager_init_v2(
+            manager_init_store_only(
                 &manager, 1u, &upstream, &store, &events),
             VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -1764,7 +1765,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V3 resolves goto fetchaudio and skips it when target documents are cached") {
+    it("Navigation resolves goto fetchaudio and skips it when target documents are cached") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -1814,7 +1815,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(&store, &documents, 3u),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
-            manager_init_v3(
+            manager_init_navigation(
                 &manager, 1u, 4u, &upstream, &store, &events),
             VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -1876,7 +1877,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V4 projects submit timeout and brackets one attempt with Store-owned fetchaudio") {
+    it("Submit projects submit timeout and brackets one attempt with Store-owned fetchaudio") {
         static const char absolute[] =
             "https://voice.example/app/dialogs/submit-policy.vxml";
         static const char source[] =
@@ -2002,7 +2003,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V4 rejects unsupported submit timeout before fetchaudio or provider admission") {
+    it("Submit rejects unsupported submit timeout before fetchaudio or provider admission") {
         static const char absolute[] =
             "https://voice.example/app/dialogs/submit-policy-unsupported.vxml";
         static const char source[] =
@@ -2127,7 +2128,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V4 forwards generic submit V2 fields in order without profile coupling") {
+    it("Submit forwards generic submit V2 fields in order without profile coupling") {
         static const char source[] = "dialogs/submit-fields.vxml";
         static const char absolute[] =
             "https://voice.example/app/dialogs/submit-fields.vxml";
@@ -2243,7 +2244,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V4 forwards ordered scalar and recording multipart views through one segmented attempt") {
+    it("Submit forwards ordered scalar and recording multipart views through one segmented attempt") {
         static const char source[] =
             "dialogs/submit-multipart.vxml";
         static const char absolute[] =
@@ -2481,7 +2482,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("accepts the historical V4 config prefix without a Session factory") {
+    it("rejects a truncated configuration and admits explicit optional providers") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/prefix.vxml";
         static const char a_body[] =
@@ -2505,11 +2506,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(
                 &store, &documents, 1u),
             VXML_DOCUMENT_STORE_OK);
-        config.struct_size =
-            offsetof(
-                vxml_dialog_manager_config_v4,
-                event_user) +
-            sizeof(config.event_user);
+        config.struct_size = sizeof(config) - 1u;
         config.capacity = 1u;
         config.max_source_bytes = 256u;
         config.max_navigation_hops = 4u;
@@ -2521,9 +2518,11 @@ spec("VoiceXML dialog manager") {
         config.submit_user = &submit;
         config.events = &event_sink;
         config.event_user = &events;
-        check_equal(
-            vxml_dialog_manager_init_v4(
-                &manager, &config),
+        check_equal(vxml_dialog_manager_init_v4(&manager, &config),
+            VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+        check_null(manager.impl);
+        config.struct_size = sizeof(config);
+        check_equal(vxml_dialog_manager_init_v4(&manager, &config),
             VXML_DIALOG_MANAGER_OK);
 
         manager_close_destroy(&manager, &upstream);
@@ -2532,7 +2531,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V4 executes POST submit once, compiles its response directly, and continues from effective URI") {
+    it("Submit executes POST submit once, compiles its response directly, and continues from effective URI") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char next_uri[] =
@@ -2626,7 +2625,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V4 counts submit and goto against one shared navigation-hop budget") {
+    it("Submit counts submit and goto against one shared navigation-hop budget") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char a_body[] =
@@ -2702,7 +2701,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V4 closes a malformed submit response exactly once without retry") {
+    it("Submit closes a malformed submit response exactly once without retry") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char a_body[] =
@@ -2772,7 +2771,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V3 honors an initial source fragment before any external navigation") {
+    it("Navigation honors an initial source fragment before any external navigation") {
         static const char b_uri[] =
             "https://voice.example/app/dialogs/b.vxml";
         static const char b_body[] =
@@ -2810,7 +2809,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(&store, &documents, 2u),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
-            manager_init_v3(
+            manager_init_navigation(
                 &manager, 1u, 4u, &upstream, &store, &events),
             VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -2835,7 +2834,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V3 publishes error.dialog.start when an external target form is missing") {
+    it("Navigation publishes error.dialog.start when an external target form is missing") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -2879,7 +2878,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(&store, &documents, 3u),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
-            manager_init_v3(
+            manager_init_navigation(
                 &manager, 1u, 4u, &upstream, &store, &events),
             VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -2907,7 +2906,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V3 publishes error.dialog.start when a navigated document cannot be acquired") {
+    it("Navigation publishes error.dialog.start when a navigated document cannot be acquired") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -2947,7 +2946,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(&store, &documents, 3u),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
-            manager_init_v3(
+            manager_init_navigation(
                 &manager, 1u, 4u, &upstream, &store, &events),
             VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -2973,7 +2972,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V3 bounds an external A-B-A navigation cycle by max_navigation_hops") {
+    it("Navigation bounds an external A-B-A navigation cycle by max_navigation_hops") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -3018,7 +3017,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(&store, &documents, 3u),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
-            manager_init_v3(
+            manager_init_navigation(
                 &manager, 1u, 2u, &upstream, &store, &events),
             VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
@@ -3049,7 +3048,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("V3 close releases the final navigated document while Event publication is backpressured") {
+    it("Navigation close releases the final navigated document while Event publication is backpressured") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -3092,7 +3091,7 @@ spec("VoiceXML dialog manager") {
             navigation_store_init(&store, &documents, 3u),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
-            manager_init_v3(
+            manager_init_navigation(
                 &manager, 1u, 4u, &upstream, &store, &events),
             VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
