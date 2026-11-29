@@ -2,10 +2,9 @@
 
 ## Asynchronous profile progress
 
-The factory's append-only `run_ready` / `quiesce` pair connects a profile's
-existing completion mailboxes to the manager. Both callbacks must be supplied
-or both omitted. Historical prefixes ending at `init` or `max_script_steps`
-retain their behavior; partially supplied tails are rejected.
+The factory's `run_ready` / `quiesce` pair connects a profile's existing
+completion mailboxes to the manager. Both callbacks must be supplied or both
+omitted. Only the current complete factory layout is accepted.
 
 The manager remains the sole owner of each Session, Program and document
 borrow. Provider producers use the profile's existing bounded, generation-
@@ -35,9 +34,8 @@ barrier. Cancellation alone is not a barrier.
 This keeps profile execution outside the neutral manager and preserves its
 dependency graph. An alternative direct CMeta dependency would make optional
 profiles mandatory; exposing manager-owned Session pointers without a barrier
-would leave replacement/destruction unsafe. Existing applications migrate by
-supplying the complete factory tail and the existing profile/provider context;
-omitting the tail restores manual asynchronous progression. No live Session
+would leave replacement/destruction unsafe. Applications supply the complete factory and existing profile/provider context;
+omitting both progress callbacks restores manual asynchronous progression. No live Session
 or provider payload is migrated between owners.
 
 For CMeta, forward `run_ready` to `vxml_session_cmeta_run_ready(session,
@@ -74,7 +72,7 @@ CCXML session
 ```
 
 The manager owns copied source/media/connection bytes, VoiceXML sessions, and
-registry rows. V1 also owns compiled VoiceXML Programs. V2/V3 instead retain
+registry rows. V1 also owns compiled VoiceXML Programs. The canonical store-backed V4 configuration instead retains
 generation-safe borrows from `VoiceXMLDocumentStore`, which remains
 caller-owned. The manager borrows the upstream telephony adapter/user and Event
 sink/user until manager destruction.
@@ -181,19 +179,18 @@ A FULL Event sink publishes nothing and leaves the terminal Event pending. A
 later `run_ready()` retries only publication; it does not reopen/recompile the
 document.
 
-## Configuration revisions
+## Configuration
 
-- **V1** — document-provider based. The manager opens, compiles, and owns one
-  Program per active row.
-- **V2** — DocumentStore based. Programs are immutable cached borrows; initial
-  source fragments and external goto remain fail-closed.
-- **V3** — navigation-enabled DocumentStore mode. It adds a hard
-  `max_navigation_hops` bound, accepts initial source fragments, and consumes
-  `VXML_SESSION_NAVIGATING` handoffs.
+The store-backed manager uses only `vxml_dialog_manager_config_v4` and
+`vxml_dialog_manager_init_v4`. A zero `max_navigation_hops` disables external
+goto and initial fragments; positive bounds enable navigation. A NULL
+`submit` provider disables submit; otherwise the navigation bound and all
+submit bounds must be positive. The complete current configuration and
+factory layouts are required. No V2/V3 conversion or prefix acceptance remains.
+The older direct-document V1 path remains temporarily pending migration of
+its distinct document-provider and Component/Actor fixtures to DocumentStore.
 
-V1 and V2 retain their published behavior when V3 is introduced.
-
-## V3 external navigation
+## External navigation
 
 External goto remains transport-independent:
 
@@ -202,7 +199,7 @@ current cached document + Program
     |
     | VoiceXML core yields NAVIGATING + borrowed target
     v
-DialogManager V3
+DialogManager
     |
     +-- resolve target relative to current document URI
     +-- acquire/view next DocumentStore ref
@@ -231,9 +228,9 @@ RUNNING and advance through the optional factory progress callback.
 
 ## Profile-neutral script progress
 
-Store-backed V2/V3/V4 managers pair a DocumentStore compiler with
+The store-backed manager pairs a DocumentStore compiler with
 `vxml_session_factory_v1`. Its optional `execute_script`/`max_script_steps`
-tail lets the same serialized `run_ready()` owner consume `SCRIPTING` handoffs.
+pair lets the same serialized `run_ready()` owner consume `SCRIPTING` handoffs.
 This closes the gap where a QuickJS Session could be initialized but an external
 script left the dialog waiting indefinitely after `dialog.started`.
 
@@ -278,14 +275,10 @@ then produces `dialog.exit`. FULL retries only the pending event and never
 reexecutes a script. Close releases retained rows before upstream close; the
 application must retain the factory user/providers until manager destruction.
 
-The additive tail preserves factories ending at the historical `init` prefix
-and full tables with both new fields zero. These keep the original manual
-handoff behavior. Partial tails or mismatched callback/budget pairs fail
-initialization. Migration consists of wiring the application callback and
-budget; rollback removes both fields. No additional package dependency is
-introduced. Directly linking QuickJS into DialogManager was rejected because
-it would couple neutral host progress to one profile; a separate executor
-would duplicate the existing serialized progress and ownership boundary.
+A full factory with both script callback and budget omitted keeps manual
+handoff behavior. Partial layouts and mismatched callback/budget pairs fail
+initialization. The same rule applies to the asynchronous progress/barrier
+pair. No additional dependency or separate executor is introduced.
 
 ## Dialog operations
 
@@ -313,7 +306,7 @@ The config explicitly bounds:
 - generated dialog-ID bytes;
 - acquired VoiceXML document bytes;
 - VoiceXML compiler limits;
-- V3 external navigation hops.
+- external navigation hops.
 
 Registry exhaustion returns `SCXML_ADAPTER_FULL`. No operation silently
 allocates an unbounded queue or starts a hidden worker.

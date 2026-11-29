@@ -157,33 +157,14 @@ static bool media_type_valid(const char *data, size_t size) {
            memcmp(data, VXML_MEDIA_TYPE, size) == 0;
 }
 
-static bool session_factory_prefix_valid(
+static bool session_factory_valid(
     const vxml_session_factory_v1 *factory) {
-    const size_t prefix =
-        offsetof(vxml_session_factory_v1, init) +
-        sizeof(factory->init);
-    const size_t script_tail =
-        offsetof(vxml_session_factory_v1, max_script_steps) +
-        sizeof(factory->max_script_steps);
-    const size_t progress_tail =
-        offsetof(vxml_session_factory_v1, quiesce) +
-        sizeof(factory->quiesce);
-    if (factory == NULL ||
-        factory->abi_version != VXML_SESSION_FACTORY_ABI_V1 ||
-        factory->struct_size < prefix || factory->init == NULL)
-        return false;
-    if (factory->struct_size == prefix)
-        return true;
-    if (factory->struct_size < script_tail)
-        return false;
-    if ((factory->execute_script != NULL) !=
-        (factory->max_script_steps != 0u))
-        return false;
-    if (factory->struct_size == script_tail)
-        return true;
-    if (factory->struct_size < progress_tail)
-        return false;
-    return (factory->run_ready != NULL) == (factory->quiesce != NULL);
+    return factory != NULL &&
+        factory->abi_version == VXML_SESSION_FACTORY_ABI_V1 &&
+        factory->struct_size == sizeof(*factory) &&
+        factory->init != NULL &&
+        ((factory->execute_script != NULL) == (factory->max_script_steps != 0u)) &&
+        ((factory->run_ready != NULL) == (factory->quiesce != NULL));
 }
 
 static bool submit_prefix_valid(
@@ -1661,19 +1642,6 @@ vxml_dialog_manager_config_v1 vxml_dialog_manager_default_config_v1(void) {
     return config;
 }
 
-vxml_dialog_manager_config_v2 vxml_dialog_manager_default_config_v2(void) {
-    vxml_dialog_manager_config_v2 config;
-    memset(&config, 0, sizeof(config));
-    config.abi_version = VXML_DIALOG_MANAGER_CONFIG_ABI_V2;
-    config.struct_size = sizeof(config);
-    config.capacity = 32u;
-    config.max_source_bytes = 4096u;
-    config.max_media_type_bytes = 127u;
-    config.max_connection_id_bytes = 511u;
-    config.max_dialog_id_bytes = 63u;
-    return config;
-}
-
 vxml_dialog_manager_config_v4 vxml_dialog_manager_default_config_v4(void) {
     vxml_dialog_manager_config_v4 config;
     memset(&config, 0, sizeof(config));
@@ -1692,20 +1660,6 @@ vxml_dialog_manager_config_v4 vxml_dialog_manager_default_config_v4(void) {
     config.max_submit_header_bytes = 64u * 1024u;
     config.max_submit_segments = 256u;
     config.voice_limits = vxml_default_limits();
-    return config;
-}
-
-vxml_dialog_manager_config_v3 vxml_dialog_manager_default_config_v3(void) {
-    vxml_dialog_manager_config_v3 config;
-    memset(&config, 0, sizeof(config));
-    config.abi_version = VXML_DIALOG_MANAGER_CONFIG_ABI_V3;
-    config.struct_size = sizeof(config);
-    config.capacity = 32u;
-    config.max_source_bytes = 4096u;
-    config.max_media_type_bytes = 127u;
-    config.max_connection_id_bytes = 511u;
-    config.max_dialog_id_bytes = 63u;
-    config.max_navigation_hops = 32u;
     return config;
 }
 
@@ -1749,7 +1703,7 @@ vxml_dialog_manager_status vxml_dialog_manager_init(
     if (manager == NULL || manager->impl != NULL ||
         config == NULL ||
         config->abi_version != VXML_DIALOG_MANAGER_CONFIG_ABI_V1 ||
-        config->struct_size < sizeof(*config) ||
+        config->struct_size != sizeof(*config) ||
         config->capacity == 0u ||
         config->max_source_bytes == 0u ||
         config->max_media_type_bytes < sizeof(VXML_MEDIA_TYPE) - 1u ||
@@ -1819,21 +1773,15 @@ vxml_dialog_manager_status vxml_dialog_manager_init(
     return VXML_DIALOG_MANAGER_OK;
 }
 
-vxml_dialog_manager_status vxml_dialog_manager_init_v2(
+vxml_dialog_manager_status vxml_dialog_manager_init_v4(
     vxml_dialog_manager *manager,
-    const vxml_dialog_manager_config_v2 *config) {
-    const size_t historical_prefix =
-        offsetof(vxml_dialog_manager_config_v2, event_user) +
-        sizeof(config->event_user);
-    const size_t factory_tail =
-        offsetof(vxml_dialog_manager_config_v2, session_factory_user) +
-        sizeof(config->session_factory_user);
+    const vxml_dialog_manager_config_v4 *config) {
     vxml_dialog_manager_impl *impl;
     size_t index;
     if (manager == NULL || manager->impl != NULL ||
         config == NULL ||
-        config->abi_version != VXML_DIALOG_MANAGER_CONFIG_ABI_V2 ||
-        config->struct_size < historical_prefix ||
+        config->abi_version != VXML_DIALOG_MANAGER_CONFIG_ABI_V4 ||
+        config->struct_size != sizeof(*config) ||
         config->capacity == 0u ||
         config->max_source_bytes == 0u ||
         config->max_source_bytes == SIZE_MAX ||
@@ -1847,10 +1795,19 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v2(
         config->events->abi_version != VXML_DIALOG_EVENT_SINK_ABI_V1 ||
         config->events->struct_size < sizeof(*config->events) ||
         config->events->try_publish == NULL ||
-        (config->struct_size >= factory_tail &&
-         config->session_factory != NULL &&
-         !session_factory_prefix_valid(
-             config->session_factory)))
+        (config->session_factory != NULL &&
+         !session_factory_valid(config->session_factory)) ||
+        (config->submit != NULL &&
+         (config->max_navigation_hops == 0u ||
+          config->max_submit_response_bytes == 0u ||
+          config->max_submit_response_bytes == SIZE_MAX ||
+          !submit_prefix_valid(config->submit) ||
+          config->max_submit_body_bytes == 0u ||
+          config->max_submit_body_bytes == SIZE_MAX ||
+          config->max_submit_parts == 0u ||
+          config->max_submit_boundary_bytes == 0u ||
+          config->max_submit_header_bytes == 0u ||
+          config->max_submit_segments == 0u)))
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
 
     impl = (vxml_dialog_manager_impl *)calloc(1u, sizeof(*impl));
@@ -1887,6 +1844,22 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v2(
     impl->max_dialog_id_bytes = config->max_dialog_id_bytes;
     impl->document_store = config->document_store;
     impl->store_backed = true;
+    impl->navigation_enabled = config->max_navigation_hops != 0u;
+    impl->max_navigation_hops = config->max_navigation_hops;
+    if (config->submit != NULL) {
+        memcpy(&impl->submit, config->submit,
+            min_size(config->submit->struct_size, sizeof(impl->submit)));
+        impl->submit_user = config->submit_user;
+        impl->submit_enabled = true;
+        impl->max_submit_response_bytes = config->max_submit_response_bytes;
+        impl->max_submit_body_bytes = config->max_submit_body_bytes;
+        impl->max_submit_parts = config->max_submit_parts;
+        impl->max_submit_boundary_bytes = config->max_submit_boundary_bytes;
+        impl->max_submit_header_bytes = config->max_submit_header_bytes;
+        impl->max_submit_segments = config->max_submit_segments;
+        impl->multipart_submit_enabled = true;
+    }
+    impl->voice_limits = config->voice_limits;
     memset(&impl->upstream, 0, sizeof(impl->upstream));
     memcpy(
         &impl->upstream, config->upstream,
@@ -1894,17 +1867,8 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v2(
     impl->upstream_user = config->upstream_user;
     impl->events = *config->events;
     impl->event_user = config->event_user;
-    if (config->struct_size >= factory_tail &&
-        config->session_factory != NULL) {
-        memset(
-            &impl->session_factory, 0,
-            sizeof(impl->session_factory));
-        memcpy(
-            &impl->session_factory,
-            config->session_factory,
-            min_size(
-                config->session_factory->struct_size,
-                sizeof(impl->session_factory)));
+    if (config->session_factory != NULL) {
+        impl->session_factory = *config->session_factory;
         impl->session_factory_user =
             config->session_factory_user;
         impl->session_factory_enabled = true;
@@ -1934,141 +1898,6 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v2(
     }
 
     manager->impl = impl;
-    return VXML_DIALOG_MANAGER_OK;
-}
-
-vxml_dialog_manager_status vxml_dialog_manager_init_v4(
-    vxml_dialog_manager *manager,
-    const vxml_dialog_manager_config_v4 *config) {
-    const size_t historical_prefix =
-        offsetof(vxml_dialog_manager_config_v4, event_user) +
-        sizeof(config->event_user);
-    const size_t factory_tail =
-        offsetof(vxml_dialog_manager_config_v4, session_factory_user) +
-        sizeof(config->session_factory_user);
-    const size_t multipart_tail =
-        offsetof(vxml_dialog_manager_config_v4, max_submit_segments) +
-        sizeof(config->max_submit_segments);
-    vxml_dialog_manager_config_v3 v3;
-    vxml_dialog_manager_impl *impl;
-    vxml_dialog_manager_status status;
-
-    if (manager == NULL || config == NULL ||
-        config->abi_version != VXML_DIALOG_MANAGER_CONFIG_ABI_V4 ||
-        config->struct_size < historical_prefix ||
-        config->max_navigation_hops == 0u ||
-        config->max_submit_response_bytes == 0u ||
-        config->max_submit_response_bytes == SIZE_MAX ||
-        !submit_prefix_valid(config->submit) ||
-        (config->struct_size >= factory_tail &&
-         config->session_factory != NULL &&
-         !session_factory_prefix_valid(
-             config->session_factory)) ||
-        (config->struct_size > factory_tail &&
-         config->struct_size < multipart_tail) ||
-        (config->struct_size >= multipart_tail &&
-         (config->max_submit_body_bytes == 0u ||
-          config->max_submit_body_bytes == SIZE_MAX ||
-          config->max_submit_parts == 0u ||
-          config->max_submit_boundary_bytes == 0u ||
-          config->max_submit_header_bytes == 0u ||
-          config->max_submit_segments == 0u)))
-        return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
-
-    v3 = vxml_dialog_manager_default_config_v3();
-    v3.capacity = config->capacity;
-    v3.max_source_bytes = config->max_source_bytes;
-    v3.max_media_type_bytes = config->max_media_type_bytes;
-    v3.max_connection_id_bytes = config->max_connection_id_bytes;
-    v3.max_dialog_id_bytes = config->max_dialog_id_bytes;
-    v3.max_navigation_hops = config->max_navigation_hops;
-    v3.upstream = config->upstream;
-    v3.upstream_user = config->upstream_user;
-    v3.document_store = config->document_store;
-    v3.events = config->events;
-    v3.event_user = config->event_user;
-    if (config->struct_size >= factory_tail) {
-        v3.session_factory = config->session_factory;
-        v3.session_factory_user =
-            config->session_factory_user;
-    }
-
-    status = vxml_dialog_manager_init_v3(manager, &v3);
-    if (status != VXML_DIALOG_MANAGER_OK)
-        return status;
-
-    impl = (vxml_dialog_manager_impl *)manager->impl;
-    memset(&impl->submit, 0, sizeof(impl->submit));
-    memcpy(
-        &impl->submit, config->submit,
-        min_size(config->submit->struct_size, sizeof(impl->submit)));
-    impl->submit_user = config->submit_user;
-    impl->submit_enabled = true;
-    impl->max_submit_response_bytes =
-        config->max_submit_response_bytes;
-    if (config->struct_size >= multipart_tail) {
-        impl->max_submit_body_bytes =
-            config->max_submit_body_bytes;
-        impl->max_submit_parts =
-            config->max_submit_parts;
-        impl->max_submit_boundary_bytes =
-            config->max_submit_boundary_bytes;
-        impl->max_submit_header_bytes =
-            config->max_submit_header_bytes;
-        impl->max_submit_segments =
-            config->max_submit_segments;
-        impl->multipart_submit_enabled = true;
-    }
-    impl->voice_limits = config->voice_limits;
-    return VXML_DIALOG_MANAGER_OK;
-}
-
-vxml_dialog_manager_status vxml_dialog_manager_init_v3(
-    vxml_dialog_manager *manager,
-    const vxml_dialog_manager_config_v3 *config) {
-    const size_t historical_prefix =
-        offsetof(vxml_dialog_manager_config_v3, event_user) +
-        sizeof(config->event_user);
-    const size_t factory_tail =
-        offsetof(vxml_dialog_manager_config_v3, session_factory_user) +
-        sizeof(config->session_factory_user);
-    vxml_dialog_manager_config_v2 v2;
-    vxml_dialog_manager_impl *impl;
-    vxml_dialog_manager_status status;
-
-    if (manager == NULL || config == NULL ||
-        config->abi_version != VXML_DIALOG_MANAGER_CONFIG_ABI_V3 ||
-        config->struct_size < historical_prefix ||
-        config->max_navigation_hops == 0u ||
-        (config->struct_size >= factory_tail &&
-         config->session_factory != NULL &&
-         !session_factory_prefix_valid(
-             config->session_factory)))
-        return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
-
-    v2 = vxml_dialog_manager_default_config_v2();
-    v2.capacity = config->capacity;
-    v2.max_source_bytes = config->max_source_bytes;
-    v2.max_media_type_bytes = config->max_media_type_bytes;
-    v2.max_connection_id_bytes = config->max_connection_id_bytes;
-    v2.max_dialog_id_bytes = config->max_dialog_id_bytes;
-    v2.upstream = config->upstream;
-    v2.upstream_user = config->upstream_user;
-    v2.document_store = config->document_store;
-    v2.events = config->events;
-    v2.event_user = config->event_user;
-    if (config->struct_size >= factory_tail) {
-        v2.session_factory = config->session_factory;
-        v2.session_factory_user =
-            config->session_factory_user;
-    }
-
-    status = vxml_dialog_manager_init_v2(manager, &v2);
-    if (status != VXML_DIALOG_MANAGER_OK)
-        return status;
-    impl = (vxml_dialog_manager_impl *)manager->impl;
-    impl->navigation_enabled = true;
-    impl->max_navigation_hops = config->max_navigation_hops;
     return VXML_DIALOG_MANAGER_OK;
 }
 
