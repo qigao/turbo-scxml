@@ -1,6 +1,6 @@
 #include <scxml/provider.h>
-#include <salts/component_plugin_abi.h>
-#include <salts/plugin_decl.h>
+#include <cmeta/service_host_provider_abi.h>
+#include <cmeta/plugin_decl.h>
 
 #include <string.h>
 
@@ -76,9 +76,9 @@ static cmeta_status project(
 static const cmeta_object_interface_provider interfaces = {
     sizeof(cmeta_object_interface_provider), NULL, project};
 
-static cmeta_status SALTS_COMPONENT_CALL create(
+static cmeta_status SALTS_CONFIGURATOR_CALL create(
     void *context, const cmeta_data_desc *config_data, const void *config_value,
-    const salts_component_dependency *dependencies, size_t dependency_count,
+    const salts_configurator_dependency *dependencies, size_t dependency_count,
     cmeta_object_ref *out) {
     (void)dependencies;
     if (context == NULL || config_data != NULL || config_value != NULL ||
@@ -87,26 +87,26 @@ static cmeta_status SALTS_COMPONENT_CALL create(
     return cmeta_object_borrow(out, context, &cmeta_data_int, NULL);
 }
 
-static const salts_component_provider_binding binding = {
-    sizeof(salts_component_provider_binding),
-    SALTS_COMPONENT_PROVIDER_BINDING_ABI_VERSION,
+static const salts_configurator_provider_binding binding = {
+    sizeof(salts_configurator_provider_binding),
+    SALTS_CONFIGURATOR_PROVIDER_BINDING_ABI_VERSION,
     cmeta_component_meta(ScxmlDsoFixture), &marker, &interfaces,
     create, NULL, NULL};
 
-static const salts_component_provider_binding *get_binding(void *self) {
-    return (const salts_component_provider_binding *)self;
+static const salts_configurator_provider_binding *get_binding(void *self) {
+    return (const salts_configurator_provider_binding *)self;
 }
 
-CMETA_IMPLEMENTS(salts_component_provider, provider_impl, 0u,
+CMETA_IMPLEMENTS(salts_service_host_provider, provider_impl, 0u,
     .get_binding = get_binding);
 
-static salts_component_provider provider = {
+static salts_service_host_provider provider = {
     (void *)&binding, &provider_impl_vtable};
 
 #define SCXML_COMPONENT_DSO_EXPORTS(X) \
-    X(interface, (salts_component_provider, &provider), "component-provider", \
-      SALTS_COMPONENT_PROVIDER_CONTRACT_ID, \
-      SALTS_COMPONENT_PROVIDER_CONTRACT_VERSION, 0)
+    X(interface, (salts_service_host_provider, &provider), "component-provider", \
+      SALTS_SERVICE_HOST_PROVIDER_CONTRACT_ID, \
+      SALTS_SERVICE_HOST_PROVIDER_CONTRACT_VERSION, 0)
 
 CMETA_PLUGIN_DECLARE(scxml_component_fixture,
     SCXML_COMPONENT_DSO_ID, (1,0,0), SCXML_COMPONENT_DSO_EXPORTS,

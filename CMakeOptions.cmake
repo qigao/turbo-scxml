@@ -9,7 +9,7 @@ option(TURBOSCXML_ENABLE_VOICEXML_CMETA
 option(TURBOSCXML_ENABLE_PLUGIN
   "Build and install the optional Salts Plugin composition bridge" ON)
 option(TURBOSCXML_ENABLE_COMPONENT
-  "Build the optional Salts Component provider composition bridge" OFF)
+  "Build the optional CMeta ACE ServiceHost provider composition bridge" OFF)
 option(TURBOSCXML_ENABLE_HOST
   "Build provider-neutral ACE Host routing and SCXML Event I/O" OFF)
 option(TURBOSCXML_ENABLE_CNET_EVENT_IO

@@ -2,7 +2,7 @@
 #define SCXML_COMPONENT_INVOKE_PROBE_H
 
 /* Strictly test-only CMeta capability projected from an existing
- * Salts ComponentPlugin Scope. No public TurboSCXML or Salts ABI additions. */
+ * Salts ServiceHost Scope. No public TurboSCXML or Salts ABI additions. */
 #include <scxml/provider.h>
 #include <cnet/cnet.h>
 #include <cmeta/object_interface.h>

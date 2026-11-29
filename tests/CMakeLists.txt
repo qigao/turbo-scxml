@@ -217,7 +217,7 @@ if(TURBOSCXML_ENABLE_COMPONENT)
     add_library(scxml_component_dso_${generation} MODULE
       scxml_component_dso_fixture.c)
     target_link_libraries(scxml_component_dso_${generation} PRIVATE
-      TurboSCXML::SCXML Salts::ComponentPluginABI CMeta::PluginABI)
+      TurboSCXML::SCXML CMeta::Provider CMeta::PluginABI)
     target_compile_features(scxml_component_dso_${generation} PRIVATE c_std_11)
     target_compile_definitions(scxml_component_dso_${generation} PRIVATE
       SCXML_COMPONENT_DSO_MARKER=${generation}00
@@ -245,7 +245,7 @@ if(TURBOSCXML_ENABLE_COMPONENT)
   set_target_properties(scxml_component_interceptor_benchmark PROPERTIES
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_link_libraries(scxml_component_interceptor_benchmark PRIVATE
-    TurboSCXML::Component Salts::Platform)
+    TurboSCXML::Component Salts::Core)
   target_compile_definitions(scxml_component_interceptor_benchmark PRIVATE
     SCXML_COMPONENT_DSO_ONE="$<TARGET_FILE:scxml_component_dso_1>")
   add_dependencies(scxml_component_interceptor_benchmark
@@ -264,7 +264,7 @@ if(TURBOSCXML_ENABLE_COMPONENT)
       voicexml_component_resource_dso_fixture.c)
     target_link_libraries(voicexml_component_resource_dso_${generation}
       PRIVATE TurboSCXML::SCXML
-        Salts::ComponentPluginABI CMeta::PluginABI)
+        CMeta::Provider CMeta::PluginABI)
     target_compile_features(voicexml_component_resource_dso_${generation}
       PRIVATE c_std_11)
     target_compile_definitions(voicexml_component_resource_dso_${generation}
@@ -344,7 +344,7 @@ if(TURBOSCXML_ENABLE_COMPONENT AND TURBOSCXML_ENABLE_CNET_EVENT_IO)
     add_library(scxml_invoke_component_dso_${generation} MODULE
       scxml_component_invoke_dso_fixture.c)
     target_link_libraries(scxml_invoke_component_dso_${generation} PRIVATE
-      TurboSCXML::SCXML Salts::ComponentPluginABI CMeta::PluginABI Salts::CNet)
+      TurboSCXML::SCXML CMeta::Provider CMeta::PluginABI Salts::CNet)
     target_compile_features(scxml_invoke_component_dso_${generation} PRIVATE c_std_11)
     target_compile_definitions(scxml_invoke_component_dso_${generation} PRIVATE
       SCXML_COMPONENT_DSO_MARKER=${generation}00

@@ -3,20 +3,20 @@
 #include <string.h>
 
 static scxml_component_status component_status(
-    salts_component_plugin_status status) {
+    salts_service_host_status status) {
     switch (status) {
-    case SALTS_COMPONENT_PLUGIN_OK:
+    case SALTS_SERVICE_HOST_OK:
         return SCXML_COMPONENT_OK;
-    case SALTS_COMPONENT_PLUGIN_INVALID_ARGUMENT:
+    case SALTS_SERVICE_HOST_INVALID_ARGUMENT:
         return SCXML_COMPONENT_INVALID_ARGUMENT;
-    case SALTS_COMPONENT_PLUGIN_BUSY:
+    case SALTS_SERVICE_HOST_BUSY:
         return SCXML_COMPONENT_BUSY;
-    case SALTS_COMPONENT_PLUGIN_RESOURCE_ERROR:
-    case SALTS_COMPONENT_PLUGIN_CAPACITY_EXCEEDED:
-    case SALTS_COMPONENT_PLUGIN_PLUGIN_ERROR:
-    case SALTS_COMPONENT_PLUGIN_PROVIDER_ERROR:
-    case SALTS_COMPONENT_PLUGIN_COMPONENT_ERROR:
-    case SALTS_COMPONENT_PLUGIN_INVALID_STATE:
+    case SALTS_SERVICE_HOST_RESOURCE_ERROR:
+    case SALTS_SERVICE_HOST_CAPACITY_EXCEEDED:
+    case SALTS_SERVICE_HOST_PLUGIN_ERROR:
+    case SALTS_SERVICE_HOST_PROVIDER_ERROR:
+    case SALTS_SERVICE_HOST_CONFIGURATOR_ERROR:
+    case SALTS_SERVICE_HOST_INVALID_STATE:
         return SCXML_COMPONENT_ERROR;
     }
     return SCXML_COMPONENT_ERROR;
@@ -26,8 +26,8 @@ static bool scope_live(const scxml_component_scope *scope) {
     return scope != NULL &&
            scope->live &&
            scope->generation_id != UINT64_C(0) &&
-           salts_component_plugin_scope_generation_id(
-               &scope->component_scope) == scope->generation_id;
+           salts_service_host_scope_generation_id(
+               &scope->service_scope) == scope->generation_id;
 }
 
 const char *scxml_component_status_string(
@@ -51,24 +51,24 @@ const char *scxml_component_status_string(
 
 scxml_component_status scxml_component_scope_acquire(
     scxml_component_scope *scope,
-    salts_component_plugin_runtime *runtime) {
-    salts_component_plugin_status status;
+    salts_service_host_runtime *runtime) {
+    salts_service_host_status status;
     uint64_t generation_id;
 
     if (scope == NULL || runtime == NULL || scope->live)
         return SCXML_COMPONENT_INVALID_ARGUMENT;
 
     memset(scope, 0, sizeof(*scope));
-    status = salts_component_plugin_scope_acquire(
-        runtime, &scope->component_scope);
-    if (status != SALTS_COMPONENT_PLUGIN_OK)
+    status = salts_service_host_scope_acquire(
+        runtime, &scope->service_scope);
+    if (status != SALTS_SERVICE_HOST_OK)
         return component_status(status);
 
-    generation_id = salts_component_plugin_scope_generation_id(
-        &scope->component_scope);
+    generation_id = salts_service_host_scope_generation_id(
+        &scope->service_scope);
     if (generation_id == UINT64_C(0)) {
-        (void)salts_component_plugin_scope_release(
-            &scope->component_scope);
+        (void)salts_service_host_scope_release(
+            &scope->service_scope);
         memset(scope, 0, sizeof(*scope));
         return SCXML_COMPONENT_ERROR;
     }
@@ -80,16 +80,16 @@ scxml_component_status scxml_component_scope_acquire(
 
 scxml_component_status scxml_component_scope_release(
     scxml_component_scope *scope) {
-    salts_component_plugin_status status;
+    salts_service_host_status status;
 
     if (!scope_live(scope))
         return SCXML_COMPONENT_INVALID_ARGUMENT;
     if (scope->binding_count != 0u)
         return SCXML_COMPONENT_BUSY;
 
-    status = salts_component_plugin_scope_release(
-        &scope->component_scope);
-    if (status != SALTS_COMPONENT_PLUGIN_OK)
+    status = salts_service_host_scope_release(
+        &scope->service_scope);
+    if (status != SALTS_SERVICE_HOST_OK)
         return component_status(status);
 
     memset(scope, 0, sizeof(*scope));
@@ -106,10 +106,10 @@ scxml_component_status scxml_component_event_io_provider_bind(
     scxml_component_scope *scope,
     const char *component_id,
     uint64_t required_capabilities) {
-    salts_component_service service;
+    salts_configurator_service service;
     scxml_event_io_provider interface_value =
         scxml_event_io_provider_bind(NULL, NULL);
-    salts_component_plugin_status status;
+    salts_service_host_status status;
     cmeta_status projection_status;
 
     if (provider == NULL || provider->live ||
@@ -119,13 +119,13 @@ scxml_component_status scxml_component_event_io_provider_bind(
         return SCXML_COMPONENT_INVALID_ARGUMENT;
 
     memset(&service, 0, sizeof(service));
-    status = salts_component_plugin_scope_find_service_from(
-        &scope->component_scope,
+    status = salts_service_host_scope_find_service_from(
+        &scope->service_scope,
         component_id,
         scxml_event_io_provider_interface(),
         &service);
-    if (status != SALTS_COMPONENT_PLUGIN_OK)
-        return status == SALTS_COMPONENT_PLUGIN_COMPONENT_ERROR
+    if (status != SALTS_SERVICE_HOST_OK)
+        return status == SALTS_SERVICE_HOST_CONFIGURATOR_ERROR
             ? SCXML_COMPONENT_UNAVAILABLE
             : component_status(status);
 
@@ -192,10 +192,10 @@ scxml_component_status scxml_component_invoke_provider_bind(
     scxml_component_scope *scope,
     const char *component_id,
     uint64_t required_capabilities) {
-    salts_component_service service;
+    salts_configurator_service service;
     scxml_invoke_provider interface_value =
         scxml_invoke_provider_bind(NULL, NULL);
-    salts_component_plugin_status status;
+    salts_service_host_status status;
     cmeta_status projection_status;
 
     if (provider == NULL || provider->live ||
@@ -205,13 +205,13 @@ scxml_component_status scxml_component_invoke_provider_bind(
         return SCXML_COMPONENT_INVALID_ARGUMENT;
 
     memset(&service, 0, sizeof(service));
-    status = salts_component_plugin_scope_find_service_from(
-        &scope->component_scope,
+    status = salts_service_host_scope_find_service_from(
+        &scope->service_scope,
         component_id,
         scxml_invoke_provider_interface(),
         &service);
-    if (status != SALTS_COMPONENT_PLUGIN_OK)
-        return status == SALTS_COMPONENT_PLUGIN_COMPONENT_ERROR
+    if (status != SALTS_SERVICE_HOST_OK)
+        return status == SALTS_SERVICE_HOST_CONFIGURATOR_ERROR
             ? SCXML_COMPONENT_UNAVAILABLE
             : component_status(status);
 

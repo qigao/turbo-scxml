@@ -134,12 +134,13 @@ jobs:
       - name: Execute repository regression and W3C tests
         if: matrix.tests
         run: ctest --test-dir build/native --output-on-failure --no-tests=error --output-junit ctest.xml
-      - name: Configure and test core without QuickJS, Plugin or HTTP
+      - name: Configure and test core without QuickJS, Plugin, ACE Component or HTTP
         if: matrix.core-profile
         run: |
           bash cmake/ci/configure-native.sh build/core \
             -DTURBOSCXML_ENABLE_QUICKJS=OFF \
             -DTURBOSCXML_ENABLE_PLUGIN=OFF \
+            -DTURBOSCXML_ENABLE_COMPONENT=OFF \
             -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=OFF \
             -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=OFF
           cmake --build build/core

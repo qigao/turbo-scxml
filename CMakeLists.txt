@@ -29,10 +29,6 @@ find_package(CMeta CONFIG REQUIRED
 find_package(SaltsUtils CONFIG REQUIRED
   PATHS "$ENV{SALTS_UTILS_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 
-if(TURBOSCXML_ENABLE_COMPONENT)
-  message(FATAL_ERROR
-    "Legacy ComponentPlugin is not exported by the split CMeta SDK; migrate the bridge to CMeta::ACE before enabling it")
-endif()
 if(TURBOSCXML_ENABLE_CNET_EVENT_IO AND NOT TURBOSCXML_ENABLE_HOST)
   message(FATAL_ERROR "CNet Event I/O requires TurboSCXML Host")
 endif()
@@ -191,7 +187,7 @@ if(TURBOSCXML_ENABLE_COMPONENT)
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
   target_link_libraries(turbo_scxml_component
-    PUBLIC TurboSCXML::SCXML Salts::ComponentPlugin)
+    PUBLIC TurboSCXML::SCXML CMeta::ACE)
 endif()
 
 if(TURBOSCXML_ENABLE_HOST)
@@ -606,7 +602,7 @@ if(BUILD_TESTING)
       TURBOSCXML_COMPONENT_PUBLIC_LINKS
       turbo_scxml_component INTERFACE_LINK_LIBRARIES)
     if(NOT TURBOSCXML_COMPONENT_PUBLIC_LINKS STREQUAL
-       "TurboSCXML::SCXML;Salts::ComponentPlugin")
+       "TurboSCXML::SCXML;CMeta::ACE")
       message(FATAL_ERROR
         "TurboSCXML::Component dependency contract changed")
     endif()

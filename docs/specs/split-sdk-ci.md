@@ -11,26 +11,31 @@ the published instrumented archives from those same releases.
   macOS ARM64, Android x64/ARM64. Windows uses llvm-mingw; native POSIX uses runner Clang.
 - Linux ASan+UBSan instruments TurboSCXML against released SDKs; Linux TSan restores
   the separately instrumented first-party SDK archives.
-- Full native language, W3C, Plugin, Host, CNet and HTTP tests; Android cross-build
-  only. Additional Linux core run disables QuickJS/Plugin/HTTP.
+- Full native language, W3C, Plugin, ACE Component, Host, CNet and HTTP tests; Android cross-build
+  only. Additional Linux core run disables QuickJS/Plugin/ACE Component/HTTP.
 - Native CTest gates only. No installer, installed-consumer, CMake ABI probe,
   NuGet/Mono restore or fallback to old SDKs.
 
-## Explicit blocker
+## CMeta 0.1.11 ACE boundary
 
-The former Salts::ComponentPlugin / ComponentPluginABI exports are not present in
-CMeta v0.1.11 (the new package exports CMeta::Provider and CMeta::ACE). Component
-generation, interceptor and Component-backed Invoke/DSO qualification must be
-ported as a separate source/ABI migration before this branch is eligible to
-merge. The old Component source and executable test fixtures remain in place,
-but the feature is explicitly disabled in the new matrix. This is not equivalent
-to passing the old full Component conformance/TSan gate.
+Component scopes now directly own a canonical ServiceHost scope. ServiceHost is
+the sole generation/DSO-lease owner; Configurator owns static deployments and
+typed provider bindings. Dynamic fixtures publish the current
+`salts.service_host.provider.v2` contract and use the current Configurator
+provider binding ABI. The TurboSCXML scope still prevents release while Event
+I/O or Invoke adapters remain bound, and releases only after quiescence. No
+compatibility aliases, legacy provider contracts or duplicate generation
+runtime are introduced.
 
-Other language or provider ABI breakages exposed by the new matrix must be
-repaired without compatibility aliases or weakened expectations. No release or
-merge is authorized by this initial migration commit. The historical local
-presets and language design docs still describe the old SDK graph; the new CI
-uses the direct configure-native.sh entry point.
+The full CI matrix enables the Component bridge and its existing executable
+static/DSO, typed interceptor, CNet Invoke/ACT, and VoiceXML DialogManager
+tests. The minimal core profile explicitly disables Component. The
+ServiceHost migration remains subject to successful native tests and
+sanitizer runs; a green build of the earlier Component-disabled graph is not
+evidence for this stage.
+
+Historical local presets and language design docs may still describe the old
+SDK graph; the new CI uses the direct configure-native.sh entry point.
 
 ## CHTTP 0.1.6 Application boundary
 

@@ -165,11 +165,11 @@ if(Component IN_LIST TurboSCXML_FIND_COMPONENTS AND
     "This TurboSCXML package does not include the Component component")
   return()
 endif()
-if(TurboSCXML_Component_FOUND AND NOT TARGET Salts::ComponentPlugin)
+if(TurboSCXML_Component_FOUND AND NOT TARGET CMeta::ACE)
   set(TurboSCXML_Component_FOUND FALSE)
   set(TurboSCXML_FOUND FALSE)
   set(TurboSCXML_NOT_FOUND_MESSAGE
-    "The Component component requires Salts::ComponentPlugin from the selected Salts SDK")
+    "The Component component requires CMeta::ACE from the selected CMeta SDK")
   return()
 endif()
 set(TurboSCXML_CHttpResource_FOUND

@@ -1,7 +1,7 @@
 #include "scxml_component_interceptor_probe.h"
 
-#include <salts/clock.h>
-#include <salts/plugin.h>
+#include <core/clock.h>
+#include <cmeta/plugin.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,12 +14,12 @@
 enum { BENCH_SAMPLES = 7, BENCH_WARMUP = 10000, BENCH_ITERATIONS = 100000 };
 
 typedef struct bench_generation {
-    salts_component_plugin_generation generation;
-    salts_component_deployment deployments[1];
-    salts_component_instance instances[1];
-    salts_component_dependency dependencies[1];
+    salts_service_host_generation generation;
+    salts_configurator_deployment deployments[1];
+    salts_configurator_instance instances[1];
+    salts_configurator_dependency dependencies[1];
     size_t activation_order[1];
-    salts_component_plugin_module modules[1];
+    salts_service_host_module modules[1];
 } bench_generation;
 
 static int by_elapsed_ns(const void *a, const void *b) {
@@ -34,7 +34,7 @@ static bool bench_batch(
     size_t iterations,
     bool intercepted,
     uint64_t *out_ns) {
-    const uint64_t start = cmeta_hrtime();
+    const uint64_t start = hrtime();
     for (size_t i = 0u; i < iterations; ++i) {
         cflow_statechart_effect_ticket ticket = {0};
         const char *error = NULL;
@@ -53,16 +53,16 @@ static bool bench_batch(
            ticket settlement and marker mutation in both call paths. */
         ticket.commit(ticket.user);
     }
-    if (out_ns != NULL) *out_ns = cmeta_hrtime() - start;
+    if (out_ns != NULL) *out_ns = hrtime() - start;
     return true;
 }
 
 static int active_dso_marker(const scxml_component_scope *scope) {
-    salts_component_service service = {0};
-    if (salts_component_plugin_scope_find_service_from(
-            &scope->component_scope, "ScxmlDsoFixture",
+    salts_configurator_service service = {0};
+    if (salts_service_host_scope_find_service_from(
+            &scope->service_scope, "ScxmlDsoFixture",
             scxml_event_io_provider_interface(), &service) !=
-        SALTS_COMPONENT_PLUGIN_OK || service.object == NULL ||
+        SALTS_SERVICE_HOST_OK || service.object == NULL ||
         !cmeta_data_desc_equal(service.object->data, &cmeta_data_int))
         return -1;
     return *(const int *)service.object->object;
@@ -79,19 +79,19 @@ static int active_dso_marker(const scxml_component_scope *scope) {
 int main(void) {
     cmeta_plugin_registry registry = {0};
     cmeta_plugin_ref plugin = {0};
-    salts_component_plugin_runtime runtime = {0};
-    salts_component_plugin_generation *previous = NULL;
+    salts_service_host_runtime runtime = {0};
+    salts_service_host_generation *previous = NULL;
     scxml_component_scope scope = {0};
     scxml_component_event_io_provider provider = {0};
     scxml_intercept_probe interceptor = {0};
     bench_generation g = {0};
     const cmeta_plugin_registry_config registry_config = {.capacity = 1u};
-    const salts_component_plugin_generation_storage storage = {
+    const salts_service_host_generation_storage storage = {
         g.deployments, 1u, g.instances, 1u, g.dependencies, 1u,
         g.activation_order, 1u, g.modules, 1u};
     const scxml_send_request request = {.event = "probe", .event_size = 5u};
     const scxml_event_io_adapter *adapter;
-    const salts_component_plugin_source *source;
+    const salts_service_host_source *source;
     uint64_t direct[BENCH_SAMPLES] = {0};
     uint64_t through[BENCH_SAMPLES] = {0};
     bool quiescent = false;
@@ -103,18 +103,18 @@ int main(void) {
     BENCH_REQUIRE(cmeta_plugin_registry_start(
         &registry, plugin) == CMETA_PLUGIN_OK);
     {
-        const salts_component_plugin_source actual_source = {
+        const salts_service_host_source actual_source = {
             plugin, "component-provider", NULL, NULL
         };
         source = &actual_source;
-        BENCH_REQUIRE(salts_component_plugin_generation_build(
+        BENCH_REQUIRE(salts_service_host_generation_build(
             &g.generation, UINT64_C(91), &registry, &storage,
-            NULL, 0u, source, 1u, NULL, 0u) == SALTS_COMPONENT_PLUGIN_OK);
+            NULL, 0u, source, 1u, NULL, 0u) == SALTS_SERVICE_HOST_OK);
     }
-    BENCH_REQUIRE(salts_component_plugin_runtime_init(
-        &runtime) == SALTS_COMPONENT_PLUGIN_OK);
-    BENCH_REQUIRE(salts_component_plugin_runtime_publish(
-        &runtime, &g.generation, &previous) == SALTS_COMPONENT_PLUGIN_OK);
+    BENCH_REQUIRE(salts_service_host_runtime_init(
+        &runtime) == SALTS_SERVICE_HOST_OK);
+    BENCH_REQUIRE(salts_service_host_runtime_publish(
+        &runtime, &g.generation, &previous) == SALTS_SERVICE_HOST_OK);
     BENCH_REQUIRE(previous == NULL);
     BENCH_REQUIRE(scxml_component_scope_acquire(
         &scope, &runtime) == SCXML_COMPONENT_OK);
@@ -176,13 +176,13 @@ int main(void) {
     BENCH_REQUIRE(scxml_component_event_io_provider_destroy(
         &provider) == SCXML_COMPONENT_OK);
     BENCH_REQUIRE(scxml_component_scope_release(&scope) == SCXML_COMPONENT_OK);
-    BENCH_REQUIRE(salts_component_plugin_runtime_close(
-        &runtime, &previous) == SALTS_COMPONENT_PLUGIN_OK);
+    BENCH_REQUIRE(salts_service_host_runtime_close(
+        &runtime, &previous) == SALTS_SERVICE_HOST_OK);
     BENCH_REQUIRE(previous == &g.generation);
-    BENCH_REQUIRE(salts_component_plugin_generation_drain(
-        &runtime, &g.generation) == SALTS_COMPONENT_PLUGIN_OK);
-    BENCH_REQUIRE(salts_component_plugin_runtime_destroy(
-        &runtime) == SALTS_COMPONENT_PLUGIN_OK);
+    BENCH_REQUIRE(salts_service_host_generation_drain(
+        &runtime, &g.generation) == SALTS_SERVICE_HOST_OK);
+    BENCH_REQUIRE(salts_service_host_runtime_destroy(
+        &runtime) == SALTS_SERVICE_HOST_OK);
     BENCH_REQUIRE(cmeta_plugin_registry_request_stop(
         &registry, plugin) == CMETA_PLUGIN_OK);
     BENCH_REQUIRE(cmeta_plugin_registry_poll_quiescent(
