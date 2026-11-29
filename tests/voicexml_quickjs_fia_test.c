@@ -953,8 +953,8 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_true(progressed);
         check_equal(prompt.commits, (size_t)1u);
         check_equal(committed(&session)->other, 6);
-        vxml_cmeta_prompt_media_completion_v1 complete = {
-            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1, .struct_size = sizeof(complete),
+        vxml_cmeta_prompt_media_completion_v3 complete = {
+            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3, .struct_size = sizeof(complete),
             .generation = prompt.generation, .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
         check_equal(vxml_session_cmeta_prompt_media_try_complete(&session, &complete), VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);

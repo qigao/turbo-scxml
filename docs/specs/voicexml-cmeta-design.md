@@ -476,11 +476,11 @@ reference.
 
 Issue #216 completes the result half of the mark extension without adding a
 runtime clock. The media provider owns the playback timeline and reports
-monotonic elapsed milliseconds through append-only V2 observation records:
+monotonic elapsed milliseconds through explicit observation records:
 
 ```text
 mark V2       { generation, segment_index, playback_elapsed_ms }
-terminal V2   { generation, outcome, playback_elapsed_ms }
+terminal V3   { generation, outcome, failure, has_playback_elapsed, playback_elapsed_ms }
 barge V2      { generation, signal_type, playback_elapsed_ms }
 ```
 
@@ -495,11 +495,13 @@ observation earlier than the last accepted mark is rejected with no state
 mutation. Once terminal ingress has claimed the mailbox, later mark progress is
 stale and cannot change the result.
 
-V1 mark/completion/barge APIs remain source and ABI compatible. Because V1 does
-not carry a playback timeline, a V1 terminal observation deliberately publishes
-`markname` and `marktime` as undefined rather than guessing a duration.
+The canonical terminal completion explicitly distinguishes absent timing from
+a present elapsed value of zero. A terminal observation without a playback
+timeline deliberately publishes `markname` and `marktime` as undefined rather
+than guessing a duration. Untimed mark/barge operations retain their current
+contracts pending separate consolidation.
 
-A valid V2 completion or barge publishes one bounded Session-owned application
+A valid timed completion or barge publishes one bounded Session-owned application
 result. Literal and dynamic mark names are copied into that result snapshot;
 the queue-time dynamic-name storage can therefore be reused by a later prompt
 without changing an already published result.
