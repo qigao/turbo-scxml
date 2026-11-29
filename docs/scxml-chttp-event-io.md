@@ -7,15 +7,14 @@ egress，同时把标准 SCXML Event Processor 委托给宿主 adapter；
 
 ## 构建与消费
 
-使用 `win-dev-chttp-user` 或 `win-release-chttp-user` preset，或显式设置：
+使用 `windows-debug`、`windows-release` 或 POSIX `native-release` preset；消费完整 SDK 时：
 
 ```cmake
-set(TURBOSCXML_ENABLE_CHTTP_EVENT_IO ON)
 find_package(TurboSCXML CONFIG REQUIRED COMPONENTS CHttpEventIO)
 target_link_libraries(app PRIVATE TurboSCXML::CHttpEventIO)
 ```
 
-匹配 profile 的 `SALTS_ROOT` 与 `SALTS_UTILS_ROOT` 必须可用；启用该组件时，`CHTTP_ROOT` 必须指向独立 CHTTP package，并提供 `CHttp::Client` 与 `CHttp::Server`。功能默认关闭；关闭后不会安装该 header/target，也不会改变 `TurboSCXML::SCXML` 的 link interface。
+必须使用匹配 profile 的 SaltsBase、CMeta、SaltsUtils、SaltsCNet 和 CHttp SDK；HTTP Event I/O 依赖 `CHttp::Client` 与 `CHttp::App`。功能默认关闭；关闭后不会安装该 header/target，也不会改变 `TurboSCXML::SCXML` 的 link interface。
 
 ## 生命周期
 
@@ -51,6 +50,7 @@ scxml_chttp_processor_config_v1 processor_config = {
     .abi_version = SCXML_CHTTP_ABI_V1,
     .struct_size = sizeof(processor_config),
     .server = server_config,       /* finite capacities, positive deadlines */
+    .ingress_workers = ingress_workers, /* workers == 1; explicit bounded App queue */
     .client = client_config,       /* finite capacities, positive deadlines */
     .advertised_authority = "127.0.0.1",
     .base_path = "/scxml",
@@ -111,7 +111,7 @@ if (scxml_session_init(session, &session_config) !=
 
 示例中的 `server_config` 与 `client_config` 必须为所有连接、命令、请求、header、
 body 和 route 设置有限正容量，并设置正数 connect/read/write deadline。完整、持续
-编译的 C/C++ public ABI 消费者位于 `tests/install_consumer/event_io_main.*`；真实
+真实
 生命周期和 loopback 示例位于 `tests/scxml_chttp_lifecycle_test.c`、
 `tests/scxml_chttp_egress_test.c` 与 `tests/scxml_chttp_ingress_test.c`。
 

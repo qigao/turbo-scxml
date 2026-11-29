@@ -4,7 +4,7 @@ TurboSCXML keeps its existing bounded adapter ABIs as the session-facing
 execution contract, but publishes canonical provider identity through CMeta
 Interface.
 
-## Why Interface, not FunctionDesc
+## Interface and exact FunctionAbi
 
 Event I/O, invocation and resource callbacks are stateful provider methods.
 They carry borrowed request pointers, output tickets/resources and error
@@ -21,9 +21,11 @@ provider
   + method names / dispatch arity
 ```
 
-TurboSCXML therefore uses CMeta legacy exact-ABI interface rows for these
-pointer-rich callbacks. FunctionDesc/FunctionAbi remain reserved for methods
-whose semantic/native callable contract is actually representable.
+TurboSCXML publishes fully reflected FR/FV interface rows for these native
+callbacks: exact parameter type identities, direction/borrowing, result class,
+and ABI carriers. ServiceHost rejects legacy R/V-only dynamic contracts. This
+metadata does not turn the provider methods into generic VALUE invocation or
+change ticket/resource ownership.
 
 ## Canonical providers
 
@@ -131,12 +133,12 @@ these contracts using actual loaded Provider DSOs and Sessions:
   the old DSO is unloaded.
 
 Run the existing Component-enabled test graph through the user presets; on a
-Windows VS developer environment with matching SDK roots:
+Windows LLVM-MinGW environment with matching SDK roots:
 
 ```powershell
-cmake --preset win-release-user -DTURBOSCXML_ENABLE_COMPONENT=ON
-cmake --build --preset win-release-user --target scxml_component_dso_test scxml_component_test scxml_provider_test scxml_plugin_test
-ctest --preset win-release-user --output-on-failure -R "^scxml_(component_dso|component|provider|plugin)_test$"
+cmake --preset windows-release -DTURBOSCXML_ENABLE_COMPONENT=ON
+cmake --build --preset windows-release --target scxml_component_dso_test scxml_component_test scxml_provider_test scxml_plugin_test
+ctest --preset windows-release --output-on-failure -R "^scxml_(component_dso|component|provider|plugin)_test$"
 ```
 
 These cases qualify synchronous `prepare_send` composition. They do not prove
