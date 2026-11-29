@@ -119,9 +119,11 @@ typedef struct vxml_document_fetch_policy_v1 {
  * Synchronous bounded VoiceXML document acquisition boundary.
  * The complete current adapter layout is required.
  *
- * source/media_type are borrowed only for open. max_bytes is a hard caller
- * limit. Transport, authorization, redirects, deadlines, cache and media
- * policy belong to the provider.
+ * source/media_type/policy are borrowed only for open. max_bytes is a hard
+ * caller limit. NULL policy means no per-request override. Fetch-audio is
+ * settled by DocumentStore, not by the document provider. supports_timeout
+ * declares whether open honors an explicit timeout, including zero; a provider
+ * that cannot honor it must reject the request without transport admission.
  */
 typedef struct vxml_dialog_document_adapter_v1 {
     uint32_t abi_version;
@@ -131,22 +133,11 @@ typedef struct vxml_dialog_document_adapter_v1 {
         const char *source, size_t source_size,
         const char *media_type, size_t media_type_size,
         size_t max_bytes,
+        const vxml_document_fetch_policy_v1 *policy,
         vxml_dialog_document *out_document);
     void (*close)(void *user, vxml_dialog_document *document);
 
-    /**
-     * Optional per-request fetch-policy capability (NULL when unsupported).
-     *
-     * Providers that cannot honor an explicit policy must fail closed rather
-     * than silently falling back to global/shared transport settings.
-     */
-    vxml_dialog_manager_status (*open_with_policy)(
-        void *user,
-        const char *source, size_t source_size,
-        const char *media_type, size_t media_type_size,
-        size_t max_bytes,
-        const vxml_document_fetch_policy_v1 *policy,
-        vxml_dialog_document *out_document);
+    bool supports_timeout;
 } vxml_dialog_document_adapter_v1;
 
 #ifdef __cplusplus

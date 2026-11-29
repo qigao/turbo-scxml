@@ -27,6 +27,7 @@ static vxml_dialog_manager_status probe_open(
     const char *source, size_t source_size,
     const char *media_type, size_t media_type_size,
     size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out_document) {
     document_probe *probe = (document_probe *)user;
     static const char expected_media[] = "application/voicexml+xml";
@@ -37,6 +38,11 @@ static vxml_dialog_manager_status probe_open(
         media_type_size != sizeof(expected_media) - 1u ||
         memcmp(media_type, expected_media, media_type_size) != 0)
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
+    if (policy != NULL && policy->has_timeout) {
+        ++probe->policy_open_calls;
+        probe->observed_has_timeout = policy->has_timeout;
+        probe->observed_timeout_us = policy->timeout_us;
+    }
     ++probe->open_calls;
     probe->open_sequence = ++probe->sequence;
     memcpy(probe->last_uri, source, source_size);
@@ -51,26 +57,6 @@ static vxml_dialog_manager_status probe_open(
         .size = probe->body_size,
         .lease = probe};
     return VXML_DIALOG_MANAGER_OK;
-}
-
-static vxml_dialog_manager_status probe_open_with_policy(
-    void *user,
-    const char *source, size_t source_size,
-    const char *media_type, size_t media_type_size,
-    size_t max_bytes,
-    const vxml_document_fetch_policy_v1 *policy,
-    vxml_dialog_document *out_document) {
-    document_probe *probe = (document_probe *)user;
-    if (probe == NULL || policy == NULL ||
-        policy->abi_version != VXML_DOCUMENT_FETCH_POLICY_ABI_V1 ||
-        policy->struct_size != sizeof(*policy))
-        return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
-    ++probe->policy_open_calls;
-    probe->observed_has_timeout = policy->has_timeout;
-    probe->observed_timeout_us = policy->timeout_us;
-    return probe_open(
-        user, source, source_size, media_type, media_type_size,
-        max_bytes, out_document);
 }
 
 static void probe_close(
@@ -88,7 +74,7 @@ static const vxml_dialog_document_adapter_v1 document_adapter = {
     .struct_size = sizeof(vxml_dialog_document_adapter_v1),
     .open = probe_open,
     .close = probe_close,
-    .open_with_policy = probe_open_with_policy};
+    .supports_timeout = true};
 
 static const vxml_dialog_document_adapter_v1 untimed_document_adapter = {
     .abi_version = VXML_DIALOG_DOCUMENT_ADAPTER_ABI_V1,
@@ -363,7 +349,7 @@ spec("VoiceXML bounded document store") {
         compiler_adapter.compile = NULL;
         check_equal(
             vxml_document_store_acquire(
-                &store, uri, sizeof(uri) - 1u, &first, NULL),
+                &store, uri, sizeof(uri) - 1u, NULL, &first, NULL),
             VXML_DOCUMENT_STORE_OK);
         check_equal(compiler.calls, (size_t)1u);
         check_true(compiler.saw_store_owned_source);
@@ -382,7 +368,7 @@ spec("VoiceXML bounded document store") {
 
         check_equal(
             vxml_document_store_acquire(
-                &store, uri, sizeof(uri) - 1u, &second, NULL),
+                &store, uri, sizeof(uri) - 1u, NULL, &second, NULL),
             VXML_DOCUMENT_STORE_OK);
         check_equal(compiler.calls, (size_t)1u);
         check_equal(document.open_calls, (size_t)1u);
@@ -424,6 +410,7 @@ spec("VoiceXML bounded document store") {
                 &store,
                 "https://voice.example/compiler-fail.vxml",
                 sizeof("https://voice.example/compiler-fail.vxml") - 1u,
+                NULL,
                 &ref, &error),
             VXML_DOCUMENT_STORE_COMPILE_ERROR);
         check_equal(compiler.calls, (size_t)1u);
@@ -570,6 +557,7 @@ spec("VoiceXML bounded document store") {
         check_equal(
             vxml_document_store_acquire(
                 &store, uri, resolved.document_uri_size,
+                NULL,
                 &first, NULL),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
@@ -590,6 +578,7 @@ spec("VoiceXML bounded document store") {
         check_equal(
             vxml_document_store_acquire(
                 &store, uri, resolved.document_uri_size,
+                NULL,
                 &second, NULL),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
@@ -624,7 +613,7 @@ spec("VoiceXML bounded document store") {
         policy.has_timeout = true;
         policy.timeout_us = UINT64_C(1500000);
         check_equal(
-            vxml_document_store_acquire_with_policy(
+            vxml_document_store_acquire(
                 &store, "https://voice.example/timed.vxml",
                 sizeof("https://voice.example/timed.vxml") - 1u,
                 &policy, &ref, NULL),
@@ -637,7 +626,7 @@ spec("VoiceXML bounded document store") {
 
         policy.timeout_us = UINT64_C(0);
         check_equal(
-            vxml_document_store_acquire_with_policy(
+            vxml_document_store_acquire(
                 &store, "https://voice.example/zero.vxml",
                 sizeof("https://voice.example/zero.vxml") - 1u,
                 &policy, &ref, NULL),
@@ -668,13 +657,13 @@ spec("VoiceXML bounded document store") {
         check_equal(vxml_document_store_init(&store, &config),
                     VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_acquire(
-                        &store, uri, sizeof(uri) - 1u, &ref, NULL),
+                        &store, uri, sizeof(uri) - 1u, NULL, &ref, NULL),
                     VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_release(&store, &ref),
                     VXML_DOCUMENT_STORE_OK);
         policy.has_timeout = true;
         policy.timeout_us = UINT64_C(7);
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, uri, sizeof(uri) - 1u,
                         &policy, &ref, NULL),
                     VXML_DOCUMENT_STORE_OK);
@@ -705,7 +694,7 @@ spec("VoiceXML bounded document store") {
                     VXML_DOCUMENT_STORE_OK);
         policy.has_timeout = true;
         policy.timeout_us = UINT64_C(1000);
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/miss.vxml",
                         sizeof("https://voice.example/miss.vxml") - 1u,
                         &policy, &ref, &error),
@@ -735,7 +724,7 @@ spec("VoiceXML bounded document store") {
         init_store(&store, &probe, 1u, 2048u);
         policy.has_timeout = true;
         policy.timeout_us = UINT64_C(500000);
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/bad-timed.vxml",
                         sizeof("https://voice.example/bad-timed.vxml") - 1u,
                         &policy, &ref, NULL),
@@ -933,7 +922,7 @@ spec("VoiceXML bounded document store") {
         policy.has_fetchaudio_minimum = true;
         policy.fetchaudio_minimum_us = UINT64_C(1500000);
 
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, target, sizeof(target) - 1u,
                         &policy, &ref, NULL),
                     VXML_DOCUMENT_STORE_OK);
@@ -950,7 +939,7 @@ spec("VoiceXML bounded document store") {
                     VXML_DOCUMENT_STORE_OK);
 
         /* A cache hit performs no document fetch and no fetchaudio handoff. */
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, target, sizeof(target) - 1u,
                         &policy, &ref, NULL),
                     VXML_DOCUMENT_STORE_OK);
@@ -992,7 +981,7 @@ spec("VoiceXML bounded document store") {
         policy.has_fetchaudio_minimum = true;
         policy.fetchaudio_minimum_us = UINT64_C(0);
 
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/zero-audio.vxml",
                         sizeof("https://voice.example/zero-audio.vxml") - 1u,
                         &policy, &ref, NULL),
@@ -1006,7 +995,7 @@ spec("VoiceXML bounded document store") {
 
         policy.has_fetchaudio_delay = false;
         policy.has_fetchaudio_minimum = false;
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/absent-audio.vxml",
                         sizeof("https://voice.example/absent-audio.vxml") - 1u,
                         &policy, &ref, NULL),
@@ -1046,7 +1035,7 @@ spec("VoiceXML bounded document store") {
         policy.fetchaudio_uri_size =
             sizeof("https://voice.example/wait.wav") - 1u;
 
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/fail.vxml",
                         sizeof("https://voice.example/fail.vxml") - 1u,
                         &policy, &ref, &error),
@@ -1086,7 +1075,7 @@ spec("VoiceXML bounded document store") {
         policy.fetchaudio_uri_size =
             sizeof("https://voice.example/missing-wait.wav") - 1u;
 
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/ok.vxml",
                         sizeof("https://voice.example/ok.vxml") - 1u,
                         &policy, &ref, &error),
@@ -1098,7 +1087,7 @@ spec("VoiceXML bounded document store") {
 
         probe.open_status = VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
         error = (vxml_document_store_error){0};
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/fail-after-skip.vxml",
                         sizeof("https://voice.example/fail-after-skip.vxml") - 1u,
                         &policy, &ref, &error),
@@ -1151,7 +1140,7 @@ spec("VoiceXML bounded document store") {
         policy.fetchaudio_uri_size =
             sizeof("https://voice.example/ignored.wav") - 1u;
 
-        check_equal(vxml_document_store_acquire_with_policy(
+        check_equal(vxml_document_store_acquire(
                         &store, "https://voice.example/legacy.vxml",
                         sizeof("https://voice.example/legacy.vxml") - 1u,
                         &policy, &ref, NULL),
@@ -1180,11 +1169,11 @@ spec("VoiceXML bounded document store") {
         init_store(&store, &probe, 2u, 2048u);
         check_equal(
             vxml_document_store_acquire(
-                &store, uri, sizeof(uri) - 1u, &first, NULL),
+                &store, uri, sizeof(uri) - 1u, NULL, &first, NULL),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
             vxml_document_store_acquire(
-                &store, uri, sizeof(uri) - 1u, &second, NULL),
+                &store, uri, sizeof(uri) - 1u, NULL, &second, NULL),
             VXML_DOCUMENT_STORE_OK);
         check_equal(probe.open_calls, (size_t)1u);
         stale_copy = first;
@@ -1229,6 +1218,7 @@ spec("VoiceXML bounded document store") {
                 &store,
                 "https://voice.example/app/a.vxml",
                 sizeof("https://voice.example/app/a.vxml") - 1u,
+                NULL,
                 &first, NULL),
             VXML_DOCUMENT_STORE_OK);
         saved_first = first;
@@ -1238,6 +1228,7 @@ spec("VoiceXML bounded document store") {
                 &store,
                 "https://voice.example/app/b.vxml",
                 sizeof("https://voice.example/app/b.vxml") - 1u,
+                NULL,
                 &second, NULL),
             VXML_DOCUMENT_STORE_FULL);
         check_equal(probe.open_calls, (size_t)1u);
@@ -1250,6 +1241,7 @@ spec("VoiceXML bounded document store") {
                 &store,
                 "https://voice.example/app/b.vxml",
                 sizeof("https://voice.example/app/b.vxml") - 1u,
+                NULL,
                 &second, NULL),
             VXML_DOCUMENT_STORE_OK);
         check_equal(probe.open_calls, (size_t)2u);
@@ -1279,6 +1271,7 @@ spec("VoiceXML bounded document store") {
         check_equal(vxml_document_store_acquire(
             &store, "https://voice.example/a.vxml",
             sizeof("https://voice.example/a.vxml") - 1u,
+            NULL,
             &ref, NULL), VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_release(&store, &ref),
                     VXML_DOCUMENT_STORE_OK);
@@ -1286,6 +1279,7 @@ spec("VoiceXML bounded document store") {
         check_equal(vxml_document_store_acquire(
             &store, "https://voice.example/b.vxml",
             sizeof("https://voice.example/b.vxml") - 1u,
+            NULL,
             &ref, NULL), VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_release(&store, &ref),
                     VXML_DOCUMENT_STORE_OK);
@@ -1293,6 +1287,7 @@ spec("VoiceXML bounded document store") {
         check_equal(vxml_document_store_acquire(
             &store, "https://voice.example/a.vxml",
             sizeof("https://voice.example/a.vxml") - 1u,
+            NULL,
             &ref, NULL), VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_release(&store, &ref),
                     VXML_DOCUMENT_STORE_OK);
@@ -1300,6 +1295,7 @@ spec("VoiceXML bounded document store") {
         check_equal(vxml_document_store_acquire(
             &store, "https://voice.example/c.vxml",
             sizeof("https://voice.example/c.vxml") - 1u,
+            NULL,
             &ref, NULL), VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_release(&store, &ref),
                     VXML_DOCUMENT_STORE_OK);
@@ -1308,6 +1304,7 @@ spec("VoiceXML bounded document store") {
         check_equal(vxml_document_store_acquire(
             &store, "https://voice.example/b.vxml",
             sizeof("https://voice.example/b.vxml") - 1u,
+            NULL,
             &ref, NULL), VXML_DOCUMENT_STORE_OK);
         check_equal(probe.open_calls, (size_t)4u);
         check_true(vxml_document_store_get_stats(&store, &stats));
@@ -1336,6 +1333,7 @@ spec("VoiceXML bounded document store") {
                 &store,
                 "https://voice.example/bad.vxml",
                 sizeof("https://voice.example/bad.vxml") - 1u,
+                NULL,
                 &ref, &error),
             VXML_DOCUMENT_STORE_COMPILE_ERROR);
         check_equal(probe.open_calls, (size_t)1u);
@@ -1364,6 +1362,7 @@ spec("VoiceXML bounded document store") {
                 &store,
                 "https://voice.example/app/large.vxml",
                 sizeof("https://voice.example/app/large.vxml") - 1u,
+                NULL,
                 &ref, NULL),
             VXML_DOCUMENT_STORE_LIMIT_EXCEEDED);
         check_equal(probe.open_calls, (size_t)1u);
@@ -1392,6 +1391,7 @@ spec("VoiceXML bounded document store") {
                 &store,
                 "https://voice.example/missing.vxml",
                 sizeof("https://voice.example/missing.vxml") - 1u,
+                NULL,
                 &ref, &error),
             VXML_DOCUMENT_STORE_RESOURCE_ERROR);
         check_equal(
@@ -1421,6 +1421,7 @@ spec("VoiceXML bounded document store") {
         check_equal(vxml_document_store_acquire(
             &store, "https://voice.example/a.vxml",
             sizeof("https://voice.example/a.vxml") - 1u,
+            NULL,
             &ref, NULL), VXML_DOCUMENT_STORE_OK);
         saved = ref;
 

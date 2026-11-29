@@ -505,6 +505,7 @@ static vxml_status row_acquire_initial(owner_row *row) {
     store_status = vxml_document_store_acquire(
         impl->document_store,
         resolved.document_uri, resolved.document_uri_size,
+        NULL,
         &row->document_ref, &error);
     if (store_status != VXML_DOCUMENT_STORE_OK) {
         row->document_ref = (vxml_document_ref){0};
@@ -597,6 +598,7 @@ static vxml_status row_follow_navigation(owner_row *row) {
         store_status = vxml_document_store_acquire(
             impl->document_store,
             resolved.document_uri, resolved.document_uri_size,
+            NULL,
             &next_ref, &error);
         if (store_status != VXML_DOCUMENT_STORE_OK) {
             row_set_synthetic_event(

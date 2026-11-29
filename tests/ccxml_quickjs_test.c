@@ -150,7 +150,10 @@ static const ccxml_telephony_adapter_v1 telephony = {
     .prepare_accept = prepare_accept, .close = close_provider, .is_quiescent = quiescent};
 static vxml_dialog_manager_status open_document(void *user, const char *source,
     size_t size, const char *media, size_t media_size, size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     static const char document[] =
         "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
         "<form><block><exit/></block></form></vxml>";
@@ -204,7 +207,10 @@ static vxml_status init_voice_script(void *user, vxml_session *session,
 
 static vxml_dialog_manager_status open_script_document(void *user, const char *source,
     size_t size, const char *media, size_t media_size, size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     static const char document[] =
         "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'><form>"
         "<block><script srcexpr=\"'script'+count+'.js'\"/></block>"

@@ -181,7 +181,10 @@ static vxml_dialog_manager_status document_open(
     const char *source, size_t source_size,
     const char *media_type, size_t media_type_size,
     size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out_document) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     document_probe *probe = (document_probe *)user;
     static const char default_source[] = "mem:/voice";
     static const char expected_media[] = "application/voicexml+xml";
@@ -345,7 +348,10 @@ static vxml_dialog_manager_status navigation_document_open(
     const char *source, size_t source_size,
     const char *media_type, size_t media_type_size,
     size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out_document) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     static const char expected_media[] = "application/voicexml+xml";
     navigation_document_probe *probe =
         (navigation_document_probe *)user;
@@ -1238,6 +1244,7 @@ spec("VoiceXML dialog manager") {
                     VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_acquire(
                         &store, absolute, sizeof(absolute) - 1u,
+                        NULL,
                         &preload, &store_error),
                     VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_view(
@@ -1934,6 +1941,7 @@ spec("VoiceXML dialog manager") {
         check_equal(
             vxml_document_store_acquire(
                 &store, absolute, sizeof(absolute) - 1u,
+                NULL,
                 &preload, &store_error),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
@@ -2059,6 +2067,7 @@ spec("VoiceXML dialog manager") {
         check_equal(
             vxml_document_store_acquire(
                 &store, absolute, sizeof(absolute) - 1u,
+                NULL,
                 &preload, &store_error),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
@@ -2181,6 +2190,7 @@ spec("VoiceXML dialog manager") {
         check_equal(
             vxml_document_store_acquire(
                 &store, absolute, sizeof(absolute) - 1u,
+                NULL,
                 &preload, &store_error),
             VXML_DOCUMENT_STORE_OK);
         check_equal(
@@ -2324,6 +2334,7 @@ spec("VoiceXML dialog manager") {
         check_equal(
             vxml_document_store_acquire(
                 &store, absolute, sizeof(absolute) - 1u,
+                NULL,
                 &preload, &store_error),
             VXML_DOCUMENT_STORE_OK);
         check_equal(

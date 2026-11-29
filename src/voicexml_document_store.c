@@ -846,7 +846,7 @@ done:
     return status;
 }
 
-vxml_document_store_status vxml_document_store_acquire_with_policy(
+vxml_document_store_status vxml_document_store_acquire(
     vxml_document_store *store,
     const char *document_uri,
     size_t document_uri_size,
@@ -951,13 +951,12 @@ vxml_document_store_status vxml_document_store_acquire_with_policy(
         return VXML_DOCUMENT_STORE_FULL;
     }
 
-    if (policy != NULL && policy->has_timeout) {
-        if (impl->documents.open_with_policy == NULL) {
-            free(canonical);
-            error_set(out_error, VXML_DOCUMENT_STORE_RESOURCE_ERROR,
-                      VXML_DIALOG_MANAGER_DOCUMENT_ERROR, VXML_OK);
-            return VXML_DOCUMENT_STORE_RESOURCE_ERROR;
-        }
+    if (policy != NULL && policy->has_timeout &&
+        !impl->documents.supports_timeout) {
+        free(canonical);
+        error_set(out_error, VXML_DOCUMENT_STORE_RESOURCE_ERROR,
+                  VXML_DIALOG_MANAGER_DOCUMENT_ERROR, VXML_OK);
+        return VXML_DOCUMENT_STORE_RESOURCE_ERROR;
     }
 
     if (has_fetchaudio) {
@@ -987,24 +986,12 @@ vxml_document_store_status vxml_document_store_acquire_with_policy(
             begin_result == VXML_FETCH_AUDIO_STARTED;
     }
 
-    if (policy != NULL && policy->has_timeout) {
-        resource_status = impl->documents.open_with_policy(
-            impl->document_user,
-            canonical, canonical_size,
-            "application/voicexml+xml",
-            sizeof("application/voicexml+xml") - 1u,
-            impl->max_document_bytes,
-            policy,
-            &document);
-    } else {
-        resource_status = impl->documents.open(
-            impl->document_user,
-            canonical, canonical_size,
-            "application/voicexml+xml",
-            sizeof("application/voicexml+xml") - 1u,
-            impl->max_document_bytes,
-            &document);
-    }
+    resource_status = impl->documents.open(
+        impl->document_user,
+        canonical, canonical_size,
+        "application/voicexml+xml",
+        sizeof("application/voicexml+xml") - 1u,
+        impl->max_document_bytes, policy, &document);
     if (fetch_audio_started) {
         fetch_audio_ticket.finish(fetch_audio_ticket.user);
         fetch_audio_ticket = (vxml_fetch_audio_ticket_v1){0};
@@ -1109,17 +1096,6 @@ vxml_document_store_status vxml_document_store_acquire_with_policy(
     (void)slot_index;
     free(canonical);
     return VXML_DOCUMENT_STORE_OK;
-}
-
-vxml_document_store_status vxml_document_store_acquire(
-    vxml_document_store *store,
-    const char *document_uri,
-    size_t document_uri_size,
-    vxml_document_ref *out_ref,
-    vxml_document_store_error *out_error) {
-    return vxml_document_store_acquire_with_policy(
-        store, document_uri, document_uri_size,
-        NULL, out_ref, out_error);
 }
 
 vxml_document_store_status vxml_document_store_view(

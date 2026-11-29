@@ -177,7 +177,7 @@ spec("VoiceXML CHTTP document resource bridge") {
             adapter->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
-                512u, &document),
+                512u, NULL, &document),
             VXML_DIALOG_MANAGER_OK);
         check_equal(probe.resolve_calls, (size_t)1u);
         check_equal(probe.get_calls, (size_t)1u);
@@ -226,9 +226,9 @@ spec("VoiceXML CHTTP document resource bridge") {
         init_bridge(&base, &voice, &probe);
         adapter = vxml_chttp_resource_document_adapter(&voice);
         check_not_null(adapter);
-        check_not_null(adapter->open_with_policy);
+        check_false(adapter->supports_timeout);
         check_equal(
-            adapter->open_with_policy(
+            adapter->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
                 512u, &policy, &document),
@@ -374,13 +374,13 @@ spec("VoiceXML CHTTP document resource bridge") {
             adapter->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
-                512u, &first),
+                512u, NULL, &first),
             VXML_DIALOG_MANAGER_OK);
         check_equal(
             adapter->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
-                512u, &second),
+                512u, NULL, &second),
             VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
         check_equal(probe.resolve_calls, (size_t)1u);
         check_equal(probe.get_calls, (size_t)1u);

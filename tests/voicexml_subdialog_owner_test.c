@@ -138,7 +138,10 @@ static vxml_dialog_manager_status owner_document_open(
     const char *source, size_t source_size,
     const char *media_type, size_t media_type_size,
     size_t max_bytes,
+    const vxml_document_fetch_policy_v1 *policy,
     vxml_dialog_document *out_document) {
+    if (policy != NULL && policy->has_timeout)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     owner_provider *provider = (owner_provider *)user;
     size_t index;
     static const char expected_media[] =
@@ -346,6 +349,7 @@ static bool owner_fixture_init(
             &fixture->store,
             "https://voice.example/root.vxml",
             sizeof("https://voice.example/root.vxml") - 1u,
+            NULL,
             &fixture->root_ref, &error) !=
         VXML_DOCUMENT_STORE_OK)
         return false;

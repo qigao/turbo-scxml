@@ -2,9 +2,10 @@
 
 The store requires the complete current configuration, document provider,
 compiler, fetch-audio adapter and request-policy layouts. Optional capabilities
-are explicit NULL callbacks or disabled policy flags, not historical struct
-prefixes. A timed cache miss is rejected before fetch-audio or document
-admission when the timeout callback is absent. A cache hit does not require
+are explicit provider flags, NULL optional adapters or disabled policy flags,
+not historical struct prefixes. A timed cache miss is rejected before
+fetch-audio or document admission when `supports_timeout` is false. Every
+actual document fetch uses the same policy-aware `open` callback. A cache hit does not require
 transport capability.
 
 `TurboSCXML::VoiceXMLDocumentStore` is the bounded URI-resolution and
