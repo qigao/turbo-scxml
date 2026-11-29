@@ -1945,34 +1945,40 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("accepts a legacy adapter prefix for an accept-only program") {
+        it("rejects non-exact telephony layouts and admits unused optional operations") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
+            ccxml_telephony_adapter_v1 adapter = provider_adapter;
             ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_create_call);
+            adapter.struct_size = sizeof(adapter) - 1u;
+            adapter.prepare_create_call = NULL;
 
             check_equal(compile_program(&program, "<accept/>"), CCXML_OK);
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy,
+                .telephony = &adapter,
                 .telephony_user = &probe};
+            check_equal(ccxml_session_init(&session, &config), CCXML_INVALID_ARGUMENT);
+            check_null(session.impl);
+            adapter.struct_size = sizeof(adapter) + 1u;
+            check_equal(ccxml_session_init(&session, &config), CCXML_INVALID_ARGUMENT);
+            check_null(session.impl);
+            check_equal(probe.prepare_count, (size_t)0u);
+            adapter.struct_size = sizeof(adapter);
             check_equal(ccxml_session_init(&session, &config), CCXML_OK);
 
             check_equal(ccxml_session_destroy(&session), CCXML_OK);
             ccxml_program_destroy(&program);
         }
 
-        it("requires the adapter tail for a createcall program") {
+        it("requires the provider callback for a createcall program") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
+            ccxml_telephony_adapter_v1 incomplete = provider_adapter;
             ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_create_call);
+            incomplete.prepare_create_call = NULL;
 
             check_equal(
                 compile_program(
@@ -1980,7 +1986,7 @@ spec("CCXML session") {
                 CCXML_OK);
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy,
+                .telephony = &incomplete,
                 .telephony_user = &probe};
             check_equal(
                 ccxml_session_init(&session, &config),
@@ -1990,31 +1996,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("rejects a truncated createcall callback field") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 truncated = provider_adapter;
-            ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_create_call) +
-                sizeof(truncated.prepare_create_call) - 1u;
-
-            check_equal(
-                compile_program(
-                    &program, "<createcall dest=\"'tel:123'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &truncated,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("disconnect") {
@@ -2154,51 +2135,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("accepts the createcall adapter prefix for older programs") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_disconnect);
-
-            check_equal(
-                compile_program(
-                    &program, "<createcall dest=\"'tel:123'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-
-        it("requires the appended operation for a disconnect program") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_disconnect);
-
-            check_equal(compile_program(&program, "<disconnect/>"), CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
-
         it("rejects a null disconnect operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
@@ -2220,28 +2156,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("rejects a truncated disconnect callback field") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 truncated = provider_adapter;
-            ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_disconnect) +
-                sizeof(truncated.prepare_disconnect) - 1u;
-
-            check_equal(compile_program(&program, "<disconnect/>"), CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &truncated,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("reject") {
@@ -2380,48 +2294,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("accepts the disconnect adapter prefix for older programs") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_reject);
-
-            check_equal(compile_program(&program, "<disconnect/>"), CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-
-        it("requires the appended operation for a reject program") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_reject);
-
-            check_equal(compile_program(&program, "<reject/>"), CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
-
         it("rejects a null reject operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
@@ -2443,28 +2315,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("rejects a truncated reject callback field") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 truncated = provider_adapter;
-            ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_reject) +
-                sizeof(truncated.prepare_reject) - 1u;
-
-            check_equal(compile_program(&program, "<reject/>"), CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &truncated,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("redirect") {
@@ -2806,50 +2656,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("accepts the reject adapter prefix for older programs") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_redirect);
-
-            check_equal(compile_program(&program, "<reject/>"), CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-
-        it("requires the appended operation for a redirect program") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_redirect);
-
-            check_equal(
-                compile_program(&program, "<redirect dest=\"'tel:123'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
-
         it("rejects a null redirect operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
@@ -2873,30 +2679,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("rejects a truncated redirect callback field") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 truncated = provider_adapter;
-            ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_redirect) +
-                sizeof(truncated.prepare_redirect) - 1u;
-
-            check_equal(
-                compile_program(&program, "<redirect dest=\"'tel:123'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &truncated,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("join") {
@@ -2981,54 +2763,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("accepts the redirect adapter prefix for older programs") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_join);
-
-            check_equal(
-                compile_program(&program, "<redirect dest=\"'tel:123'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-
-        it("requires the appended operation for a join program") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_join);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<join id1=\"'call-a'\" id2=\"'call-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
-
         it("rejects a null join operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
@@ -3054,32 +2788,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("rejects a truncated join callback field") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 truncated = provider_adapter;
-            ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_join) +
-                sizeof(truncated.prepare_join) - 1u;
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<join id1=\"'call-a'\" id2=\"'call-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &truncated,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("unjoin") {
@@ -3164,56 +2872,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("accepts the join adapter prefix for older programs") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_unjoin);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<join id1=\"'call-a'\" id2=\"'conference-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-
-        it("requires the appended operation for an unjoin program") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_unjoin);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<unjoin id1=\"'call-a'\" id2=\"'conference-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
-
         it("rejects a null unjoin operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
@@ -3239,32 +2897,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("rejects a truncated unjoin callback field") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 truncated = provider_adapter;
-            ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_unjoin) +
-                sizeof(truncated.prepare_unjoin) - 1u;
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<unjoin id1=\"'call-a'\" id2=\"'conference-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &truncated,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("merge") {
@@ -3353,57 +2985,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("accepts the unjoin adapter prefix for older programs") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_merge);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<unjoin id1=\"'call-a'\" id2=\"'call-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-
-        it("requires the appended operation for a merge program") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_merge);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<merge connectionid1=\"'call-a'\" "
-                    "connectionid2=\"'call-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
-
         it("rejects a null merge operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
@@ -3430,33 +3011,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("rejects a truncated merge callback field") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe probe = {.quiescent = true};
-            ccxml_telephony_adapter_v1 truncated = provider_adapter;
-            ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_telephony_adapter_v1, prepare_merge) +
-                sizeof(truncated.prepare_merge) - 1u;
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<merge connectionid1=\"'call-a'\" "
-                    "connectionid2=\"'call-b'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &truncated,
-                .telephony_user = &probe};
-            check_equal(
-                ccxml_session_init(&session, &config),
-                CCXML_INVALID_ARGUMENT);
-            check_null(session.impl);
-
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("createconference") {
@@ -3978,17 +3532,14 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires the appended telephony operation") {
+        it("requires the telephony callback") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
+            ccxml_telephony_adapter_v1 incomplete = provider_adapter;
             ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(
-                    ccxml_telephony_adapter_v1,
-                    prepare_create_conference);
+            incomplete.prepare_create_conference = NULL;
 
             check_equal(
                 compile_program(
@@ -3997,7 +3548,7 @@ spec("CCXML session") {
                 CCXML_OK);
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy,
+                .telephony = &incomplete,
                 .telephony_user = &provider,
                 .datamodel = &datamodel_adapter,
                 .datamodel_user = &datamodel};
@@ -4242,15 +3793,13 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires the appended telephony operation") {
+        it("requires the telephony callback") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
+            ccxml_telephony_adapter_v1 incomplete = provider_adapter;
             ccxml_session_config config;
-            legacy.struct_size = offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_destroy_conference);
+            incomplete.prepare_destroy_conference = NULL;
 
             check_equal(
                 compile_program(
@@ -4260,7 +3809,7 @@ spec("CCXML session") {
                 CCXML_OK);
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy,
+                .telephony = &incomplete,
                 .telephony_user = &provider};
             check_equal(
                 ccxml_session_init(&session, &config),
@@ -4533,12 +4082,12 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires both its datamodel and appended provider operation") {
+        it("requires both its datamodel and provider operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
+            ccxml_telephony_adapter_v1 incomplete = provider_adapter;
             ccxml_session_config config;
 
             check_equal(
@@ -4550,11 +4099,10 @@ spec("CCXML session") {
             check_equal(
                 init_session(&session, &program, &provider),
                 CCXML_INVALID_ARGUMENT);
-            legacy.struct_size = offsetof(
-                ccxml_telephony_adapter_v1, prepare_dialog_prepare);
+            incomplete.prepare_dialog_prepare = NULL;
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy,
+                .telephony = &incomplete,
                 .telephony_user = &provider,
                 .datamodel = &datamodel_adapter,
                 .datamodel_user = &datamodel};
@@ -4565,32 +4113,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("preserves the provider prefix through dialogterminate") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe provider = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(
-                    ccxml_telephony_adapter_v1,
-                    prepare_dialog_terminate) +
-                sizeof(legacy.prepare_dialog_terminate);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<dialogterminate dialogid=\"'dialog-42'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &provider};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("dialogstart") {
@@ -4797,12 +4319,12 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires both its datamodel and appended provider operation") {
+        it("requires both its datamodel and provider operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
+            ccxml_telephony_adapter_v1 incomplete = provider_adapter;
             ccxml_session_config config;
 
             check_equal(
@@ -4815,11 +4337,10 @@ spec("CCXML session") {
             check_equal(
                 init_session(&session, &program, &provider),
                 CCXML_INVALID_ARGUMENT);
-            legacy.struct_size = offsetof(
-                ccxml_telephony_adapter_v1, prepare_dialog_start);
+            incomplete.prepare_dialog_start = NULL;
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy,
+                .telephony = &incomplete,
                 .telephony_user = &provider,
                 .datamodel = &datamodel_adapter,
                 .datamodel_user = &datamodel};
@@ -4830,33 +4351,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("preserves the provider prefix through destroyconference") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe provider = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(
-                    ccxml_telephony_adapter_v1,
-                    prepare_destroy_conference) +
-                sizeof(legacy.prepare_destroy_conference);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<destroyconference "
-                    "conferenceid=\"'conference-42'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &provider};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("prepared dialogstart") {
@@ -5092,12 +4586,12 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires readable datamodel and appended provider capabilities") {
+        it("requires readable datamodel and provider capabilities") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_telephony_adapter_v1 legacy_provider = provider_adapter;
+            ccxml_telephony_adapter_v1 incomplete_provider = provider_adapter;
             ccxml_datamodel_adapter_v1 legacy_datamodel = datamodel_adapter;
             ccxml_session_config config;
 
@@ -5111,12 +4605,10 @@ spec("CCXML session") {
                 init_session(&session, &program, &provider),
                 CCXML_INVALID_ARGUMENT);
 
-            legacy_provider.struct_size = offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_prepared_dialog_start);
+            incomplete_provider.prepare_prepared_dialog_start = NULL;
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy_provider,
+                .telephony = &incomplete_provider,
                 .telephony_user = &provider,
                 .datamodel = &datamodel_adapter,
                 .datamodel_user = &datamodel};
@@ -5140,36 +4632,6 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("preserves the provider prefix through dialogprepare") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe provider = {.quiescent = true};
-            datamodel_probe datamodel = {0};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(
-                    ccxml_telephony_adapter_v1,
-                    prepare_dialog_prepare) +
-                sizeof(legacy.prepare_dialog_prepare);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<dialogprepare dialogid='dialog.prepared' "
-                    "src=\"'app.vxml'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &provider,
-                .datamodel = &datamodel_adapter,
-                .datamodel_user = &datamodel};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
     }
 
     group("dialogterminate") {
@@ -5397,15 +4859,13 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires its appended provider operation") {
+        it("requires its provider operation") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
+            ccxml_telephony_adapter_v1 incomplete = provider_adapter;
             ccxml_session_config config;
-            legacy.struct_size = offsetof(
-                ccxml_telephony_adapter_v1,
-                prepare_dialog_terminate);
+            incomplete.prepare_dialog_terminate = NULL;
 
             check_equal(
                 compile_program(
@@ -5414,7 +4874,7 @@ spec("CCXML session") {
                 CCXML_OK);
             config = (ccxml_session_config){
                 .program = &program,
-                .telephony = &legacy,
+                .telephony = &incomplete,
                 .telephony_user = &provider};
             check_equal(
                 ccxml_session_init(&session, &config),
@@ -5423,39 +4883,5 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("preserves the provider prefix through dialogstart") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe provider = {
-                .quiescent = true,
-                .dialog_id_result = "dialog-47",
-                .dialog_id_result_size = sizeof("dialog-47") - 1u};
-            datamodel_probe datamodel = {0};
-            ccxml_telephony_adapter_v1 legacy = provider_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(
-                    ccxml_telephony_adapter_v1,
-                    prepare_dialog_start) +
-                sizeof(legacy.prepare_dialog_start);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<dialogstart dialogid='dialog.id' "
-                    "src=\"'app.vxml'\" "
-                    "connectionid='event$.connectionid'/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &legacy,
-                .telephony_user = &provider,
-                .datamodel = &datamodel_adapter,
-                .datamodel_user = &datamodel};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
     }
 }

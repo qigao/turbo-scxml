@@ -213,7 +213,7 @@ typedef struct ccxml_datamodel_adapter_v1 {
         const char *value, size_t value_size,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operations required by readable-location programs. */
+    /** Optional operations required by readable-location programs. */
     scxml_adapter_status (*validate_readable_string_location)(
         void *user, const char *location, size_t location_size,
         const char **out_error);
@@ -225,7 +225,7 @@ typedef struct ccxml_datamodel_adapter_v1 {
     scxml_adapter_status (*read_string)(
         void *user, const char *location, size_t location_size,
         ccxml_string_view *out_value, const char **out_error);
-    /** Optional tail operations required by transition-condition programs. */
+    /** Optional operations required by transition-condition programs. */
     scxml_adapter_status (*compile_condition)(
         void *user, const char *source, size_t source_size,
         ccxml_condition *out_condition, const char **out_error);
@@ -237,7 +237,7 @@ typedef struct ccxml_datamodel_adapter_v1 {
     /** Destroy one successfully compiled condition and clear its handle. */
     void (*destroy_condition)(
         void *user, ccxml_condition *condition);
-    /** Optional tail operations required by non-empty send namelists. */
+    /** Optional operations required by non-empty send namelists. */
     scxml_adapter_status (*validate_payload_location)(
         void *user, const char *location, size_t location_size,
         const char **out_error);
@@ -249,7 +249,7 @@ typedef struct ccxml_datamodel_adapter_v1 {
     scxml_adapter_status (*read_payload)(
         void *user, const char *location, size_t location_size,
         scxml_content_view *out_value, const char **out_error);
-    /** Optional tail operations required by dynamic string expressions. */
+    /** Optional operations required by dynamic string expressions. */
     scxml_adapter_status (*compile_string_expression)(
         void *user, const char *source, size_t source_size,
         ccxml_string_expression *out_expression, const char **out_error);
@@ -301,6 +301,8 @@ void ccxml_cmeta_datamodel_destroy(ccxml_cmeta_datamodel *datamodel);
  * Close is called exactly once after attachment. Destroy remains busy until
  * is_quiescent reports that no callback can reach the borrowed session/user.
  */
+/* Exact current table; optional operations are selected by non-NULL callbacks,
+ * never by struct_size prefixes. */
 typedef struct ccxml_telephony_adapter_v1 {
     uint32_t abi_version;
     size_t struct_size;
@@ -311,50 +313,50 @@ typedef struct ccxml_telephony_adapter_v1 {
         const char **out_error);
     void (*close)(void *user);
     bool (*is_quiescent)(void *user);
-    /** Optional tail operation, required by programs containing createcall. */
+    /** Optional operation, required by programs containing createcall. */
     scxml_adapter_status (*prepare_create_call)(
         void *user,
         const ccxml_create_call_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by programs containing disconnect. */
+    /** Optional operation, required by programs containing disconnect. */
     scxml_adapter_status (*prepare_disconnect)(
         void *user,
         const ccxml_disconnect_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by programs containing reject. */
+    /** Optional operation, required by programs containing reject. */
     scxml_adapter_status (*prepare_reject)(
         void *user,
         const ccxml_reject_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by programs containing redirect. */
+    /** Optional operation, required by programs containing redirect. */
     scxml_adapter_status (*prepare_redirect)(
         void *user,
         const ccxml_redirect_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by programs containing join. */
+    /** Optional operation, required by programs containing join. */
     scxml_adapter_status (*prepare_join)(
         void *user,
         const ccxml_join_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by programs containing unjoin. */
+    /** Optional operation, required by programs containing unjoin. */
     scxml_adapter_status (*prepare_unjoin)(
         void *user,
         const ccxml_unjoin_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by programs containing merge. */
+    /** Optional operation, required by programs containing merge. */
     scxml_adapter_status (*prepare_merge)(
         void *user,
         const ccxml_merge_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
     /**
-     * Optional tail operation, required by createconference programs.
+     * Optional operation, required by createconference programs.
      * ACCEPTED must publish a nonempty borrowed identifier as well as a valid
      * ticket. The identifier remains valid until that ticket is committed or
      * discarded; the core asks its datamodel adapter to copy the identifier
@@ -366,14 +368,14 @@ typedef struct ccxml_telephony_adapter_v1 {
         ccxml_string_view *out_conference_id,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by destroyconference programs. */
+    /** Optional operation, required by destroyconference programs. */
     scxml_adapter_status (*prepare_destroy_conference)(
         void *user,
         const ccxml_destroy_conference_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
     /**
-     * Optional tail operation, required by dialogstart programs.
+     * Optional operation, required by dialogstart programs.
      * ACCEPTED must publish a nonempty borrowed identifier as well as a valid
      * ticket. The identifier remains valid until that ticket is committed or
      * discarded; the core asks its datamodel adapter to copy the identifier
@@ -385,14 +387,14 @@ typedef struct ccxml_telephony_adapter_v1 {
         ccxml_string_view *out_dialog_id,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by dialogterminate programs. */
+    /** Optional operation, required by dialogterminate programs. */
     scxml_adapter_status (*prepare_dialog_terminate)(
         void *user,
         const ccxml_dialog_terminate_request *request,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
     /**
-     * Optional tail operation, required by dialogprepare programs.
+     * Optional operation, required by dialogprepare programs.
      * ACCEPTED must publish a nonempty borrowed identifier as well as a valid
      * ticket. The identifier remains valid until that ticket is committed or
      * discarded; the core asks its datamodel adapter to copy the identifier
@@ -404,7 +406,7 @@ typedef struct ccxml_telephony_adapter_v1 {
         ccxml_string_view *out_dialog_id,
         cflow_statechart_effect_ticket *out_ticket,
         const char **out_error);
-    /** Optional tail operation, required by prepared dialogstart programs. */
+    /** Optional operation, required by prepared dialogstart programs. */
     scxml_adapter_status (*prepare_prepared_dialog_start)(
         void *user,
         const ccxml_prepared_dialog_start_request *request,

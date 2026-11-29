@@ -48,8 +48,8 @@ scxml_adapter_status (*prepare_merge)(
 `ccxml_merge_request` contains borrowed `connection_id1`/size and
 `connection_id2`/size views. They are valid only during `prepare_merge`; a
 provider retaining them must copy them before returning. A program containing
-`<merge>` requires the complete callback field and a non-NULL callback.
-Unjoin-era adapter prefixes remain valid for programs that do not use merge.
+`<merge>` requires a non-NULL callback in the exact current table.
+Programs that do not use merge may omit the callback.
 
 The callback returns the existing move-only effect ticket. Actions prepare and
 commit in document order, while failure discards prepared tickets in reverse
@@ -86,5 +86,5 @@ provider behavior remain deterministic.
 
 The slice is complete when tests prove strict syntax and retained-budget
 failures, exact source-independent request bytes, ordered commit and reverse
-rollback, session non-termination, unjoin-era prefix compatibility, required
-callback-tail validation, and a green supported build/install matrix.
+rollback, session non-termination, optional unused callbacks, required
+callback validation, and a green supported build/install matrix.

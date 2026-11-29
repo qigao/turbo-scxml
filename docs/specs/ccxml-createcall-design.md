@@ -56,13 +56,11 @@ scxml_adapter_status (*prepare_create_call)(
 
 `ccxml_create_call_request` borrows the copied destination only for the
 callback. A provider that retains it must copy it before returning. A program
-containing `<createcall>` requires this tail operation at session
-initialization. Programs using only the original action set accept the legacy
-v1 prefix ending at `is_quiescent`.
+containing `<createcall>` requires a non-NULL callback at session initialization.
+Unused optional operations may be NULL in the exact current table.
 
-The session copies only the number of adapter bytes announced by
-`struct_size`, capped at the current structure size. It never reads beyond a
-legacy prefix. `prepare_create_call` returns the same move-only effect ticket
+The session requires exact `struct_size` and copies the full admitted table.
+`prepare_create_call` returns the same move-only effect ticket
 contract as `prepare_accept`: all actions prepare in document order, commit in
 document order, and discard in reverse order after any failure. Provider
 rejection maps to `CCXML_ADAPTER_ERROR`; an incomplete accepted ticket maps to
@@ -88,6 +86,6 @@ The slice is complete when tests prove:
 3. dispatch prepares and commits the exact copied destination;
 4. mixed accept/create-call actions preserve document-order commit and
    reverse-order rollback;
-5. a legacy adapter prefix remains valid for accept-only programs;
-6. a create-call program rejects an adapter without the appended operation;
+5. non-exact adapter layouts are rejected; unused optional callbacks may be NULL;
+6. a create-call program rejects an adapter without the required operation;
 7. the full preset matrix and installed consumers remain green.

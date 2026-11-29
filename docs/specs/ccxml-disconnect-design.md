@@ -46,9 +46,8 @@ scxml_adapter_status (*prepare_disconnect)(
 
 `ccxml_disconnect_request` borrows the current event's connection identifier
 only for the callback. A provider that retains it must copy it before
-returning. A program containing `<disconnect/>` requires the complete tail
-field and a non-NULL callback. Older adapter prefixes remain valid for programs
-that do not use disconnect.
+returning. A program containing `<disconnect/>` requires a non-NULL callback in the exact current table. Programs that do not
+use disconnect may omit the callback.
 
 The callback returns the existing move-only effect ticket. Actions prepare in
 document order, commit in document order, and discard in reverse order after
@@ -85,6 +84,6 @@ The slice is complete when tests prove:
 2. dispatch prepares and commits the exact current connection identifier;
 3. a missing or malformed event connection returns `CCXML_INVALID_EVENT`;
 4. mixed actions retain document-order commit and reverse-order rollback;
-5. adapters without the appended callback remain valid for older programs;
-6. disconnect programs reject missing or truncated callback tails;
+5. unused optional callbacks may be NULL;
+6. disconnect programs reject a missing callback;
 7. the full preset matrix and installed consumers remain green.

@@ -50,8 +50,8 @@ scxml_adapter_status (*prepare_join)(
 `ccxml_join_request` contains borrowed `id1`/`id1_size` and `id2`/`id2_size`
 views. They are valid only during `prepare_join`; a provider retaining them
 must copy them before returning. A program containing `<join>` requires the
-complete callback field and a non-NULL callback. Redirect-era and older
-adapter prefixes remain valid for programs that do not use join.
+non-NULL callback in the exact current table. Programs that do not use join
+may omit the callback.
 
 The callback returns the existing move-only effect ticket. Actions prepare
 and commit in document order, while failure discards already prepared tickets
@@ -93,6 +93,6 @@ The slice is complete when tests prove:
    session active;
 5. mixed actions commit in document order and provider refusal rolls earlier
    effects back in reverse order;
-6. older adapter prefixes remain valid without join, while join programs
-   reject absent, NULL, or truncated callback tails;
+6. unused optional callbacks may be NULL, while join programs reject a missing
+   join callback;
 7. all supported presets and installed consumers remain green.
