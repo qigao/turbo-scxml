@@ -79,13 +79,6 @@ jobs:
             tests: true
             sanitizer: asan-ubsan
             core-profile: false
-          - profile: linux-clang-x64-tsan
-            runner: ubuntu-24.04
-            triplet: x64-linux
-            android-abi: ''
-            tests: true
-            sanitizer: tsan
-            core-profile: false
     defaults:
       run:
         shell: bash

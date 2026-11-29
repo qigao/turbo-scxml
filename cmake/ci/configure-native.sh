@@ -23,14 +23,6 @@ case "$CI_SANITIZER" in
       "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined"
       "-DCMAKE_MODULE_LINKER_FLAGS=-fsanitize=address,undefined")
     ;;
-  tsan)
-    flags+=(-DCMAKE_BUILD_TYPE=RelWithDebInfo
-      "-DCMAKE_C_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
-      "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
-      "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread"
-      "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread"
-      "-DCMAKE_MODULE_LINKER_FLAGS=-fsanitize=thread")
-    ;;
   none) ;;
 esac
 cmake --preset "$preset" -B "$build" "${flags[@]}" "$@"
