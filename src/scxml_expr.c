@@ -79,7 +79,10 @@ typedef enum expr_operand_kind {
     EXPR_OPERAND_SYSTEM_EVENT_INVOKE_ID,
     EXPR_OPERAND_SYSTEM_EVENT_DATA,
     EXPR_OPERAND_SYSTEM_EVENT_DATA_LOCATION,
-    EXPR_OPERAND_SYSTEM_IOPROCESSOR_LOCATION
+    EXPR_OPERAND_SYSTEM_IOPROCESSOR_LOCATION,
+    EXPR_OPERAND_CCXML_CONNECTION_ID,
+    EXPR_OPERAND_CCXML_CONFERENCE_ID,
+    EXPR_OPERAND_CCXML_DIALOG_ID
 } expr_operand_kind;
 
 typedef struct expr_token {
@@ -267,6 +270,19 @@ static bool parser_event_field_kind(
     return true;
 }
 
+static bool parser_ccxml_event_field_kind(
+    const expr_parser *parser, expr_operand_kind *out_kind) {
+    if (token_text_equal(parser, "connectionid"))
+        *out_kind = EXPR_OPERAND_CCXML_CONNECTION_ID;
+    else if (token_text_equal(parser, "conferenceid"))
+        *out_kind = EXPR_OPERAND_CCXML_CONFERENCE_ID;
+    else if (token_text_equal(parser, "dialogid"))
+        *out_kind = EXPR_OPERAND_CCXML_DIALOG_ID;
+    else
+        return false;
+    return true;
+}
+
 static uint32_t system_operand_flag(expr_operand_kind kind) {
     switch (kind) {
         case EXPR_OPERAND_SYSTEM_NAME:
@@ -295,6 +311,10 @@ static uint32_t system_operand_flag(expr_operand_kind kind) {
         case EXPR_OPERAND_SYSTEM_IOPROCESSOR_LOCATION:
         case EXPR_OPERAND_SYSTEM_IO_PROCESSORS_BOUND:
             return SCXML_EXPR_SYSTEM_IOPROCESSORS;
+        case EXPR_OPERAND_CCXML_CONNECTION_ID:
+        case EXPR_OPERAND_CCXML_CONFERENCE_ID:
+        case EXPR_OPERAND_CCXML_DIALOG_ID:
+            return CCXML_EXPR_SYSTEM_EVENT_IDS;
         default:
             return 0u;
     }
@@ -328,6 +348,15 @@ static void parser_next(expr_parser *parser) {
     if (expr_ident_start(value)) {
         while (parser->cursor < parser->source_size &&
                expr_ident_continue(parser->source[parser->cursor]))
+            ++parser->cursor;
+        /* Recognize only the standard CCXML event$ binding in its profile.
+           Do not enable '$' in arbitrary SCXML/CMeta identifiers. */
+        if ((parser->policy.allowed_system_operands &
+             CCXML_EXPR_SYSTEM_EVENT_IDS) != 0u &&
+            parser->cursor < parser->source_size &&
+            parser->source[parser->cursor] == '$' &&
+            parser->cursor - begin == sizeof("event") - 1u &&
+            memcmp(parser->source + begin, "event", sizeof("event") - 1u) == 0)
             ++parser->cursor;
         parser->token.kind = EXPR_TOKEN_IDENT;
     } else if (value >= '0' && value <= '9') {
@@ -1176,7 +1205,9 @@ static bool parser_parse_primary(expr_parser *parser, uint16_t target,
         out->kind = EXPR_VALUE_BOOL;
         return true;
     }
-    if (token_text_equal(parser, "_event")) {
+    if (token_text_equal(parser, "_event") ||
+        token_text_equal(parser, "event$")) {
+        const bool ccxml_event = token_text_equal(parser, "event$");
         const size_t event_offset = parser->token.offset;
         expr_operand operand = {0};
         uint32_t operand_index;
@@ -1185,19 +1216,21 @@ static bool parser_parse_primary(expr_parser *parser, uint16_t target,
             return parser_fail(
                 parser, SCXML_EXPR_UNKNOWN_LOCATION,
                 event_offset,
-                "SCXML expressions require an _event field");
+                "event expressions require a named field");
         }
         parser_next(parser);
         if (parser->token.kind != EXPR_TOKEN_IDENT) {
             return parser_fail(
                 parser, SCXML_EXPR_UNKNOWN_LOCATION,
                 parser->token.offset,
-                "unknown _event field");
+                "unknown event field");
         }
-        if (!parser_event_field_kind(parser, &operand.kind))
+        if (!(ccxml_event
+              ? parser_ccxml_event_field_kind(parser, &operand.kind)
+              : parser_event_field_kind(parser, &operand.kind)))
             return parser_fail(
                 parser, SCXML_EXPR_UNKNOWN_LOCATION,
-                parser->token.offset, "unknown _event field");
+                parser->token.offset, "unknown event field");
         if (!parser_allow_system_operand(
                 parser, operand.kind, event_offset))
             return false;
@@ -1649,7 +1682,8 @@ static scxml_expr_status expr_compile(
         (path_policy == SCXML_EXPR_PATH_RUNTIME_MISSING &&
          (unresolved_kind < SCXML_EXPR_VALUE_BOOL ||
           unresolved_kind > SCXML_EXPR_VALUE_STRING)) ||
-        (policy.allowed_system_operands & ~SCXML_EXPR_SYSTEM_ALL) != 0u ||
+        (policy.allowed_system_operands &
+         ~(SCXML_EXPR_SYSTEM_ALL | CCXML_EXPR_SYSTEM_EVENT_IDS)) != 0u ||
         !scxml_expr_limits_valid(&limits))
         return expr_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT,
                            0u, "invalid SCXML expression compile arguments");
@@ -2028,6 +2062,9 @@ static const scxml_expr_string_view *system_event_field_view(
         case EXPR_OPERAND_SYSTEM_EVENT_INVOKE_ID:
             return &values->event_invoke_id;
         case EXPR_OPERAND_SYSTEM_EVENT_DATA: return &values->event_data;
+        case EXPR_OPERAND_CCXML_CONNECTION_ID: return &values->ccxml_connection_id;
+        case EXPR_OPERAND_CCXML_CONFERENCE_ID: return &values->ccxml_conference_id;
+        case EXPR_OPERAND_CCXML_DIALOG_ID: return &values->ccxml_dialog_id;
         default: return NULL;
     }
 }
@@ -2218,6 +2255,9 @@ static int expr_resolve(void *user, uint32_t index, qvm_value_t *out) {
         case EXPR_OPERAND_SYSTEM_EVENT_ORIGIN:
         case EXPR_OPERAND_SYSTEM_EVENT_ORIGIN_TYPE:
         case EXPR_OPERAND_SYSTEM_EVENT_INVOKE_ID:
+        case EXPR_OPERAND_CCXML_CONNECTION_ID:
+        case EXPR_OPERAND_CCXML_CONFERENCE_ID:
+        case EXPR_OPERAND_CCXML_DIALOG_ID:
         case EXPR_OPERAND_SYSTEM_EVENT_DATA: {
             const scxml_expr_string_view *view;
             if (context->system_values == NULL) {
@@ -2237,7 +2277,9 @@ static int expr_resolve(void *user, uint32_t index, qvm_value_t *out) {
                 }
             }
             if (view->data == NULL ||
-                view->size > context->program->max_string_bytes) {
+                view->size > context->program->max_string_bytes ||
+                ((system_operand_flag(operand->kind) == CCXML_EXPR_SYSTEM_EVENT_IDS) &&
+                 (view->size == 0u || memchr(view->data, '\0', view->size) != NULL))) {
                 context->failed = true;
                 return 0;
             }

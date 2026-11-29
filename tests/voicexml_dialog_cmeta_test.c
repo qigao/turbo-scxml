@@ -335,9 +335,10 @@ static void complete(collect_probe *probe) {
 }
 
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
-typedef struct language_state { tstr id; int count; } language_state;
+typedef struct language_state { tstr id; tstr second_id; int count; } language_state;
 cmeta_reflect_value(language_state, "test.dialog.language",
     cmeta_data_field(tstr, id, CMETA_TSTR_DATA_REF, CMETA_TSTR_TYPE_REF)
+    cmeta_data_field(tstr, second_id, CMETA_TSTR_DATA_REF, CMETA_TSTR_TYPE_REF)
     cmeta_field(int, count)
 );
 typedef struct language_probe {
@@ -401,10 +402,18 @@ static void language_init(language_probe *language, dialog_probe *probe,
         "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'><eventprocessor>"
         "<transition event='go'><dialogstart dialogid='id' src=\"('app'+count+'.vxml')\" "
         "connectionid='event$.connectionid'/></transition>"
+        "<transition event='go2'><dialogstart dialogid='second_id' src=\"('app'+count+'.vxml')\" "
+        "connectionid='event$.connectionid'/></transition>"
         "<transition event='stop'><dialogterminate dialogid='id'/></transition>"
-        "<transition event='dialog.started' cond=\"event$.name === 'dialog.started'\"><accept/></transition>"
-        "<transition event='dialog.exit' cond=\"event$.name === 'dialog.exit'\"><accept/></transition>"
-        "<transition event='error.dialog.start' cond=\"event$.name === 'error.dialog.start'\"><accept/></transition>"
+        "<transition event='dialog.started' cond=\"event$.name === 'dialog.started' "
+        "&amp;&amp; event$.connectionid === 'call' "
+        "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
+        "<transition event='dialog.exit' cond=\"event$.name === 'dialog.exit' "
+        "&amp;&amp; event$.connectionid === 'call' "
+        "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
+        "<transition event='error.dialog.start' cond=\"event$.name === 'error.dialog.start' "
+        "&amp;&amp; event$.connectionid === 'call' "
+        "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
         "</eventprocessor></ccxml>";
     config->events = &sink;
     config->event_user = language;
@@ -430,16 +439,16 @@ static void language_dispatch(language_probe *probe, const char *name) {
         .connection_id = "call", .connection_id_size = 4u};
     check_equal(ccxml_session_dispatch(&probe->session, &event), CCXML_OK);
 }
-static void language_receive(language_probe *probe, const char *name, vxml_status status) {
+static void language_receive(language_probe *probe, const char *name,
+    vxml_status status, const char *expected_id) {
     check_true(probe->pending);
     check_equal(probe->name, name);
-    check_equal(probe->dialog_id, probe->state.id);
+    check_equal(probe->dialog_id, expected_id);
     check_equal(probe->connection_id, "call");
     check_equal(probe->voice_status, status);
-    /* ccxml_event currently exposes name/connection, not dialog ID or exit data.
-     * Assert manager correlation above; observe exit data at its Session owner. */
     const ccxml_event event = {.name = probe->name, .name_size = tstr_len(probe->name),
-        .connection_id = probe->connection_id, .connection_id_size = tstr_len(probe->connection_id)};
+        .connection_id = probe->connection_id, .connection_id_size = tstr_len(probe->connection_id),
+        .dialog_id = probe->dialog_id, .dialog_id_size = tstr_len(probe->dialog_id)};
     const size_t received = probe->received;
     check_equal(ccxml_session_dispatch(&probe->session, &event), CCXML_OK);
     check_equal(probe->received, received + 1u);
@@ -450,7 +459,7 @@ static void language_collect(language_probe *language, dialog_probe *probe) {
     check_not_null(language->state.id);
     check_greater(tstr_len(language->state.id), (size_t)0u);
     tick(probe);
-    language_receive(language, "dialog.started", VXML_OK);
+    language_receive(language, "dialog.started", VXML_OK, language->state.id);
     tick(probe);
     check_equal(probe->collect[0].commits, (size_t)1u);
     check_equal(probe->collect[0].bound_uri, "https://voice.example/app7.vxml");
@@ -482,6 +491,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         check_equal(vxml_document_store_destroy(&probe.store), VXML_DOCUMENT_STORE_OK);
         language_release_event(&language);
         tstr_free(language.state.id);
+        tstr_free(language.state.second_id);
         check_equal(probe.opens, probe.closes);
         check_equal(probe.script_opens, probe.script_closes);
         for (size_t i = 0u; i < probe.inits; ++i)
@@ -500,7 +510,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         check_equal(probe.collect[0].commits, (size_t)0u);
         language.full = false;
         tick(&probe);
-        language_receive(&language, "dialog.started", VXML_OK);
+        language_receive(&language, "dialog.started", VXML_OK, language.state.id);
         tick(&probe);
         check_equal(probe.collect[0].bound_uri, "https://voice.example/app7.vxml");
         check_equal(probe.collect[0].commits, (size_t)1u);
@@ -522,7 +532,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         vxml_dialog_manager_stats stats = {0};
         check_true(vxml_dialog_manager_get_stats(&probe.manager, &stats));
         check_equal(stats.active, (size_t)0u);
-        language_receive(&language, "dialog.exit", VXML_OK);
+        language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
         check_equal(language.received, (size_t)2u);
         check_equal(language.published, (size_t)2u);
         check_equal(probe.collect[0].cancels, (size_t)0u);
@@ -537,7 +547,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         language_collect(&language, &probe);
         complete(&probe.collect[0]);
         tick(&probe);
-        language_receive(&language, "dialog.exit", VXML_OK);
+        language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
         check_equal(probe.last_exit_value, (int64_t)13);
         check_equal(probe.script_opens, (size_t)1u);
         check_equal(probe.script_closes, (size_t)1u);
@@ -548,7 +558,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         language_collect(&language, &probe);
         complete(&probe.collect[0]);
         tick(&probe);
-        language_receive(&language, "error.dialog.start", VXML_SEMANTIC_ERROR);
+        language_receive(&language, "error.dialog.start", VXML_SEMANTIC_ERROR, language.state.id);
         check_equal(probe.script_opens, (size_t)1u);
         check_equal(probe.script_closes, (size_t)1u);
         check_equal(language.received, (size_t)2u);
@@ -561,7 +571,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         language_dispatch(&language, "stop");
         check_equal(probe.collect[0].barriers, (size_t)0u);
         tick(&probe);
-        language_receive(&language, "dialog.exit", VXML_OK);
+        language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[0].cancels, (size_t)1u);
         check_equal(probe.script_opens, (size_t)0u);
@@ -577,13 +587,47 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         check_equal(language.published, (size_t)1u);
         check_equal(language.received, (size_t)0u);
         check_equal(probe.script_opens, (size_t)1u);
-        language_receive(&language, "dialog.started", VXML_OK);
+        language_receive(&language, "dialog.started", VXML_OK, language.state.id);
         tick(&probe);
-        language_receive(&language, "dialog.exit", VXML_OK);
+        language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
         check_equal(language.published, (size_t)2u);
         check_equal(language.received, (size_t)2u);
         check_equal(probe.script_opens, (size_t)1u);
         check_equal(probe.last_exit_value, (int64_t)49);
+    }
+    it("correlates two live dialogs on one connection through actual CCXML conditions") {
+        language_collect(&language, &probe);
+        language_dispatch(&language, "go2");
+        check_not_null(language.state.second_id);
+        check_not_equal(language.state.id, language.state.second_id);
+        tick(&probe);
+        language_receive(&language, "dialog.started", VXML_OK, language.state.second_id);
+        tick(&probe); /* first dialog remains waiting */
+        tick(&probe); /* second dialog prepares collect */
+        check_equal(probe.inits, (size_t)2u);
+        check_equal(probe.collect[0].commits, (size_t)1u);
+        check_equal(probe.collect[1].commits, (size_t)1u);
+
+        const ccxml_event foreign = {.name = "dialog.exit",
+            .name_size = sizeof("dialog.exit") - 1u,
+            .connection_id = "call", .connection_id_size = 4u,
+            .dialog_id = "foreign", .dialog_id_size = sizeof("foreign") - 1u};
+        check_equal(ccxml_session_dispatch(&language.session, &foreign), CCXML_OK);
+        check_equal(language.received, (size_t)2u);
+
+        complete(&probe.collect[1]);
+        tick(&probe); /* first dialog still awaits its own terminal */
+        tick(&probe);
+        language_receive(&language, "dialog.exit", VXML_OK, language.state.second_id);
+        check_equal(probe.collect[0].barriers, (size_t)0u);
+        check_equal(probe.collect[1].barriers, (size_t)1u);
+        complete(&probe.collect[0]);
+        tick(&probe);
+        language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
+        check_equal(language.published, (size_t)4u);
+        check_equal(language.received, (size_t)4u);
+        check_equal(probe.script_opens, (size_t)2u);
+        check_equal(probe.script_closes, (size_t)2u);
     }
     it("quiesces pending media when the owning CCXML Session closes") {
         language_collect(&language, &probe);

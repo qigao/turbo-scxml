@@ -2358,7 +2358,10 @@ ccxml_status ccxml_session_dispatch(
     ccxml_status status;
     if (impl == NULL || event == NULL || event->name == NULL ||
         event->name_size == 0u ||
-        (event->connection_id == NULL && event->connection_id_size != 0u)) {
+        (event->connection_id == NULL && event->connection_id_size != 0u) ||
+        (event->dialog_id_size != 0u &&
+         (event->dialog_id == NULL ||
+          memchr(event->dialog_id, '\0', event->dialog_id_size) != NULL))) {
         return CCXML_INVALID_ARGUMENT;
     }
     if (impl->closed || impl->terminated) return CCXML_CLOSED;

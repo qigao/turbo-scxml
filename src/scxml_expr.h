@@ -56,10 +56,12 @@ enum {
     SCXML_EXPR_SYSTEM_EVENT_INVOKE_ID = UINT32_C(1) << 8u,
     SCXML_EXPR_SYSTEM_EVENT_DATA = UINT32_C(1) << 9u,
     SCXML_EXPR_SYSTEM_IOPROCESSORS = UINT32_C(1) << 10u,
-    SCXML_EXPR_SYSTEM_ALL = (UINT32_C(1) << 11u) - UINT32_C(1)
+    SCXML_EXPR_SYSTEM_ALL = (UINT32_C(1) << 11u) - UINT32_C(1),
+    /* Explicit CCXML-only event$ identity projection, never in SCXML ALL. */
+    CCXML_EXPR_SYSTEM_EVENT_IDS = UINT32_C(1) << 11u
 };
 
-/** Private compile-time allowlist for SCXML-only expression constructs. */
+/** Private compile-time allowlist for profile-specific expression constructs. */
 typedef struct scxml_expr_compile_policy {
     uint32_t allowed_system_operands;
     bool allow_in;
@@ -85,6 +87,9 @@ typedef struct scxml_expr_system_values {
     scxml_expr_string_view event_origin_type;
     scxml_expr_string_view event_invoke_id;
     scxml_expr_string_view event_data;
+    scxml_expr_string_view ccxml_connection_id;
+    scxml_expr_string_view ccxml_conference_id;
+    scxml_expr_string_view ccxml_dialog_id;
     /** Optional owned event object described by its event-specific root schema. */
     const cmeta_data_desc *event_data_schema;
     const void *event_data_object;

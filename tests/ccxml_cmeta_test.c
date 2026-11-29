@@ -1223,9 +1223,11 @@ spec("CCXML CMeta datamodel") {
         ccxml_string_view value = {0};
         const ccxml_datamodel_adapter_v1 *adapter =
             ccxml_cmeta_datamodel_adapter();
-        const ccxml_event event = {
+        ccxml_event event = {
             .name = "connection.alerting",
-            .name_size = sizeof("connection.alerting") - 1u};
+            .name_size = sizeof("connection.alerting") - 1u,
+            .dialog_id = "dialog-42", .dialog_id_size = sizeof("dialog-42") - 1u,
+            .connection_id = "call-1", .connection_id_size = sizeof("call-1") - 1u};
         const char *error = NULL;
 
         check_equal(
@@ -1239,6 +1241,20 @@ spec("CCXML CMeta datamodel") {
                 &datamodel, &expression, &event, &value, &error),
             SCXML_ADAPTER_ACCEPTED);
         check_equal(value.data, "connection.alerting");
+        adapter->destroy_string_expression(&datamodel, &expression);
+        check_equal(adapter->compile_string_expression(
+            &datamodel, "event$.dialogid", sizeof("event$.dialogid") - 1u,
+            &expression, &error), SCXML_ADAPTER_ACCEPTED);
+        check_equal(adapter->evaluate_string_expression(
+            &datamodel, &expression, &event, &value, &error),
+            SCXML_ADAPTER_ACCEPTED);
+        check_equal(value.data, "dialog-42");
+        event.dialog_id = NULL;
+        event.dialog_id_size = 0u;
+        check_equal(adapter->evaluate_string_expression(
+            &datamodel, &expression, &event, &value, &error),
+            SCXML_ADAPTER_ERROR_EXECUTION);
+        check_null(value.data);
         adapter->destroy_string_expression(&datamodel, &expression);
         ccxml_cmeta_datamodel_destroy(&datamodel);
     }
@@ -2319,7 +2335,8 @@ spec("CCXML CMeta datamodel") {
             "</transition><transition event='connection.connected'>"
             "<dialogstart prepareddialogid='dialog.id' "
             "connectionid='event$.connectionid'/>"
-            "</transition><transition event='dialog.stop'>"
+            "</transition><transition event='dialog.stop' "
+            "cond=\"event$.dialogid == dialog.id &amp;&amp; event$.connectionid == 'call-e2e'\">"
             "<dialogterminate dialogid='dialog.id'/>"
             "</transition></eventprocessor></ccxml>";
         ccxml_program program = {0};
@@ -2338,9 +2355,13 @@ spec("CCXML CMeta datamodel") {
             .name_size = sizeof("connection.connected") - 1u,
             .connection_id = "call-e2e",
             .connection_id_size = sizeof("call-e2e") - 1u};
-        const ccxml_event stop_event = {
+        ccxml_event stop_event = {
             .name = "dialog.stop",
-            .name_size = sizeof("dialog.stop") - 1u};
+            .name_size = sizeof("dialog.stop") - 1u,
+            .connection_id = "call-e2e",
+            .connection_id_size = sizeof("call-e2e") - 1u,
+            .dialog_id = "wrong",
+            .dialog_id_size = sizeof("wrong") - 1u};
 
         check_equal(
             ccxml_compile(
@@ -2369,6 +2390,10 @@ spec("CCXML CMeta datamodel") {
             ccxml_session_dispatch(&session, &connected_event), CCXML_OK);
         check_equal(provider.started_prepared_dialog_id, "prepared-e2e");
         check_equal(provider.dialog_connection_id, "call-e2e");
+        check_equal(ccxml_session_dispatch(&session, &stop_event), CCXML_OK);
+        check_equal(provider.commit_count, (size_t)2);
+        stop_event.dialog_id = "prepared-e2e";
+        stop_event.dialog_id_size = sizeof("prepared-e2e") - 1u;
         check_equal(
             ccxml_session_dispatch(&session, &stop_event), CCXML_OK);
         check_equal(provider.terminated_dialog_id, "prepared-e2e");

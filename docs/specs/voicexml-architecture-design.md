@@ -753,12 +753,18 @@ termination explicitly handles `connection.disconnect.hangup` in the VoiceXML
 document. Session close quiesces the media producer before cancellation.
 
 This is in-tree integration evidence, not an installed combined API or a generic
-event transport. The current `ccxml_event` ABI exposes event name and connection
-identity but no dialog ID or VoiceXML exit payload. Tests verify the dialog ID
-against the CCXML-owned assignment at the manager sink and observe exit data
-through the existing VoiceXML Session API; they do not claim those values reach
-the CCXML datamodel. Broader CCXML dialog-event payload support remains outside
-this fixture's demonstrated surface.
+event transport. The canonical `ccxml_event` now carries an independent borrowed
+dialog ID. CCXML QuickJS projects it as `event$.dialogid`; the native CMeta
+expression profile admits the CCXML-only identity fields `event$.dialogid`,
+`event$.connectionid` and `event$.conferenceid` without extending SCXML's
+`_event` surface. QuickJS represents absent IDs as undefined; native typed
+string reads of absent IDs fail explicitly. The bounded owner-local inbox
+copies manager event identity before returning and dispatches after manager
+progress. The two-dialog test uses the same connection and completes the
+dialogs in reverse order. See [CCXML 1.0 §7.3](https://www.w3.org/TR/ccxml/#Events)
+and #353. VoiceXML exit data still remains at its Session owner; typed
+`dialog.exit` values and the standard named exit-variable handoff are not
+implemented by this identity slice.
 
 Rejected alternatives are a second JavaScript FIA, which would duplicate the
 state machine and media ownership, and an unconditional QuickJS dependency in
