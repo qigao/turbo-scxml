@@ -3,6 +3,7 @@
 
 #include <http_client/http.h>
 #include <http_server/http.h>
+#include <chttp_app/dispatch.h>
 #include <scxml/scxml.h>
 
 #include <stddef.h>
@@ -60,6 +61,8 @@ typedef struct scxml_chttp_processor_config_v1 {
     uint32_t abi_version;
     size_t struct_size;
     chttp_server_config server;
+    /* One App worker owns the shared bounded ingress decode scratch. */
+    chttp_worker_config ingress_workers;
     chttp_client_config client;
     const char *advertised_authority;
     const char *base_path;

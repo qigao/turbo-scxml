@@ -1,7 +1,7 @@
 #include "chttp_event_io_internal.h"
 #include "scxml_analyze.h"
 
-#include <salts/error_codes.h>
+#include <core/error_codes.h>
 
 #include <ctype.h>
 #include <string.h>
@@ -73,20 +73,20 @@ static unsigned int mailbox_status_to_http(cflow_mailbox_status status) {
 
 static int reply_without_binding(
     scxml_chttp_processor_impl *processor,
-    chttp_server_response *response, unsigned int status) {
+    const chttp_invocation *invocation, unsigned int status) {
     int result;
-    result = chttp_server_reply(response, status, NULL, NULL, 0u);
-    cmeta_mutex_lock(&processor->lock);
+    result = chttp_invocation_respond(invocation, status, NULL, NULL, 0u);
+    sync_mutex_lock(&processor->lock);
     ++processor->ingress_rejected;
-    cmeta_mutex_unlock(&processor->lock);
+    sync_mutex_unlock(&processor->lock);
     return result;
 }
 
-static int ingress_handler(
-    void *user, const chttp_server_request_view *request,
-    chttp_server_response *response) {
-    scxml_chttp_processor_impl *processor =
-        (scxml_chttp_processor_impl *)user;
+CHTTP_ACTION(scxml_chttp_ingress_action);
+int scxml_chttp_ingress_action(void *self, const chttp_invocation *invocation) {
+    scxml_chttp_app_receiver *receiver = self;
+    scxml_chttp_processor_impl *processor = receiver->user;
+    const chttp_server_request_view *request = chttp_invocation_request(invocation);
     scxml_chttp_binding_impl *binding = NULL;
     scxml_session *session = NULL;
     const scxml_program *program = NULL;
@@ -112,16 +112,16 @@ static int ingress_handler(
     size_t index;
     int reply_status;
 
-    if (processor == NULL || request == NULL || response == NULL)
+    if (processor == NULL || request == NULL)
         return SALTS_EINVAL;
     endpoint = chttp_server_request_param(request, "endpoint");
-    cmeta_mutex_lock(&processor->lock);
+    sync_mutex_lock(&processor->lock);
     ++processor->ingress_requests;
-    cmeta_mutex_unlock(&processor->lock);
+    sync_mutex_unlock(&processor->lock);
     if (endpoint == NULL)
-        return reply_without_binding(processor, response, 404u);
+        return reply_without_binding(processor, invocation, 404u);
     endpoint_size = strlen(endpoint);
-    cmeta_mutex_lock(&processor->lock);
+    sync_mutex_lock(&processor->lock);
     for (index = 0u; index < processor->config.endpoint_capacity; ++index) {
         scxml_chttp_endpoint_row *row = &processor->endpoints[index];
         if (row->binding != NULL &&
@@ -132,20 +132,20 @@ static int ingress_handler(
         }
     }
     if (binding == NULL) {
-        cmeta_mutex_unlock(&processor->lock);
-        return reply_without_binding(processor, response, 404u);
+        sync_mutex_unlock(&processor->lock);
+        return reply_without_binding(processor, invocation, 404u);
     }
     if (binding->state != SCXML_CHTTP_BINDING_ACTIVE ||
         binding->session == NULL || binding->program == NULL) {
-        cmeta_mutex_unlock(&processor->lock);
-        return reply_without_binding(processor, response, 410u);
+        sync_mutex_unlock(&processor->lock);
+        return reply_without_binding(processor, invocation, 410u);
     }
     ++binding->active_callbacks;
     session = binding->session;
     program = binding->program;
     decode = binding->decode;
     decode_user = binding->decode_user;
-    cmeta_mutex_unlock(&processor->lock);
+    sync_mutex_unlock(&processor->lock);
 
     (void)program;
     content_type = chttp_server_request_header(request, "Content-Type");
@@ -176,7 +176,7 @@ static int ingress_handler(
         ingress.entries = form.entries;
         ingress.entry_count = form.entry_count;
     }
-    if (!scxml_analyze_is_xml_nmtoken((salts_xml_string_view){
+    if (!scxml_analyze_is_xml_nmtoken((xml_string_view){
             event_name, event_name_size})) {
         http_status = 400u;
         goto reply;
@@ -204,9 +204,9 @@ static int ingress_handler(
             session, event_name, event_name_size, &metadata));
 
 reply:
-    reply_status = chttp_server_reply(
-        response, http_status, NULL, NULL, 0u);
-    cmeta_mutex_lock(&processor->lock);
+    reply_status = chttp_invocation_respond(
+        invocation, http_status, NULL, NULL, 0u);
+    sync_mutex_lock(&processor->lock);
     if (http_status == 204u)
         ++processor->ingress_admitted;
     else
@@ -215,15 +215,14 @@ reply:
         --binding->active_callbacks;
     else
         ++processor->invariant_failures;
-    cmeta_cond_broadcast(&processor->wake);
-    cmeta_mutex_unlock(&processor->lock);
+    sync_cond_broadcast(&processor->wake);
+    sync_mutex_unlock(&processor->lock);
     return reply_status;
 }
 
-int scxml_chttp_ingress_register(scxml_chttp_processor_impl *processor) {
-    if (processor == NULL || processor->route_path == NULL)
-        return SALTS_EINVAL;
-    return chttp_server_post(
-        &processor->server, processor->route_path,
-        ingress_handler, processor);
+int scxml_chttp_ingress_init(scxml_chttp_processor_impl *processor) {
+    processor->ingress_action = (chttp_action)CHTTP_POST(
+        processor->route_path, scxml_chttp_ingress_action);
+    return scxml_chttp_app_init(&processor->server, &processor->config.server,
+        &processor->config.ingress_workers, processor, &processor->ingress_action, 1u);
 }

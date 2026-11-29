@@ -18,8 +18,8 @@ suite("SCXML typed immutable AST") {
             "<state id='ready'><onentry><log label='boot'>hello</log>"
             "</onentry><transition event='go' target='done'/></state>"
             "<final id='done'/></scxml>";
-        salts_xml_document document = {0};
-        salts_xml_diagnostic xml_diagnostic = {0};
+        xml_document document = {0};
+        xml_diagnostic xml_diagnostic = {0};
         scxml_ast ast = {0};
         scxml_diagnostic diagnostic = {0};
         const scxml_ast_node *root;
@@ -29,15 +29,15 @@ suite("SCXML typed immutable AST") {
         const scxml_ast_node *transition;
         const scxml_ast_node *final_state;
         const scxml_ast_attribute *attribute;
-        check_equal(salts_xml_parse(
+        check_equal(xml_parse(
                         &document, source, sizeof(source) - 1u, NULL,
                         &xml_diagnostic),
                     SALTS_XML_OK);
         check_equal(scxml_ast_build(
-                        &ast, salts_xml_document_root(&document), NULL,
+                        &ast, xml_document_root(&document), NULL,
                         &diagnostic),
                     SCXML_OK);
-        salts_xml_document_destroy(&document);
+        xml_document_destroy(&document);
 
         check_equal(scxml_ast_node_count(&ast), (size_t)7u);
         check_equal(scxml_ast_root(&ast), (scxml_ast_node_id)0u);
@@ -88,43 +88,43 @@ suite("SCXML typed immutable AST") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0'>"
             "<state id='a'/><state id='b'/></scxml>";
-        salts_xml_document document = {0};
-        salts_xml_diagnostic xml_diagnostic = {0};
+        xml_document document = {0};
+        xml_diagnostic xml_diagnostic = {0};
         scxml_ast ast = {0};
         scxml_diagnostic diagnostic = {0};
         scxml_ast_limits limits = scxml_ast_default_limits();
         limits.max_nodes = 2u;
-        check_equal(salts_xml_parse(
+        check_equal(xml_parse(
                         &document, source, sizeof(source) - 1u, NULL,
                         &xml_diagnostic),
                     SALTS_XML_OK);
         check_equal(scxml_ast_build(
-                        &ast, salts_xml_document_root(&document), &limits,
+                        &ast, xml_document_root(&document), &limits,
                         &diagnostic),
                     SCXML_LIMIT_EXCEEDED);
         check_null(ast.impl);
         check_equal(diagnostic.status, SCXML_LIMIT_EXCEEDED);
-        salts_xml_document_destroy(&document);
+        xml_document_destroy(&document);
     }
 
     it("rejects a root outside the SCXML namespace") {
         static const char source[] =
             "<scxml xmlns='urn:not-scxml' version='1.0'/>";
-        salts_xml_document document = {0};
-        salts_xml_diagnostic xml_diagnostic = {0};
+        xml_document document = {0};
+        xml_diagnostic xml_diagnostic = {0};
         scxml_ast ast = {0};
         scxml_diagnostic diagnostic = {0};
-        check_equal(salts_xml_parse(
+        check_equal(xml_parse(
                         &document, source, sizeof(source) - 1u, NULL,
                         &xml_diagnostic),
                     SALTS_XML_OK);
         check_equal(scxml_ast_build(
-                        &ast, salts_xml_document_root(&document), NULL,
+                        &ast, xml_document_root(&document), NULL,
                         &diagnostic),
                     SCXML_INVALID_NAMESPACE);
         check_null(ast.impl);
         check_equal(diagnostic.status, SCXML_INVALID_NAMESPACE);
-        salts_xml_document_destroy(&document);
+        xml_document_destroy(&document);
     }
 
     it("retains non-element children and serialized inline content") {
@@ -133,8 +133,8 @@ suite("SCXML typed immutable AST") {
             "<state id='ready'><!--note--><onentry><log>hello</log>"
             "</onentry></state><content><p xmlns='urn:payload'>x&amp;y</p>"
             "</content></scxml>";
-        salts_xml_document document = {0};
-        salts_xml_diagnostic xml_diagnostic = {0};
+        xml_document document = {0};
+        xml_diagnostic xml_diagnostic = {0};
         scxml_ast ast = {0};
         scxml_diagnostic diagnostic = {0};
         const scxml_ast_node *root;
@@ -144,15 +144,15 @@ suite("SCXML typed immutable AST") {
         const scxml_ast_node *log;
         const scxml_ast_node *text_node;
         const scxml_ast_node *content;
-        check_equal(salts_xml_parse(
+        check_equal(xml_parse(
                         &document, source, sizeof(source) - 1u, NULL,
                         &xml_diagnostic),
                     SALTS_XML_OK);
         check_equal(scxml_ast_build(
-                        &ast, salts_xml_document_root(&document), NULL,
+                        &ast, xml_document_root(&document), NULL,
                         &diagnostic),
                     SCXML_OK);
-        salts_xml_document_destroy(&document);
+        xml_document_destroy(&document);
 
         root = scxml_ast_node_at(&ast, scxml_ast_root(&ast));
         state = scxml_ast_node_at(&ast, root->first_child);

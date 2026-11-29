@@ -1,9 +1,9 @@
 #include <scxml/component.h>
 #include <voicexml/dialog_manager.h>
 #include <cflow/actor.h>
-#include <salts/clock.h>
-#include <salts/thread.h>
-#include <tstr.h>
+#include <core/clock.h>
+#include <threads/threads.h>
+#include <core/tstr.h>
 #include <tinytest.h>
 
 #include <stdatomic.h>
@@ -31,17 +31,17 @@ typedef struct voice_resource_state {
     size_t close_count;
     size_t outstanding;
     cmeta_object_interface_provider interfaces;
-    salts_component_provider_binding binding;
-    salts_component_deployment deployment;
+    salts_configurator_provider_binding binding;
+    salts_configurator_deployment deployment;
 } voice_resource_state;
 
 typedef struct voice_generation {
-    salts_component_plugin_generation generation;
-    salts_component_deployment deployments[1];
-    salts_component_instance instances[1];
-    salts_component_dependency dependencies[1];
+    salts_service_host_generation generation;
+    salts_configurator_deployment deployments[1];
+    salts_configurator_instance instances[1];
+    salts_configurator_dependency dependencies[1];
     size_t activation_order[1];
-    salts_component_plugin_module modules[1];
+    salts_service_host_module modules[1];
 } voice_generation;
 
 typedef struct voice_resource_borrow {
@@ -118,9 +118,9 @@ static cmeta_status voice_component_project(
     return CMETA_OK;
 }
 
-static cmeta_status SALTS_COMPONENT_CALL voice_component_create(
+static cmeta_status SALTS_CONFIGURATOR_CALL voice_component_create(
     void *context, const cmeta_data_desc *config_desc,
-    const void *config_value, const salts_component_dependency *dependencies,
+    const void *config_value, const salts_configurator_dependency *dependencies,
     size_t dependency_count, cmeta_object_ref *out) {
     voice_resource_state *state = (voice_resource_state *)context;
     (void)dependencies;
@@ -141,27 +141,27 @@ static void voice_resource_init(
         sizeof(cmeta_object_interface_provider),
         state, voice_component_project
     };
-    state->binding = (salts_component_provider_binding){
-        sizeof(salts_component_provider_binding),
-        SALTS_COMPONENT_PROVIDER_BINDING_ABI_VERSION,
+    state->binding = (salts_configurator_provider_binding){
+        sizeof(salts_configurator_provider_binding),
+        SALTS_CONFIGURATOR_PROVIDER_BINDING_ABI_VERSION,
         cmeta_component_meta(VoiceComponentResourceFixture),
         state, &state->interfaces, voice_component_create,
         NULL, NULL
     };
-    state->deployment = (salts_component_deployment){
+    state->deployment = (salts_configurator_deployment){
         &state->binding, NULL, NULL
     };
 }
 
-static salts_component_plugin_status voice_generation_build(
+static salts_service_host_status voice_generation_build(
     voice_generation *g, voice_resource_state *state, uint64_t generation_id) {
-    const salts_component_plugin_generation_storage storage = {
+    const salts_service_host_generation_storage storage = {
         g->deployments, 1u, g->instances, 1u, g->dependencies, 1u,
         g->activation_order, 1u, g->modules, 1u
     };
     memset(g, 0, sizeof(*g));
     g->deployments[0] = state->deployment;
-    return salts_component_plugin_generation_build(
+    return salts_service_host_generation_build(
         &g->generation, generation_id, NULL, &storage,
         g->deployments, 1u, NULL, 0u, NULL, 0u);
 }
@@ -171,15 +171,15 @@ static salts_component_plugin_status voice_generation_build(
 static bool voice_resource_bind(
     voice_resource_borrow *borrow, scxml_component_scope *scope,
     const char *component_id) {
-    salts_component_service service = {0};
+    salts_configurator_service service = {0};
     cmeta_status projection;
     if (borrow == NULL || scope == NULL || !scope->live ||
         component_id == NULL || component_id[0] == '\0') return false;
     memset(borrow, 0, sizeof(*borrow));
-    if (salts_component_plugin_scope_find_service_from(
-            &scope->component_scope, component_id,
+    if (salts_service_host_scope_find_service_from(
+            &scope->service_scope, component_id,
             scxml_text_resource_provider_interface(), &service) !=
-        SALTS_COMPONENT_PLUGIN_OK)
+        SALTS_SERVICE_HOST_OK)
         return false;
     projection = scxml_text_resource_provider_borrow_from_object(
         service.object, service.interfaces, &borrow->provider);
@@ -434,29 +434,29 @@ static ccxml_status voice_controller_dispatch(
  * loaded Plugin DSO; only the Salts Plugin runtime owns module unload. */
 #define VOICE_DSO_COMPONENT "VoiceComponentDsoFixture"
 
-static salts_component_plugin_status voice_dso_generation_build(
+static salts_service_host_status voice_dso_generation_build(
     voice_generation *g, cmeta_plugin_registry *registry,
     cmeta_plugin_ref plugin, uint64_t generation_id) {
-    const salts_component_plugin_generation_storage storage = {
+    const salts_service_host_generation_storage storage = {
         g->deployments, 1u, g->instances, 1u, g->dependencies, 1u,
         g->activation_order, 1u, g->modules, 1u
     };
-    const salts_component_plugin_source source = {
+    const salts_service_host_source source = {
         plugin, "component-provider", NULL, NULL
     };
     memset(g, 0, sizeof(*g));
-    return salts_component_plugin_generation_build(
+    return salts_service_host_generation_build(
         &g->generation, generation_id, registry, &storage,
         NULL, 0u, &source, 1u, NULL, 0u);
 }
 
 static int voice_dso_marker(const scxml_component_scope *scope) {
-    salts_component_service service = {0};
+    salts_configurator_service service = {0};
     if (scope == NULL || !scope->live ||
-        salts_component_plugin_scope_find_service_from(
-            &scope->component_scope, VOICE_DSO_COMPONENT,
+        salts_service_host_scope_find_service_from(
+            &scope->service_scope, VOICE_DSO_COMPONENT,
             scxml_text_resource_provider_interface(), &service) !=
-            SALTS_COMPONENT_PLUGIN_OK ||
+            SALTS_SERVICE_HOST_OK ||
         service.object == NULL ||
         !cmeta_data_desc_equal(service.object->data, &cmeta_data_int))
         return -1;
@@ -490,9 +490,9 @@ typedef struct voice_actor_probe {
 
 static void voice_actor_check_owner(voice_actor_probe *probe) {
     if ((probe->owner_thread != NULL &&
-         probe->owner_thread != cmeta_thread_current_token()) ||
+         probe->owner_thread != sync_thread_current_token()) ||
         (probe->forbidden_thread != NULL &&
-         probe->forbidden_thread == cmeta_thread_current_token()))
+         probe->forbidden_thread == sync_thread_current_token()))
         atomic_store(&probe->wrong_owner, true);
 }
 
@@ -516,13 +516,13 @@ static bool voice_actor_progress(
     }
     if (probe->gate_before_ready) {
         const uint64_t deadline =
-            cmeta_monotonic_ms() + UINT64_C(5000);
+            monotonic_ms() + UINT64_C(5000);
         atomic_store_explicit(
             &probe->gate_entered, true, memory_order_release);
         while (!atomic_load_explicit(
                    &probe->gate_release, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline)
-            cmeta_sleep_ms(1u);
+               monotonic_ms() < deadline)
+            sleep_ms(1u);
         if (!atomic_load_explicit(
                 &probe->gate_release, memory_order_acquire)) {
             *out_error = "VoiceXML DSO Host Actor gate timed out";
@@ -576,7 +576,7 @@ static void voice_actor_on_done(void *user) {
 typedef struct voice_actor_owner_fixture {
     voice_resource_state resource;
     voice_generation generation;
-    salts_component_plugin_runtime runtime;
+    salts_service_host_runtime runtime;
     scxml_component_scope scope;
     voice_resource_borrow document;
     vxml_dialog_manager manager;
@@ -624,7 +624,7 @@ static bool voice_actor_owner_init(voice_actor_owner_fixture *f) {
         .connection_id = connection,
         .connection_id_size = sizeof(connection) - 1u
     };
-    salts_component_plugin_generation *previous = NULL;
+    salts_service_host_generation *previous = NULL;
     ccxml_string_view dialog = {0};
     cflow_statechart_effect_ticket ticket = {0};
     cflow_actor_config config = {0};
@@ -633,12 +633,12 @@ static bool voice_actor_owner_init(voice_actor_owner_fixture *f) {
 
     voice_resource_init(&f->resource, 100, source);
     if (voice_generation_build(&f->generation, &f->resource, UINT64_C(41)) !=
-        SALTS_COMPONENT_PLUGIN_OK) return false;
-    if (salts_component_plugin_runtime_init(&f->runtime) !=
-        SALTS_COMPONENT_PLUGIN_OK) return false;
-    if (salts_component_plugin_runtime_publish(
+        SALTS_SERVICE_HOST_OK) return false;
+    if (salts_service_host_runtime_init(&f->runtime) !=
+        SALTS_SERVICE_HOST_OK) return false;
+    if (salts_service_host_runtime_publish(
             &f->runtime, &f->generation.generation, &previous) !=
-        SALTS_COMPONENT_PLUGIN_OK) return false;
+        SALTS_SERVICE_HOST_OK) return false;
     if (scxml_component_scope_acquire(&f->scope, &f->runtime) !=
         SCXML_COMPONENT_OK) return false;
     if (!voice_resource_bind(&f->document, &f->scope, VOICE_STATIC_COMPONENT))
@@ -669,7 +669,7 @@ static bool voice_actor_owner_init(voice_actor_owner_fixture *f) {
     f->probe.generation_id = UINT64_C(41);
     f->probe.expected_control = 41;
     f->probe.check_generation = true;
-    f->probe.owner_thread = cmeta_thread_current_token();
+    f->probe.owner_thread = sync_thread_current_token();
     if (cflow_machine_build(&f->machine, &definition) != CFLOW_MACHINE_OK)
         return false;
     if (!cflow_executor_owner_init_with_capacity(&f->executor, 8u, NULL, NULL))
@@ -694,7 +694,7 @@ static bool voice_actor_owner_init(voice_actor_owner_fixture *f) {
 
 static bool voice_actor_owner_cleanup(voice_actor_owner_fixture *f) {
     bool ok = true;
-    salts_component_plugin_generation *previous = NULL;
+    salts_service_host_generation *previous = NULL;
     /* Destruction runs on the owner and settles queued executor work before
        any callback context, DialogManager or Component borrow is released. */
     cflow_actor_destroy(&f->actor);
@@ -712,28 +712,28 @@ static bool voice_actor_owner_cleanup(voice_actor_owner_fixture *f) {
     if (f->scope.live)
         ok = scxml_component_scope_release(&f->scope) == SCXML_COMPONENT_OK && ok;
     if (f->runtime.initialized && f->runtime.current != NULL)
-        ok = salts_component_plugin_runtime_close(&f->runtime, &previous) ==
-             SALTS_COMPONENT_PLUGIN_OK && ok;
-    if (f->generation.generation.state == SALTS_COMPONENT_PLUGIN_GENERATION_DRAINING)
-        ok = salts_component_plugin_generation_drain(
-            &f->runtime, &f->generation.generation) == SALTS_COMPONENT_PLUGIN_OK && ok;
-    else if (f->generation.generation.state == SALTS_COMPONENT_PLUGIN_GENERATION_BUILT)
-        ok = salts_component_plugin_generation_discard(&f->generation.generation) ==
-             SALTS_COMPONENT_PLUGIN_OK && ok;
+        ok = salts_service_host_runtime_close(&f->runtime, &previous) ==
+             SALTS_SERVICE_HOST_OK && ok;
+    if (f->generation.generation.state == SALTS_SERVICE_HOST_GENERATION_DRAINING)
+        ok = salts_service_host_generation_drain(
+            &f->runtime, &f->generation.generation) == SALTS_SERVICE_HOST_OK && ok;
+    else if (f->generation.generation.state == SALTS_SERVICE_HOST_GENERATION_BUILT)
+        ok = salts_service_host_generation_discard(&f->generation.generation) ==
+             SALTS_SERVICE_HOST_OK && ok;
     if (f->runtime.initialized)
-        ok = salts_component_plugin_runtime_destroy(&f->runtime) ==
-             SALTS_COMPONENT_PLUGIN_OK && ok;
+        ok = salts_service_host_runtime_destroy(&f->runtime) ==
+             SALTS_SERVICE_HOST_OK && ok;
     return ok;
 }
 
 static bool voice_actor_owner_settle(voice_actor_owner_fixture *f) {
-    const uint64_t deadline = cmeta_monotonic_ms() + UINT64_C(5000);
-    while (cmeta_monotonic_ms() < deadline) {
+    const uint64_t deadline = monotonic_ms() + UINT64_C(5000);
+    while (monotonic_ms() < deadline) {
         cflow_actor_state state = cflow_actor_current_state(&f->actor);
         if ((state == CFLOW_ACTOR_STATE_STOPPED || state == CFLOW_ACTOR_STATE_FAILED) &&
             cflow_executor_pending(&f->executor) == 0u)
             return true;
-        if (!cflow_executor_run_one(&f->executor)) cmeta_sleep_ms(1u);
+        if (!cflow_executor_run_one(&f->executor)) sleep_ms(1u);
     }
     return false;
 }
@@ -748,9 +748,9 @@ static bool voice_actor_owner_settle(voice_actor_owner_fixture *f) {
  * that configuration. This test must not suppress or claim to fix it. */
 typedef struct voice_actor_generation_publish {
     voice_actor_probe *gate;
-    salts_component_plugin_runtime *runtime;
+    salts_service_host_runtime *runtime;
     voice_generation *generations;
-    salts_component_plugin_generation **previous;
+    salts_service_host_generation **previous;
     cmeta_plugin_registry *registry;
     cmeta_plugin_ref old_plugin;
     scxml_component_scope *new_scope;
@@ -775,26 +775,26 @@ static void voice_publish_while_host_actor_paused(void *user) {
     uint64_t deadline;
 
     if (ctx == NULL || ctx->gate == NULL) return;
-    deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+    deadline = monotonic_ms() + UINT64_C(5000);
     while (!atomic_load_explicit(
                &ctx->gate->gate_entered, memory_order_acquire) &&
-           cmeta_monotonic_ms() < deadline)
-        cmeta_sleep_ms(1u);
+           monotonic_ms() < deadline)
+        sleep_ms(1u);
     if (!atomic_load_explicit(
             &ctx->gate->gate_entered, memory_order_acquire)) {
         outcome = -1;
         goto finished;
     }
-    if (salts_component_plugin_runtime_publish(
+    if (salts_service_host_runtime_publish(
             ctx->runtime, &ctx->generations[1].generation,
-            ctx->previous) != SALTS_COMPONENT_PLUGIN_OK ||
+            ctx->previous) != SALTS_SERVICE_HOST_OK ||
         *ctx->previous != &ctx->generations[0].generation) {
         outcome = -2;
         goto finished;
     }
-    if (salts_component_plugin_generation_drain(
+    if (salts_service_host_generation_drain(
             ctx->runtime, &ctx->generations[0].generation) !=
-            SALTS_COMPONENT_PLUGIN_BUSY ||
+            SALTS_SERVICE_HOST_BUSY ||
         cmeta_plugin_registry_unload(
             ctx->registry, ctx->old_plugin) != CMETA_PLUGIN_BUSY) {
         outcome = -3;
@@ -961,8 +961,8 @@ spec("VoiceXML/CCXML Component resource generation") {
         static const char connection[] = "actor-call";
         voice_resource_state resource = {0};
         voice_generation generation = {0};
-        salts_component_plugin_runtime runtime = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
         scxml_component_scope scope = {0};
         voice_resource_borrow document = {0};
         vxml_dialog_manager manager = {0};
@@ -1022,12 +1022,12 @@ spec("VoiceXML/CCXML Component resource generation") {
         voice_resource_init(&resource, 100, source);
         check_equal(voice_generation_build(
             &generation, &resource, UINT64_C(41)),
-            SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_init(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+            SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
             &runtime, &generation.generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &scope, &runtime), SCXML_COMPONENT_OK);
@@ -1055,7 +1055,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         atomic_init(&probe.dones, 0);
         atomic_init(&probe.last_message, -1);
         probe.manager = &manager;
-        probe.owner_thread = cmeta_thread_current_token();
+        probe.owner_thread = sync_thread_current_token();
 
         check_equal(cflow_machine_build(
             &machine, &definition), CFLOW_MACHINE_OK);
@@ -1095,12 +1095,12 @@ spec("VoiceXML/CCXML Component resource generation") {
             &producer, &control), CFLOW_ACTOR_SEND_FULL);
         check_equal(resource.open_count, (size_t)0u);
 
-        deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+        deadline = monotonic_ms() + UINT64_C(5000);
         while ((atomic_load(&probe.values) < 1 ||
                 atomic_load(&probe.actions) < 1) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             if (!cflow_executor_run_one(&actor_executor))
-                cmeta_sleep_ms(1u);
+                sleep_ms(1u);
         }
         check_equal(atomic_load(&probe.actions), 1);
         check_equal(atomic_load(&probe.values), 1);
@@ -1118,12 +1118,12 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(actor_stats.machine.pending, (size_t)0u);
 
         check_equal(cflow_actor_request_stop(&actor), CFLOW_ACTOR_OK);
-        deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+        deadline = monotonic_ms() + UINT64_C(5000);
         while (cflow_actor_current_state(&actor) !=
                    CFLOW_ACTOR_STATE_STOPPED &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             if (!cflow_executor_run_one(&actor_executor))
-                cmeta_sleep_ms(1u);
+                sleep_ms(1u);
         }
         check_equal(cflow_actor_current_state(
             &actor), CFLOW_ACTOR_STATE_STOPPED);
@@ -1143,13 +1143,13 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(upstream.close_count, (size_t)1u);
         check_equal(scxml_component_scope_release(&scope),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &generation.generation);
-        check_equal(salts_component_plugin_generation_drain(
-            &runtime, &generation.generation), SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_destroy(
-            &runtime), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_generation_drain(
+            &runtime, &generation.generation), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_destroy(
+            &runtime), SALTS_SERVICE_HOST_OK);
     }
 
     it("retains old DSO resource through an in-flight Host Actor while a new dialog generation starts") {
@@ -1164,8 +1164,8 @@ spec("VoiceXML/CCXML Component resource generation") {
         cmeta_plugin_registry registry = {0};
         cmeta_plugin_ref plugins[2] = {{0}, {0}};
         voice_generation generations[2] = {{0}, {0}};
-        salts_component_plugin_runtime runtime = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
         scxml_component_scope scopes[2] = {{0}, {0}};
         voice_resource_borrow documents[2] = {{0}, {0}};
         vxml_dialog_manager managers[2] = {{0}, {0}};
@@ -1178,7 +1178,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         cflow_actor_ref old_ref = {0};
         voice_actor_probe probe = {0};
         voice_actor_generation_publish handoff = {0};
-        cmeta_thread_t publish_thread = {0};
+        sync_thread_t publish_thread = {0};
         cflow_machine_action_binding binding = {
             300u, voice_actor_progress, &probe
         };
@@ -1237,13 +1237,13 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(voice_dso_generation_build(
                 &generations[i], &registry, plugins[i],
                 UINT64_C(51) + (uint64_t)i),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_init(&runtime),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
             &runtime, &generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &scopes[0], &runtime), SCXML_COMPONENT_OK);
@@ -1278,7 +1278,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         probe.expected_control = 51;
         probe.check_generation = true;
         probe.gate_before_ready = true;
-        probe.owner_thread = cmeta_thread_current_token();
+        probe.owner_thread = sync_thread_current_token();
 
         check_equal(cflow_machine_build(
             &machine, &definition), CFLOW_MACHINE_OK);
@@ -1320,7 +1320,7 @@ spec("VoiceXML/CCXML Component resource generation") {
             .new_request = &next_request
         };
         atomic_init(&handoff.outcome, 0);
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &publish_thread, voice_publish_while_host_actor_paused,
             &handoff), 0);
 
@@ -1330,14 +1330,14 @@ spec("VoiceXML/CCXML Component resource generation") {
            old control callback, which returns to its ORIGINAL DSO Scope.
            A bounded gate and the publisher's unconditional gate release
            guarantee that either path fails visibly rather than hanging. */
-        deadline = cmeta_monotonic_ms() + UINT64_C(7000);
+        deadline = monotonic_ms() + UINT64_C(7000);
         while ((atomic_load(&probe.actions) != 1 ||
                 atomic_load(&probe.values) != 1) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             if (!cflow_executor_run_one(&executor))
-                cmeta_sleep_ms(1u);
+                sleep_ms(1u);
         }
-        check_equal(cmeta_thread_join(&publish_thread), 0);
+        check_equal(sync_thread_join(&publish_thread), 0);
         check_equal(atomic_load_explicit(
             &handoff.outcome, memory_order_acquire), 1);
         check_true(atomic_load_explicit(
@@ -1366,12 +1366,12 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(stats.machine.completed, UINT64_C(1));
 
         check_equal(cflow_actor_request_stop(&actor), CFLOW_ACTOR_OK);
-        deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+        deadline = monotonic_ms() + UINT64_C(5000);
         while (cflow_actor_current_state(&actor) !=
                    CFLOW_ACTOR_STATE_STOPPED &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             if (!cflow_executor_run_one(&executor))
-                cmeta_sleep_ms(1u);
+                sleep_ms(1u);
         }
         check_equal(cflow_actor_current_state(
             &actor), CFLOW_ACTOR_STATE_STOPPED);
@@ -1395,9 +1395,9 @@ spec("VoiceXML/CCXML Component resource generation") {
         voice_manager_close_destroy(&managers[0], &upstream[0]);
         check_equal(scxml_component_scope_release(&scopes[0]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &runtime, &generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_request_stop(
             &registry, plugins[0]), CMETA_PLUGIN_OK);
         check_equal(cmeta_plugin_registry_poll_quiescent(
@@ -1411,16 +1411,16 @@ spec("VoiceXML/CCXML Component resource generation") {
         voice_manager_close_destroy(&managers[1], &upstream[1]);
         check_equal(scxml_component_scope_release(&scopes[1]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &generations[1].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &runtime, &generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(runtime.attached_generations, (size_t)0u);
         check_equal(runtime.active_scopes, (size_t)0u);
-        check_equal(salts_component_plugin_runtime_destroy(
-            &runtime), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_destroy(
+            &runtime), SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_request_stop(
             &registry, plugins[1]), CMETA_PLUGIN_OK);
         quiescent = false;
@@ -1441,8 +1441,8 @@ spec("VoiceXML/CCXML Component resource generation") {
         static const char call_next[] = "call-next";
         voice_resource_state states[2] = {{0}, {0}};
         voice_generation generations[2] = {{0}, {0}};
-        salts_component_plugin_runtime runtime = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
         scxml_component_scope scopes[2] = {{0}, {0}};
         voice_resource_borrow documents[2] = {{0}, {0}};
         vxml_dialog_manager managers[2] = {{0}, {0}};
@@ -1475,15 +1475,15 @@ spec("VoiceXML/CCXML Component resource generation") {
         voice_resource_init(&states[1], 200, source_next);
         check_equal(voice_generation_build(
             &generations[0], &states[0], UINT64_C(11)),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(voice_generation_build(
             &generations[1], &states[1], UINT64_C(12)),
-            SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_init(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+            SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
             &runtime, &generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &scopes[0], &runtime), SCXML_COMPONENT_OK);
@@ -1519,13 +1519,13 @@ spec("VoiceXML/CCXML Component resource generation") {
         /* Replacement publication moves only Component selection. The
            old DialogManager's prepared Program and original gN Scope remain
            intact; a pending old dialog is not migrated to the new provider. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &runtime, &generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &generations[0].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &runtime, &generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_equal(scxml_component_scope_acquire(
             &scopes[1], &runtime), SCXML_COMPONENT_OK);
         check_true(voice_resource_bind(&documents[1], &scopes[1],
@@ -1553,17 +1553,17 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(events[0].names[2], "dialog.exit");
         check_equal(states[0].open_count, (size_t)1u);
         check_equal(states[1].open_count, (size_t)0u);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &runtime, &generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
 
         voice_manager_close_destroy(&managers[0], &upstream[0]);
         check_equal(upstream[0].close_count, (size_t)1u);
         check_equal(scxml_component_scope_release(&scopes[0]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &runtime, &generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
 
         /* Fresh dialog binds gN+1 after gN has fully drained. Native
            VoiceXML/CCXML execution is unchanged and remains manager-owned. */
@@ -1587,23 +1587,23 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(upstream[1].close_count, (size_t)1u);
         check_equal(scxml_component_scope_release(&scopes[1]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &generations[1].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &runtime, &generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(runtime.attached_generations, (size_t)0u);
         check_equal(runtime.active_scopes, (size_t)0u);
-        check_equal(salts_component_plugin_runtime_destroy(
-            &runtime), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_destroy(
+            &runtime), SALTS_SERVICE_HOST_OK);
     }
 
     group("CCXML controllers across Component publication") {
         static cmeta_plugin_registry registry;
         static cmeta_plugin_ref plugins[2];
         static voice_generation generations[2];
-        static salts_component_plugin_runtime runtime;
+        static salts_service_host_runtime runtime;
         static scxml_component_scope scopes[2];
         static voice_resource_borrow documents[2];
         static vxml_dialog_manager managers[2];
@@ -1614,7 +1614,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         before_each() {
             const char *paths[] = {VOICE_RESOURCE_DSO_ONE, VOICE_RESOURCE_DSO_TWO};
             const cmeta_plugin_registry_config registry_conf = {.capacity = 2u};
-            salts_component_plugin_generation *previous = NULL;
+            salts_service_host_generation *previous = NULL;
             size_t i;
 
             memset(&registry, 0, sizeof(registry));
@@ -1638,13 +1638,13 @@ spec("VoiceXML/CCXML Component resource generation") {
                 check_equal(voice_dso_generation_build(
                     &generations[i], &registry, plugins[i],
                     UINT64_C(21) + (uint64_t)i),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
             }
-            check_equal(salts_component_plugin_runtime_init(&runtime),
-                        SALTS_COMPONENT_PLUGIN_OK);
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_init(&runtime),
+                        SALTS_SERVICE_HOST_OK);
+            check_equal(salts_service_host_runtime_publish(
                 &runtime, &generations[0].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_null(previous);
             check_equal(scxml_component_scope_acquire(
                 &scopes[0], &runtime), SCXML_COMPONENT_OK);
@@ -1659,7 +1659,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         }
 
         after_each() {
-            salts_component_plugin_generation *previous = NULL;
+            salts_service_host_generation *previous = NULL;
             size_t i;
             for (i = 0u; i < 2u; ++i) {
                 upstream[i].quiescent = true;
@@ -1674,19 +1674,19 @@ spec("VoiceXML/CCXML Component resource generation") {
                     check_equal(scxml_component_scope_release(&scopes[i]), SCXML_COMPONENT_OK);
             }
             if (runtime.initialized && runtime.current != NULL)
-                check_equal(salts_component_plugin_runtime_close(&runtime, &previous),
-                            SALTS_COMPONENT_PLUGIN_OK);
+                check_equal(salts_service_host_runtime_close(&runtime, &previous),
+                            SALTS_SERVICE_HOST_OK);
             for (i = 0u; i < 2u; ++i) {
-                if (generations[i].generation.state == SALTS_COMPONENT_PLUGIN_GENERATION_DRAINING)
-                    check_equal(salts_component_plugin_generation_drain(
-                        &runtime, &generations[i].generation), SALTS_COMPONENT_PLUGIN_OK);
-                else if (generations[i].generation.state == SALTS_COMPONENT_PLUGIN_GENERATION_BUILT)
-                    check_equal(salts_component_plugin_generation_discard(
-                        &generations[i].generation), SALTS_COMPONENT_PLUGIN_OK);
+                if (generations[i].generation.state == SALTS_SERVICE_HOST_GENERATION_DRAINING)
+                    check_equal(salts_service_host_generation_drain(
+                        &runtime, &generations[i].generation), SALTS_SERVICE_HOST_OK);
+                else if (generations[i].generation.state == SALTS_SERVICE_HOST_GENERATION_BUILT)
+                    check_equal(salts_service_host_generation_discard(
+                        &generations[i].generation), SALTS_SERVICE_HOST_OK);
             }
             if (runtime.initialized)
-                check_equal(salts_component_plugin_runtime_destroy(&runtime),
-                            SALTS_COMPONENT_PLUGIN_OK);
+                check_equal(salts_service_host_runtime_destroy(&runtime),
+                            SALTS_SERVICE_HOST_OK);
             if (registry.impl != NULL) {
                 for (i = 0u; i < 2u; ++i) {
                     bool quiescent = false;
@@ -1702,7 +1702,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         }
 
         it("retries only the old terminal Event while a new generation starts independently") {
-            salts_component_plugin_generation *previous = NULL;
+            salts_service_host_generation *previous = NULL;
             vxml_dialog_manager_stats stats = {0};
             size_t progressed = 0u;
             events[0].full = true;
@@ -1717,9 +1717,9 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(voice_dso_marker(&scopes[0]), 111);
             check_false(documents[0].active);
 
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_publish(
                 &runtime, &generations[1].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_true(previous == &generations[0].generation);
             check_equal(scxml_component_scope_acquire(
                 &scopes[1], &runtime), SCXML_COMPONENT_OK);
@@ -1744,8 +1744,8 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(stats.active, (size_t)1u);
             check_equal(stats.event_pending, (size_t)1u);
             check_equal(voice_dso_marker(&scopes[0]), 111);
-            check_equal(salts_component_plugin_generation_drain(
-                &runtime, &generations[0].generation), SALTS_COMPONENT_PLUGIN_BUSY);
+            check_equal(salts_service_host_generation_drain(
+                &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
 
             events[0].full = false;
             check_equal(vxml_dialog_manager_run_ready(
@@ -1766,7 +1766,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         }
 
         it("cleans the old dialog on controller close while its terminal Event remains blocked") {
-            salts_component_plugin_generation *previous = NULL;
+            salts_service_host_generation *previous = NULL;
             vxml_dialog_manager_stats stats = {0};
             size_t progressed = 0u;
             events[0].full = true;
@@ -1777,9 +1777,9 @@ spec("VoiceXML/CCXML Component resource generation") {
                 &managers[0], 1u, &progressed), VXML_DIALOG_MANAGER_EVENT_FULL);
             check_equal(events[0].count, (size_t)1u);
             check_equal(events[0].names[0], "dialog.started");
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_publish(
                 &runtime, &generations[1].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_true(previous == &generations[0].generation);
 
             check_equal(ccxml_session_destroy(&controllers[0].session), CCXML_BUSY);
@@ -1804,17 +1804,17 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(ccxml_session_destroy(&controllers[0].session), CCXML_OK);
             voice_manager_close_destroy(&managers[0], &upstream[0]);
             check_equal(upstream[0].close_count, (size_t)1u);
-            check_equal(salts_component_plugin_generation_drain(
-                &runtime, &generations[0].generation), SALTS_COMPONENT_PLUGIN_BUSY);
+            check_equal(salts_service_host_generation_drain(
+                &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
             check_equal(scxml_component_scope_release(&scopes[0]), SCXML_COMPONENT_OK);
-            check_equal(salts_component_plugin_generation_drain(
-                &runtime, &generations[0].generation), SALTS_COMPONENT_PLUGIN_OK);
+            check_equal(salts_service_host_generation_drain(
+                &runtime, &generations[0].generation), SALTS_SERVICE_HOST_OK);
         }
 
         it("restores the old prepared Program when a later action rejects start or terminate") {
             static const char *const rejected_events[] = {
                 "start-fail", "terminate-fail"};
-            salts_component_plugin_generation *previous = NULL;
+            salts_service_host_generation *previous = NULL;
             vxml_dialog_manager_stats stats = {0};
             size_t progressed = 0u;
             size_t i;
@@ -1825,9 +1825,9 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(events[0].count, (size_t)1u);
             check_equal(events[0].names[0], "dialog.prepared");
             check_equal(voice_dso_marker(&scopes[0]), 111);
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_publish(
                 &runtime, &generations[1].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_true(previous == &generations[0].generation);
 
             for (i = 0u; i < sizeof(rejected_events) / sizeof(rejected_events[0]); ++i) {
@@ -1845,8 +1845,8 @@ spec("VoiceXML/CCXML Component resource generation") {
                 check_equal(events[0].count, (size_t)1u);
                 check_equal(controllers[0].dialog_id, events[0].dialog_ids[0]);
                 check_equal(voice_dso_marker(&scopes[0]), 111);
-                check_equal(salts_component_plugin_generation_drain(
-                    &runtime, &generations[0].generation), SALTS_COMPONENT_PLUGIN_BUSY);
+                check_equal(salts_service_host_generation_drain(
+                    &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
             }
 
             check_equal(voice_controller_dispatch(&controllers[0], "start"), CCXML_OK);
@@ -1865,7 +1865,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         }
 
         it("preserves the committed dialog ID when a later action discards its replacement") {
-            salts_component_plugin_generation *previous = NULL;
+            salts_service_host_generation *previous = NULL;
             vxml_dialog_manager_stats stats = {0};
             size_t progressed = 0u;
 
@@ -1875,9 +1875,9 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(events[0].count, (size_t)2u);
             check_equal(controllers[0].dialog_id, events[0].dialog_ids[0]);
             check_equal(voice_dso_marker(&scopes[0]), 111);
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_publish(
                 &runtime, &generations[1].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_true(previous == &generations[0].generation);
 
             check_equal(voice_controller_dispatch(&controllers[0], "prepare-fail"),
@@ -1907,12 +1907,12 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(events[0].names[2], "dialog.prepared");
             check_equal(events[0].dialog_ids[2], controllers[0].dialog_id);
             check_equal(voice_dso_marker(&scopes[0]), 122);
-            check_equal(salts_component_plugin_generation_drain(
-                &runtime, &generations[0].generation), SALTS_COMPONENT_PLUGIN_BUSY);
+            check_equal(salts_service_host_generation_drain(
+                &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
         }
 
         it("dispatches real CCXML prepare start and terminate while retaining the original DSO generation") {
-            salts_component_plugin_generation *previous = NULL;
+            salts_service_host_generation *previous = NULL;
             size_t progressed = 0u;
             bool quiescent = false;
 
@@ -1925,13 +1925,13 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(voice_dso_marker(&scopes[0]), 100);
             check_equal(events[0].count, (size_t)0u);
 
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_publish(
                 &runtime, &generations[1].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_true(previous == &generations[0].generation);
-            check_equal(salts_component_plugin_generation_drain(
+            check_equal(salts_service_host_generation_drain(
                 &runtime, &generations[0].generation),
-                SALTS_COMPONENT_PLUGIN_BUSY);
+                SALTS_SERVICE_HOST_BUSY);
             check_equal(cmeta_plugin_registry_unload(
                 &registry, plugins[0]), CMETA_PLUGIN_BUSY);
             check_equal(scxml_component_scope_acquire(
@@ -2001,13 +2001,13 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(ccxml_session_destroy(&controllers[0].session), CCXML_OK);
             voice_manager_close_destroy(&managers[0], &upstream[0]);
             check_equal(upstream[0].close_count, (size_t)1u);
-            check_equal(salts_component_plugin_generation_drain(
-                &runtime, &generations[0].generation), SALTS_COMPONENT_PLUGIN_BUSY);
+            check_equal(salts_service_host_generation_drain(
+                &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
             check_equal(scxml_component_scope_release(&scopes[0]),
                         SCXML_COMPONENT_OK);
-            check_equal(salts_component_plugin_generation_drain(
+            check_equal(salts_service_host_generation_drain(
                 &runtime, &generations[0].generation),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_equal(cmeta_plugin_registry_request_stop(
                 &registry, plugins[0]), CMETA_PLUGIN_OK);
             quiescent = false;
@@ -2038,16 +2038,16 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(upstream[1].close_count, (size_t)1u);
             check_equal(scxml_component_scope_release(&scopes[1]),
                         SCXML_COMPONENT_OK);
-            check_equal(salts_component_plugin_runtime_close(
-                &runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+            check_equal(salts_service_host_runtime_close(
+                &runtime, &previous), SALTS_SERVICE_HOST_OK);
             check_true(previous == &generations[1].generation);
-            check_equal(salts_component_plugin_generation_drain(
+            check_equal(salts_service_host_generation_drain(
                 &runtime, &generations[1].generation),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_equal(runtime.attached_generations, (size_t)0u);
             check_equal(runtime.active_scopes, (size_t)0u);
-            check_equal(salts_component_plugin_runtime_destroy(
-                &runtime), SALTS_COMPONENT_PLUGIN_OK);
+            check_equal(salts_service_host_runtime_destroy(
+                &runtime), SALTS_SERVICE_HOST_OK);
             check_equal(cmeta_plugin_registry_request_stop(
                 &registry, plugins[1]), CMETA_PLUGIN_OK);
             quiescent = false;

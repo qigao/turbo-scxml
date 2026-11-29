@@ -2,7 +2,7 @@
 #define TURBO_SCXML_COMPONENT_H
 
 #include <scxml/provider.h>
-#include <salts/component_plugin.h>
+#include <cmeta/service_host.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -22,7 +22,7 @@ typedef enum scxml_component_status {
 } scxml_component_status;
 
 typedef struct scxml_component_scope {
-    salts_component_plugin_scope component_scope;
+    salts_service_host_scope service_scope;
     uint64_t generation_id;
     size_t binding_count;
     bool live;
@@ -46,7 +46,7 @@ const char *scxml_component_status_string(scxml_component_status status);
 
 scxml_component_status scxml_component_scope_acquire(
     scxml_component_scope *scope,
-    salts_component_plugin_runtime *runtime);
+    salts_service_host_runtime *runtime);
 
 scxml_component_status scxml_component_scope_release(
     scxml_component_scope *scope);

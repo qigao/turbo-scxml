@@ -2,7 +2,7 @@
 #define TURBO_SCXML_HOST_ROUTER_H
 
 #include <scxml/scxml.h>
-#include <salts/error_codes.h>
+#include <core/error_codes.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

@@ -1,9 +1,9 @@
 #include <scxml/cnet_ingress.h>
 
 #include <cflow/executor.h>
-#include <salts/clock.h>
-#include <salts/error_codes.h>
-#include <salts/thread.h>
+#include <core/clock.h>
+#include <core/error_codes.h>
+#include <threads/threads.h>
 #include <tinytest.h>
 
 #include <stdbool.h>
@@ -64,7 +64,7 @@ static void block_session_fifo_executor(void *user) {
     ingress_fifo_gate *gate = (ingress_fifo_gate *)user;
     atomic_store_explicit(&gate->entered, true, memory_order_release);
     while (!atomic_load_explicit(&gate->release, memory_order_acquire))
-        cmeta_thread_yield();
+        sync_thread_yield();
 }
 
 spec("Owner-driven CNet to SCXML Event ingress") {
@@ -159,8 +159,8 @@ spec("Owner-driven CNet to SCXML Event ingress") {
             .on_state = sender_state, .user = &probe
         };
         check_equal(cnet_connect(&sender, &options, &outgoing), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
-        while (!probe.connected && cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
+        while (!probe.connected && monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
         }
         check_true(probe.connected);
@@ -171,11 +171,11 @@ spec("Owner-driven CNet to SCXML Event ingress") {
         check_equal(cnet_listener_accept(
             &listener, &receiver, &incoming_observer, &incoming), SALTS_OK);
         check_equal(scxml_cnet_ingress_bind(&ingress, incoming), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
+        deadline = monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_ingress_get_stats(&ingress, &stats));
-        } while (!stats.connected && cmeta_monotonic_ms() < deadline);
+        } while (!stats.connected && monotonic_ms() < deadline);
         check_true(stats.connected);
 
         check_equal(scxml_cnet_ingress_arm(&ingress), SALTS_OK);
@@ -201,10 +201,10 @@ spec("Owner-driven CNet to SCXML Event ingress") {
         check_equal(cflow_executor_try_post(
             &executor, block_session_fifo_executor, &gate),
             CFLOW_ADMISSION_ACCEPTED);
-        deadline = cmeta_monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
+        deadline = monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
         while (!atomic_load_explicit(&gate.entered, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline)
-            cmeta_thread_yield();
+               monotonic_ms() < deadline)
+            sync_thread_yield();
         check_true(atomic_load_explicit(
             &gate.entered, memory_order_acquire));
         check_equal(scxml_session_try_send_named_with_metadata(
@@ -221,8 +221,8 @@ spec("Owner-driven CNet to SCXML Event ingress") {
         check_equal(cnet_send_buffer(&sender, outgoing, buffer), SALTS_OK);
         mem_buffer_release(buffer);
 
-        deadline = cmeta_monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
-        while (stats.pending == 0u && cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
+        while (stats.pending == 0u && monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_ingress_get_stats(&ingress, &stats));
@@ -268,9 +268,9 @@ spec("Owner-driven CNet to SCXML Event ingress") {
         check_equal(scxml_cnet_ingress_destroy(&ingress), SALTS_EBUSY);
         check_equal(cnet_close(&receiver, incoming), SALTS_OK);
         check_equal(cnet_close(&sender, outgoing), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
+        deadline = monotonic_ms() + CNET_SCXML_TIMEOUT_MS;
         while (!scxml_cnet_ingress_is_quiescent(&ingress) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
         }

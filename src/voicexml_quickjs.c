@@ -473,7 +473,7 @@ static vxml_status validate_dynamic_scripts(
 static void quickjs_compile_diagnostic(
     vxml_diagnostic *diagnostic,
     vxml_status status,
-    salts_xml_location location,
+    xml_location location,
     const char *message) {
     if (diagnostic == NULL) return;
     memset(diagnostic, 0, sizeof(*diagnostic));
@@ -501,10 +501,10 @@ static vxml_status validate_data_rows(
         return impl->data_row_count == 0u
             ? VXML_OK : VXML_INVALID_CONTRACT;
     if (impl->data_row_count > options->max_data_rows) {
-        const salts_xml_location location =
+        const xml_location location =
             impl->data_row_count != 0u && impl->data_rows != NULL
                 ? impl->data_rows[options->max_data_rows].location
-                : (salts_xml_location){0};
+                : (xml_location){0};
         quickjs_compile_diagnostic(
             diagnostic, VXML_LIMIT_EXCEEDED, location,
             "VoiceXML data row count exceeds max_data_rows");
@@ -699,7 +699,7 @@ static vxml_status validate_data_rows(
                 diagnostic, VXML_INVALID_STRUCTURE,
                 action->data_index < impl->data_row_count
                     ? impl->data_rows[action->data_index].location
-                    : (salts_xml_location){0},
+                    : (xml_location){0},
                 "VoiceXML executable data action is invalid");
             return VXML_INVALID_STRUCTURE;
         }
@@ -1867,7 +1867,7 @@ vxml_status vxml_compile_quickjs_script_profile(
         if (!quickjs_cmeta_state_lifecycle_supported(active.root)) {
             quickjs_compile_diagnostic(
                 diagnostic, VXML_INVALID_CONTRACT,
-                (salts_xml_location){0},
+                (xml_location){0},
                 "VoiceXML QuickJS CMeta root lacks an owning snapshot lifecycle");
             vxml_program_destroy(out);
             return VXML_INVALID_CONTRACT;
@@ -1875,7 +1875,7 @@ vxml_status vxml_compile_quickjs_script_profile(
         if (active.root->storage_type->size > active.max_snapshot_bytes) {
             quickjs_compile_diagnostic(
                 diagnostic, VXML_LIMIT_EXCEEDED,
-                (salts_xml_location){0},
+                (xml_location){0},
                 "VoiceXML QuickJS CMeta root exceeds max_snapshot_bytes");
             vxml_program_destroy(out);
             return VXML_LIMIT_EXCEEDED;

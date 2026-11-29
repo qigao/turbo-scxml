@@ -40,7 +40,7 @@ static void check_empty_failure(
 
 static void check_empty_failure_at(
     const char *source, vxml_status expected,
-    salts_xml_location expected_location) {
+    xml_location expected_location) {
     vxml_program program = {(void *)(uintptr_t)1u};
     vxml_diagnostic diagnostic = {0};
 
@@ -56,7 +56,7 @@ static void check_empty_failure_at(
 
 static void check_byte_failure_location(
     const char *source, size_t source_size,
-    salts_xml_location expected_location,
+    xml_location expected_location,
     const char *expected_message) {
     vxml_program program = {(void *)(uintptr_t)1u};
     vxml_diagnostic diagnostic = {0};
@@ -77,14 +77,14 @@ static void check_byte_failure_at(
     const char *expected_message) {
     check_byte_failure_location(
         source, source_size,
-        (salts_xml_location){
+        (xml_location){
             expected_offset, 1u, (uint32_t)(expected_offset + 1u)},
         expected_message);
 }
 
 static void check_input_limit_failure_location(
     const char *source, size_t max_input_bytes,
-    salts_xml_location expected_location) {
+    xml_location expected_location) {
     vxml_limits limits = vxml_default_limits();
     vxml_program program = {(void *)(uintptr_t)1u};
     vxml_diagnostic diagnostic = {0};
@@ -754,22 +754,22 @@ spec("VoiceXML program compiler") {
 
             check_byte_failure_location(
                 lf_source, sizeof(lf_source) - 1u,
-                (salts_xml_location){2u, 2u, 1u}, "XML character");
+                (xml_location){2u, 2u, 1u}, "XML character");
             check_byte_failure_location(
                 crlf_source, sizeof(crlf_source) - 1u,
-                (salts_xml_location){3u, 2u, 1u}, "XML character");
+                (xml_location){3u, 2u, 1u}, "XML character");
             check_byte_failure_location(
                 cr_source, sizeof(cr_source) - 1u,
-                (salts_xml_location){2u, 2u, 1u}, "XML character");
+                (xml_location){2u, 2u, 1u}, "XML character");
         }
 
         it("normalizes XML line endings in input-limit diagnostics") {
             check_input_limit_failure_location(
-                "x\nY", 2u, (salts_xml_location){2u, 2u, 1u});
+                "x\nY", 2u, (xml_location){2u, 2u, 1u});
             check_input_limit_failure_location(
-                "x\r\nY", 3u, (salts_xml_location){3u, 2u, 1u});
+                "x\r\nY", 3u, (xml_location){3u, 2u, 1u});
             check_input_limit_failure_location(
-                "x\rY", 2u, (salts_xml_location){2u, 2u, 1u});
+                "x\rY", 2u, (xml_location){2u, 2u, 1u});
         }
 
         it("maps unsupported XML declarations to unsupported feature") {
@@ -932,19 +932,19 @@ spec("VoiceXML program compiler") {
                 "  <form xmlns='urn:foreign'><block/></form>\n"
                 "</vxml>",
                 VXML_UNSUPPORTED_FEATURE,
-                (salts_xml_location){59u, 2u, 3u});
+                (xml_location){59u, 2u, 3u});
             check_empty_failure_at(
                 "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>\n"
                 "  <form x:id='main' xmlns:x='urn:f'><block/></form>\n"
                 "</vxml>",
                 VXML_UNSUPPORTED_FEATURE,
-                (salts_xml_location){65u, 2u, 9u});
+                (xml_location){65u, 2u, 9u});
             check_empty_failure_at(
                 "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>\n"
                 "  <form><block>text</block></form>\n"
                 "</vxml>",
                 VXML_INVALID_STRUCTURE,
-                (salts_xml_location){72u, 2u, 16u});
+                (xml_location){72u, 2u, 16u});
         }
     }
 

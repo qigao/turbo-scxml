@@ -3,7 +3,7 @@
 
 #include <cnet/cnet.h>
 #include <scxml/scxml.h>
-#include <salts/error_codes.h>
+#include <core/error_codes.h>
 
 #include <stdbool.h>
 #include <stddef.h>

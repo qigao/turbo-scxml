@@ -30,7 +30,7 @@ typedef enum ccxml_status {
 } ccxml_status;
 
 typedef struct ccxml_limits {
-    salts_xml_limits xml;
+    xml_limits xml;
     size_t max_transitions;
     size_t max_actions;
     /** Retained string budget; also bounds each dynamic send name/type result. */
@@ -43,7 +43,7 @@ typedef struct ccxml_limits {
 
 typedef struct ccxml_diagnostic {
     ccxml_status status;
-    salts_xml_location location;
+    xml_location location;
     char message[CCXML_DIAGNOSTIC_CAPACITY];
 } ccxml_diagnostic;
 

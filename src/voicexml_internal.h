@@ -39,7 +39,7 @@ typedef struct vxml_action_row {
     size_t script_srcexpr_size;
     const char *script_charset;
     size_t script_charset_size;
-    salts_xml_location script_location;
+    xml_location script_location;
     size_t data_index;
 } vxml_action_row;
 
@@ -80,7 +80,7 @@ typedef struct vxml_data_row {
     size_t namelist_size;
     size_t namelist_count;
     vxml_data_fetch_policy fetch_policy;
-    salts_xml_location location;
+    xml_location location;
 } vxml_data_row;
 
 typedef struct vxml_block_row {

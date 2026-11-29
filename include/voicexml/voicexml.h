@@ -31,7 +31,7 @@ typedef enum vxml_status {
 } vxml_status;
 
 typedef struct vxml_limits {
-    salts_xml_limits xml;
+    xml_limits xml;
     size_t max_forms;
     size_t max_blocks;
     size_t max_actions;
@@ -40,7 +40,7 @@ typedef struct vxml_limits {
 
 typedef struct vxml_diagnostic {
     vxml_status status;
-    salts_xml_location location;
+    xml_location location;
     char message[VXML_DIAGNOSTIC_CAPACITY];
 } vxml_diagnostic;
 

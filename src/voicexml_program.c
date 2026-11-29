@@ -19,7 +19,7 @@ typedef struct vxml_decoded_goto {
     char *fetchaudio;
     size_t fetchaudio_size;
     size_t target_form;
-    salts_xml_location location;
+    xml_location location;
     bool external;
 } vxml_decoded_goto;
 
@@ -28,7 +28,7 @@ typedef struct vxml_decoded_submit {
     size_t target_size;
     vxml_submit_method method;
     vxml_submit_enctype enctype;
-    salts_xml_location location;
+    xml_location location;
 } vxml_decoded_submit;
 
 typedef struct vxml_decoded_script {
@@ -38,7 +38,7 @@ typedef struct vxml_decoded_script {
     size_t srcexpr_size;
     char *charset;
     size_t charset_size;
-    salts_xml_location location;
+    xml_location location;
 } vxml_decoded_script;
 
 typedef struct vxml_decoded_data_policy {
@@ -82,7 +82,7 @@ typedef struct vxml_decoded_data {
     size_t namelist_size;
     size_t namelist_count;
     vxml_decoded_data_policy fetch_policy;
-    salts_xml_location location;
+    xml_location location;
 } vxml_decoded_data;
 
 typedef struct vxml_measurement {
@@ -124,7 +124,7 @@ typedef struct vxml_writer {
 
 static vxml_status fail(
     vxml_diagnostic *diagnostic, vxml_status status,
-    salts_xml_location location, const char *message) {
+    xml_location location, const char *message) {
     if (diagnostic != NULL) {
         diagnostic->status = status;
         diagnostic->location = location;
@@ -154,7 +154,7 @@ static bool checked_align(size_t value, size_t alignment, size_t *out) {
         : checked_add(value, alignment - remainder, out);
 }
 
-static bool view_equal(salts_xml_string_view view, const char *text) {
+static bool view_equal(xml_string_view view, const char *text) {
     const size_t size = text != NULL ? strlen(text) : 0u;
     return view.data != NULL && view.size == size &&
            memcmp(view.data, text, size) == 0;
@@ -206,9 +206,9 @@ static bool is_xml_character(uint32_t codepoint) {
            (codepoint >= 0x10000u && codepoint <= 0x10ffffu);
 }
 
-static salts_xml_location input_location_at(
+static xml_location input_location_at(
     const char *input, size_t offset) {
-    salts_xml_location location = {offset, 1u, 1u};
+    xml_location location = {offset, 1u, 1u};
     size_t index;
     for (index = 0u; index < offset; ++index) {
         if (input[index] == '\r') {
@@ -228,12 +228,12 @@ static salts_xml_location input_location_at(
 
 static vxml_status validate_xml_characters(
     const char *input, size_t size, vxml_diagnostic *diagnostic) {
-    salts_xml_location location = {0u, 1u, 1u};
+    xml_location location = {0u, 1u, 1u};
     size_t cursor = 0u;
     bool previous_was_cr = false;
     while (cursor < size) {
         const size_t start = cursor;
-        const salts_xml_location codepoint_location = location;
+        const xml_location codepoint_location = location;
         uint32_t codepoint;
         if (!decode_utf8(input, size, &cursor, &codepoint)) {
             return fail(
@@ -338,7 +338,7 @@ static bool append_utf8(
 }
 
 static bool decode_reference(
-    salts_xml_string_view input, size_t *cursor, uint32_t *out_codepoint) {
+    xml_string_view input, size_t *cursor, uint32_t *out_codepoint) {
     const size_t start = *cursor;
     size_t consumed = 0u;
     uint32_t codepoint = 0u;
@@ -401,7 +401,7 @@ static bool decode_reference(
 }
 
 static bool next_normalized_codepoint(
-    salts_xml_string_view input, size_t *cursor, uint32_t *out_codepoint) {
+    xml_string_view input, size_t *cursor, uint32_t *out_codepoint) {
     if (*cursor >= input.size) return false;
     if (input.data[*cursor] == '&')
         return decode_reference(input, cursor, out_codepoint);
@@ -410,7 +410,7 @@ static bool next_normalized_codepoint(
 }
 
 static bool decode_entities(
-    salts_xml_string_view input, char *output, size_t capacity,
+    xml_string_view input, char *output, size_t capacity,
     size_t *out_size) {
     size_t cursor = 0u;
     size_t decoded_size = 0u;
@@ -425,7 +425,7 @@ static bool decode_entities(
 }
 
 static bool normalized_view_equal(
-    salts_xml_string_view view, const char *text) {
+    xml_string_view view, const char *text) {
     const size_t text_size = text != NULL ? strlen(text) : 0u;
     size_t cursor = 0u;
     size_t text_index = 0u;
@@ -445,7 +445,7 @@ static bool normalized_view_equal(
 }
 
 static bool ascii_case_view_equal(
-    salts_xml_string_view view, const char *literal) {
+    xml_string_view view, const char *literal) {
     const size_t literal_size =
         literal != NULL ? strlen(literal) : 0u;
     size_t index;
@@ -463,7 +463,7 @@ static bool ascii_case_view_equal(
     return true;
 }
 
-static bool text_is_whitespace(salts_xml_string_view view) {
+static bool text_is_whitespace(xml_string_view view) {
     size_t cursor = 0u;
     while (cursor < view.size) {
         uint32_t codepoint;
@@ -475,20 +475,20 @@ static bool text_is_whitespace(salts_xml_string_view view) {
     return true;
 }
 
-static bool node_is_ignorable(salts_xml_node node) {
-    const salts_xml_node_kind kind = salts_xml_node_type(node);
+static bool node_is_ignorable(xml_node node) {
+    const xml_node_kind kind = xml_node_type(node);
     return kind == SALTS_XML_COMMENT ||
            kind == SALTS_XML_PROCESSING_INSTRUCTION ||
            (kind == SALTS_XML_TEXT &&
-            text_is_whitespace(salts_xml_node_value(node)));
+            text_is_whitespace(xml_node_value(node)));
 }
 
-static bool node_is_known_profile_element(salts_xml_node node) {
-    const salts_xml_string_view local_name =
-        salts_xml_node_local_name(node);
-    return salts_xml_node_type(node) == SALTS_XML_ELEMENT &&
+static bool node_is_known_profile_element(xml_node node) {
+    const xml_string_view local_name =
+        xml_node_local_name(node);
+    return xml_node_type(node) == SALTS_XML_ELEMENT &&
            normalized_view_equal(
-               salts_xml_node_namespace_uri(node), VXML_NAMESPACE) &&
+               xml_node_namespace_uri(node), VXML_NAMESPACE) &&
            (view_equal(local_name, "vxml") ||
             view_equal(local_name, "form") ||
             view_equal(local_name, "block") ||
@@ -498,34 +498,34 @@ static bool node_is_known_profile_element(salts_xml_node node) {
             view_equal(local_name, "script"));
 }
 
-static salts_xml_attribute unqualified_attribute(
-    salts_xml_node node, const char *name) {
+static xml_attribute unqualified_attribute(
+    xml_node node, const char *name) {
     size_t index;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        if (salts_xml_attribute_namespace_uri(attribute).size == 0u &&
-            view_equal(salts_xml_attribute_local_name(attribute), name))
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        if (xml_attribute_namespace_uri(attribute).size == 0u &&
+            view_equal(xml_attribute_local_name(attribute), name))
             return attribute;
     }
-    return (salts_xml_attribute){0};
+    return (xml_attribute){0};
 }
 
 static vxml_status validate_attributes(
-    salts_xml_node node, const char *allowed,
+    xml_node node, const char *allowed,
     vxml_diagnostic *diagnostic) {
     size_t index;
     bool seen = false;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        if (salts_xml_attribute_namespace_uri(attribute).size != 0u ||
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        if (xml_attribute_namespace_uri(attribute).size != 0u ||
             allowed == NULL ||
-            !view_equal(salts_xml_attribute_local_name(attribute), allowed) ||
+            !view_equal(xml_attribute_local_name(attribute), allowed) ||
             seen) {
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate VoiceXML attribute");
         }
         seen = true;
@@ -534,21 +534,21 @@ static vxml_status validate_attributes(
 }
 
 static vxml_status validate_submit_attributes(
-    salts_xml_node node, vxml_diagnostic *diagnostic) {
+    xml_node node, vxml_diagnostic *diagnostic) {
     static const char *const allowed[] = {
         "next", "method", "enctype", "namelist"};
     bool seen[4] = {false, false, false, false};
     size_t index;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        const salts_xml_string_view local =
-            salts_xml_attribute_local_name(attribute);
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        const xml_string_view local =
+            xml_attribute_local_name(attribute);
         size_t allowed_index;
-        if (salts_xml_attribute_namespace_uri(attribute).size != 0u)
+        if (xml_attribute_namespace_uri(attribute).size != 0u)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported VoiceXML submit attribute");
         for (allowed_index = 0u;
              allowed_index < sizeof(allowed) / sizeof(allowed[0]);
@@ -559,7 +559,7 @@ static vxml_status validate_submit_attributes(
             seen[allowed_index])
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate VoiceXML submit attribute");
         seen[allowed_index] = true;
     }
@@ -567,26 +567,26 @@ static vxml_status validate_submit_attributes(
 }
 
 static vxml_status validate_goto_attributes(
-    salts_xml_node node, vxml_diagnostic *diagnostic) {
+    xml_node node, vxml_diagnostic *diagnostic) {
     size_t index;
     bool seen_next = false;
     bool seen_fetchaudio = false;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        const salts_xml_string_view local =
-            salts_xml_attribute_local_name(attribute);
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        const xml_string_view local =
+            xml_attribute_local_name(attribute);
         bool *seen = NULL;
-        if (salts_xml_attribute_namespace_uri(attribute).size == 0u &&
+        if (xml_attribute_namespace_uri(attribute).size == 0u &&
             view_equal(local, "next"))
             seen = &seen_next;
-        else if (salts_xml_attribute_namespace_uri(attribute).size == 0u &&
+        else if (xml_attribute_namespace_uri(attribute).size == 0u &&
                  view_equal(local, "fetchaudio"))
             seen = &seen_fetchaudio;
         if (seen == NULL || *seen)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate VoiceXML goto attribute");
         *seen = true;
     }
@@ -624,12 +624,12 @@ static void decoded_data_destroy(vxml_decoded_data *row) {
 }
 
 static vxml_status decode_attribute_owned(
-    salts_xml_attribute attribute,
+    xml_attribute attribute,
     char **out_data, size_t *out_size,
     vxml_diagnostic *diagnostic,
     const char *message) {
-    const salts_xml_string_view raw =
-        salts_xml_attribute_value(attribute);
+    const xml_string_view raw =
+        xml_attribute_value(attribute);
     size_t decoded_size = 0u;
     char *decoded;
     if (out_data == NULL || out_size == NULL ||
@@ -641,19 +641,19 @@ static vxml_status decode_attribute_owned(
         decoded_size == SIZE_MAX)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute), message);
+            xml_attribute_location(attribute), message);
     decoded = (char *)vxml_malloc(decoded_size + 1u);
     if (decoded == NULL)
         return fail(
             diagnostic, VXML_ALLOCATION_FAILED,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML attribute decoding allocation failed");
     if (!decode_entities(
             raw, decoded, decoded_size, &decoded_size)) {
         vxml_free(decoded);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML attribute decoding changed between passes");
     }
     decoded[decoded_size] = '\0';
@@ -664,7 +664,7 @@ static vxml_status decode_attribute_owned(
 
 static vxml_status retain_attribute_owned(
     vxml_measurement *measurement,
-    salts_xml_attribute attribute,
+    xml_attribute attribute,
     const vxml_limits *limits,
     char **out_data, size_t *out_size,
     vxml_diagnostic *diagnostic,
@@ -684,7 +684,7 @@ static vxml_status retain_attribute_owned(
         *out_size = 0u;
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML retained data metadata exceeds max_name_bytes");
     }
     return VXML_OK;
@@ -695,7 +695,7 @@ static vxml_status retain_policy_uri_copy(
     const vxml_limits *limits,
     const vxml_decoded_data_policy *source,
     vxml_decoded_data_policy *destination,
-    salts_xml_location location,
+    xml_location location,
     vxml_diagnostic *diagnostic) {
     size_t retained;
     *destination = *source;
@@ -726,7 +726,7 @@ static vxml_status retain_policy_uri_copy(
 static vxml_status clone_policy_scope(
     const vxml_decoded_data_policy *source,
     vxml_decoded_data_policy *destination,
-    salts_xml_location location,
+    xml_location location,
     vxml_diagnostic *diagnostic) {
     size_t retained;
     if (source == NULL || destination == NULL)
@@ -753,7 +753,7 @@ static vxml_status clone_policy_scope(
 }
 
 static vxml_status parse_time_designation(
-    salts_xml_attribute attribute,
+    xml_attribute attribute,
     bool *out_has_value, uint64_t *out_value_us,
     vxml_diagnostic *diagnostic) {
     char *decoded = NULL;
@@ -792,14 +792,14 @@ static vxml_status parse_time_designation(
         vxml_free(decoded);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML time designation requires ms or s units");
     }
     if (number_size == 0u) {
         vxml_free(decoded);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML time designation is missing its numeric value");
     }
     while (cursor < number_size) {
@@ -809,7 +809,7 @@ static vxml_status parse_time_designation(
                 vxml_free(decoded);
                 return fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "VoiceXML time designation has an invalid decimal form");
             }
             saw_decimal = true;
@@ -819,7 +819,7 @@ static vxml_status parse_time_designation(
             vxml_free(decoded);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML time designation must be non-negative");
         }
         saw_digit = true;
@@ -830,7 +830,7 @@ static vxml_status parse_time_designation(
                 vxml_free(decoded);
                 return fail(
                     diagnostic, VXML_LIMIT_EXCEEDED,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "VoiceXML time designation overflows");
             }
             integer_part = integer_part * UINT64_C(10) + digit;
@@ -839,7 +839,7 @@ static vxml_status parse_time_designation(
                 vxml_free(decoded);
                 return fail(
                     diagnostic, VXML_LIMIT_EXCEEDED,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "VoiceXML time designation exceeds microsecond precision");
             }
             fractional_part =
@@ -852,7 +852,7 @@ static vxml_status parse_time_designation(
         vxml_free(decoded);
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML time designation exceeds uint64 microseconds");
     }
     *out_value_us = integer_part * unit_us;
@@ -866,7 +866,7 @@ static vxml_status parse_time_designation(
             vxml_free(decoded);
             return fail(
                 diagnostic, VXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML time designation exceeds uint64 microseconds");
         }
         *out_value_us += fractional_part * scale;
@@ -877,7 +877,7 @@ static vxml_status parse_time_designation(
 }
 
 static vxml_status parse_nonnegative_seconds(
-    salts_xml_attribute attribute,
+    xml_attribute attribute,
     bool *out_has_value, uint64_t *out_seconds,
     vxml_diagnostic *diagnostic) {
     char *decoded = NULL;
@@ -898,7 +898,7 @@ static vxml_status parse_nonnegative_seconds(
         vxml_free(decoded);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML cache age must be a non-negative integer");
     }
     for (index = 0u; index < decoded_size; ++index) {
@@ -911,14 +911,14 @@ static vxml_status parse_nonnegative_seconds(
             vxml_free(decoded);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML cache age must be a non-negative integer");
         }
         if (value > (UINT64_MAX - digit) / UINT64_C(10)) {
             vxml_free(decoded);
             return fail(
                 diagnostic, VXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML cache age exceeds uint64 seconds");
         }
         value = value * UINT64_C(10) + digit;
@@ -930,54 +930,54 @@ static vxml_status parse_nonnegative_seconds(
 }
 
 static vxml_status validate_property_attributes(
-    salts_xml_node node, vxml_diagnostic *diagnostic) {
+    xml_node node, vxml_diagnostic *diagnostic) {
     bool seen_name = false;
     bool seen_value = false;
     size_t index;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        const salts_xml_string_view local =
-            salts_xml_attribute_local_name(attribute);
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        const xml_string_view local =
+            xml_attribute_local_name(attribute);
         bool *seen = NULL;
-        if (salts_xml_attribute_namespace_uri(attribute).size == 0u &&
+        if (xml_attribute_namespace_uri(attribute).size == 0u &&
             view_equal(local, "name"))
             seen = &seen_name;
-        else if (salts_xml_attribute_namespace_uri(attribute).size == 0u &&
+        else if (xml_attribute_namespace_uri(attribute).size == 0u &&
                  view_equal(local, "value"))
             seen = &seen_value;
         if (seen == NULL || *seen)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate VoiceXML property attribute");
         *seen = true;
     }
     if (!seen_name || !seen_value)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML property requires name and value");
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index)
-        if (!node_is_ignorable(salts_xml_node_child_at(node, index)))
+    for (index = 0u; index < xml_node_child_count(node); ++index)
+        if (!node_is_ignorable(xml_node_child_at(node, index)))
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_node_location(node),
+                xml_node_location(node),
                 "VoiceXML property must be empty");
     return VXML_OK;
 }
 
 static vxml_status apply_data_property(
-    salts_xml_node node, bool version_21,
+    xml_node node, bool version_21,
     vxml_decoded_data_policy *policy,
     vxml_data_property_seen *seen,
     vxml_diagnostic *diagnostic) {
-    const salts_xml_attribute name =
+    const xml_attribute name =
         unqualified_attribute(node, "name");
-    const salts_xml_attribute value =
+    const xml_attribute value =
         unqualified_attribute(node, "value");
-    const salts_xml_string_view raw_name =
-        salts_xml_attribute_value(name);
+    const xml_string_view raw_name =
+        xml_attribute_value(name);
     vxml_status status = validate_property_attributes(node, diagnostic);
     if (status != VXML_OK) return status;
 
@@ -987,7 +987,7 @@ static vxml_status apply_data_property(
         if (seen->fetchaudio)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "duplicate VoiceXML fetchaudio property");
         status = decode_attribute_owned(
             value, &decoded, &decoded_size, diagnostic,
@@ -997,7 +997,7 @@ static vxml_status apply_data_property(
             vxml_free(decoded);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(value),
+                xml_attribute_location(value),
                 "VoiceXML fetchaudio property must be nonempty");
         }
         vxml_free(policy->fetchaudio_uri);
@@ -1010,7 +1010,7 @@ static vxml_status apply_data_property(
         if (seen->fetchaudio_delay)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "duplicate VoiceXML fetchaudiodelay property");
         seen->fetchaudio_delay = true;
         return parse_time_designation(
@@ -1021,7 +1021,7 @@ static vxml_status apply_data_property(
         if (seen->fetchaudio_minimum)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "duplicate VoiceXML fetchaudiominimum property");
         seen->fetchaudio_minimum = true;
         return parse_time_designation(
@@ -1032,7 +1032,7 @@ static vxml_status apply_data_property(
         if (seen->timeout)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "duplicate VoiceXML fetchtimeout property");
         seen->timeout = true;
         return parse_time_designation(
@@ -1043,25 +1043,25 @@ static vxml_status apply_data_property(
         if (!version_21)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "VoiceXML datafetchhint requires version 2.1");
         if (seen->hint)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "duplicate VoiceXML datafetchhint property");
         if (normalized_view_equal(
-                salts_xml_attribute_value(value), "prefetch"))
+                xml_attribute_value(value), "prefetch"))
             policy->fetch_hint =
                 VXML_CMETA_DATA_FETCH_HINT_PREFETCH;
         else if (normalized_view_equal(
-                     salts_xml_attribute_value(value), "safe"))
+                     xml_attribute_value(value), "safe"))
             policy->fetch_hint =
                 VXML_CMETA_DATA_FETCH_HINT_SAFE;
         else
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(value),
+                xml_attribute_location(value),
                 "VoiceXML datafetchhint must be prefetch or safe");
         seen->hint = true;
         return VXML_OK;
@@ -1070,12 +1070,12 @@ static vxml_status apply_data_property(
         if (!version_21)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "VoiceXML datamaxage requires version 2.1");
         if (seen->max_age)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "duplicate VoiceXML datamaxage property");
         seen->max_age = true;
         return parse_nonnegative_seconds(
@@ -1086,12 +1086,12 @@ static vxml_status apply_data_property(
         if (!version_21)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "VoiceXML datamaxstale requires version 2.1");
         if (seen->max_stale)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "duplicate VoiceXML datamaxstale property");
         seen->max_stale = true;
         return parse_nonnegative_seconds(
@@ -1100,27 +1100,27 @@ static vxml_status apply_data_property(
     }
     return fail(
         diagnostic, VXML_UNSUPPORTED_FEATURE,
-        salts_xml_attribute_location(name),
+        xml_attribute_location(name),
         "unsupported VoiceXML property in QuickJS data profile");
 }
 
 static vxml_status validate_data_attributes(
-    salts_xml_node node, vxml_diagnostic *diagnostic) {
+    xml_node node, vxml_diagnostic *diagnostic) {
     static const char *const allowed[] = {
         "name", "src", "srcexpr", "method", "namelist", "enctype",
         "fetchaudio", "fetchhint", "fetchtimeout", "maxage", "maxstale"};
     bool seen[11] = {false};
     size_t index;
-    for (index = 0u; index < salts_xml_node_attribute_count(node); ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        const salts_xml_string_view local =
-            salts_xml_attribute_local_name(attribute);
+    for (index = 0u; index < xml_node_attribute_count(node); ++index) {
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        const xml_string_view local =
+            xml_attribute_local_name(attribute);
         size_t allowed_index;
-        if (salts_xml_attribute_namespace_uri(attribute).size != 0u)
+        if (xml_attribute_namespace_uri(attribute).size != 0u)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported VoiceXML data attribute");
         for (allowed_index = 0u;
              allowed_index < sizeof(allowed) / sizeof(allowed[0]);
@@ -1131,15 +1131,15 @@ static vxml_status validate_data_attributes(
             seen[allowed_index])
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported or duplicate VoiceXML data attribute");
         seen[allowed_index] = true;
     }
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index)
-        if (!node_is_ignorable(salts_xml_node_child_at(node, index)))
+    for (index = 0u; index < xml_node_child_count(node); ++index)
+        if (!node_is_ignorable(xml_node_child_at(node, index)))
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_node_location(node),
+                xml_node_location(node),
                 "QuickJS no-DOM data profile does not admit inline data content");
     return VXML_OK;
 }
@@ -1169,7 +1169,7 @@ static bool next_namelist_token(
 
 static vxml_status validate_namelist(
     const char *data, size_t size,
-    size_t *out_count, salts_xml_location location,
+    size_t *out_count, xml_location location,
     vxml_diagnostic *diagnostic) {
     size_t cursor = 0u;
     size_t count = 0u;
@@ -1209,34 +1209,34 @@ static vxml_status validate_namelist(
 
 static vxml_status append_data_row(
     vxml_measurement *measurement,
-    salts_xml_node node,
+    xml_node node,
     vxml_data_placement placement,
     size_t owner_form,
     const vxml_decoded_data_policy *inherited_policy,
     const vxml_limits *limits,
     vxml_diagnostic *diagnostic) {
     vxml_decoded_data row;
-    const salts_xml_attribute name =
+    const xml_attribute name =
         unqualified_attribute(node, "name");
-    const salts_xml_attribute src =
+    const xml_attribute src =
         unqualified_attribute(node, "src");
-    const salts_xml_attribute srcexpr =
+    const xml_attribute srcexpr =
         unqualified_attribute(node, "srcexpr");
-    const salts_xml_attribute method =
+    const xml_attribute method =
         unqualified_attribute(node, "method");
-    const salts_xml_attribute namelist =
+    const xml_attribute namelist =
         unqualified_attribute(node, "namelist");
-    const salts_xml_attribute enctype =
+    const xml_attribute enctype =
         unqualified_attribute(node, "enctype");
-    const salts_xml_attribute fetchaudio =
+    const xml_attribute fetchaudio =
         unqualified_attribute(node, "fetchaudio");
-    const salts_xml_attribute fetchhint =
+    const xml_attribute fetchhint =
         unqualified_attribute(node, "fetchhint");
-    const salts_xml_attribute fetchtimeout =
+    const xml_attribute fetchtimeout =
         unqualified_attribute(node, "fetchtimeout");
-    const salts_xml_attribute maxage =
+    const xml_attribute maxage =
         unqualified_attribute(node, "maxage");
-    const salts_xml_attribute maxstale =
+    const xml_attribute maxstale =
         unqualified_attribute(node, "maxstale");
     size_t allocation_size;
     vxml_status status;
@@ -1245,7 +1245,7 @@ static vxml_status append_data_row(
     row.owner_form = owner_form;
     row.method = VXML_SUBMIT_METHOD_GET;
     row.enctype = VXML_SUBMIT_ENCTYPE_URLENCODED;
-    row.location = salts_xml_node_location(node);
+    row.location = xml_node_location(node);
 
     if (!measurement->version_21)
         return fail(
@@ -1271,7 +1271,7 @@ static vxml_status append_data_row(
         if (!is_ncname(row.name, row.name_size)) {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(name),
+                xml_attribute_location(name),
                 "VoiceXML data name must be a nonempty XML NCName");
             goto fail_row;
         }
@@ -1285,7 +1285,7 @@ static vxml_status append_data_row(
         if (row.uri_size == 0u) {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(src),
+                xml_attribute_location(src),
                 "VoiceXML data src must be nonempty");
             goto fail_row;
         }
@@ -1298,7 +1298,7 @@ static vxml_status append_data_row(
         if (row.uri_expression_size == 0u) {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(srcexpr),
+                xml_attribute_location(srcexpr),
                 "VoiceXML data srcexpr must be nonempty");
             goto fail_row;
         }
@@ -1306,40 +1306,40 @@ static vxml_status append_data_row(
 
     if (method.impl != NULL) {
         if (normalized_view_equal(
-                salts_xml_attribute_value(method), "get"))
+                xml_attribute_value(method), "get"))
             row.method = VXML_SUBMIT_METHOD_GET;
         else if (normalized_view_equal(
-                     salts_xml_attribute_value(method), "post"))
+                     xml_attribute_value(method), "post"))
             row.method = VXML_SUBMIT_METHOD_POST;
         else {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(method),
+                xml_attribute_location(method),
                 "VoiceXML data method must be get or post");
             goto fail_row;
         }
     }
     if (enctype.impl != NULL) {
         if (normalized_view_equal(
-                salts_xml_attribute_value(enctype),
+                xml_attribute_value(enctype),
                 "application/x-www-form-urlencoded"))
             row.enctype = VXML_SUBMIT_ENCTYPE_URLENCODED;
         else if (normalized_view_equal(
-                     salts_xml_attribute_value(enctype),
+                     xml_attribute_value(enctype),
                      "multipart/form-data"))
             row.enctype =
                 VXML_SUBMIT_ENCTYPE_MULTIPART_FORM_DATA;
         else {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(enctype),
+                xml_attribute_location(enctype),
                 "VoiceXML data enctype is unsupported");
             goto fail_row;
         }
         if (row.method != VXML_SUBMIT_METHOD_POST) {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(enctype),
+                xml_attribute_location(enctype),
                 "VoiceXML data enctype requires method=post");
             goto fail_row;
         }
@@ -1353,13 +1353,13 @@ static vxml_status append_data_row(
         status = validate_namelist(
             row.namelist, row.namelist_size,
             &row.namelist_count,
-            salts_xml_attribute_location(namelist),
+            xml_attribute_location(namelist),
             diagnostic);
         if (status != VXML_OK) goto fail_row;
         if (row.namelist_count == 0u) {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(namelist),
+                xml_attribute_location(namelist),
                 "VoiceXML data namelist must not be empty");
             goto fail_row;
         }
@@ -1377,7 +1377,7 @@ static vxml_status append_data_row(
             vxml_free(decoded);
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(fetchaudio),
+                xml_attribute_location(fetchaudio),
                 "VoiceXML data fetchaudio must be nonempty");
             goto fail_row;
         }
@@ -1393,17 +1393,17 @@ static vxml_status append_data_row(
     }
     if (fetchhint.impl != NULL) {
         if (normalized_view_equal(
-                salts_xml_attribute_value(fetchhint), "prefetch"))
+                xml_attribute_value(fetchhint), "prefetch"))
             row.fetch_policy.fetch_hint =
                 VXML_CMETA_DATA_FETCH_HINT_PREFETCH;
         else if (normalized_view_equal(
-                     salts_xml_attribute_value(fetchhint), "safe"))
+                     xml_attribute_value(fetchhint), "safe"))
             row.fetch_policy.fetch_hint =
                 VXML_CMETA_DATA_FETCH_HINT_SAFE;
         else {
             status = fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(fetchhint),
+                xml_attribute_location(fetchhint),
                 "VoiceXML data fetchhint must be prefetch or safe");
             goto fail_row;
         }
@@ -1501,32 +1501,32 @@ static void measurement_destroy(vxml_measurement *measurement) {
 }
 
 static vxml_status append_id(
-    vxml_measurement *measurement, salts_xml_attribute attribute,
+    vxml_measurement *measurement, xml_attribute attribute,
     const vxml_limits *limits, vxml_diagnostic *diagnostic) {
     vxml_decoded_id id = {0};
     size_t retained_size;
     size_t index;
     if (attribute.impl != NULL) {
-        const salts_xml_string_view raw = salts_xml_attribute_value(attribute);
+        const xml_string_view raw = xml_attribute_value(attribute);
         if (!decode_entities(raw, NULL, 0u, &id.size) ||
             !checked_add(id.size, 1u, &retained_size)) {
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML form id has an invalid XML entity reference");
         }
         id.data = (char *)vxml_malloc(retained_size);
         if (id.data == NULL) {
             return fail(
                 diagnostic, VXML_ALLOCATION_FAILED,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML form id decoding allocation failed");
         }
         if (!decode_entities(raw, id.data, id.size, &id.size)) {
             vxml_free(id.data);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML form id decoding changed between passes");
         }
         id.data[id.size] = '\0';
@@ -1534,7 +1534,7 @@ static vxml_status append_id(
             vxml_free(id.data);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML form id must be a nonempty XML NCName");
         }
         for (index = 0u; index < measurement->id_count; ++index) {
@@ -1544,7 +1544,7 @@ static vxml_status append_id(
                 vxml_free(id.data);
                 return fail(
                     diagnostic, VXML_DUPLICATE_ID,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "duplicate VoiceXML form id");
             }
         }
@@ -1554,7 +1554,7 @@ static vxml_status append_id(
             vxml_free(id.data);
             return fail(
                 diagnostic, VXML_LIMIT_EXCEEDED,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML retained form id bytes exceed max_name_bytes");
         }
     }
@@ -1572,8 +1572,8 @@ static vxml_status append_id(
             return fail(
                 diagnostic, VXML_LIMIT_EXCEEDED,
                 attribute.impl != NULL
-                    ? salts_xml_attribute_location(attribute)
-                    : (salts_xml_location){0},
+                    ? xml_attribute_location(attribute)
+                    : (xml_location){0},
                 "VoiceXML temporary form id table size overflow");
         }
         ids = (vxml_decoded_id *)vxml_realloc(
@@ -1583,8 +1583,8 @@ static vxml_status append_id(
             return fail(
                 diagnostic, VXML_ALLOCATION_FAILED,
                 attribute.impl != NULL
-                    ? salts_xml_attribute_location(attribute)
-                    : (salts_xml_location){0},
+                    ? xml_attribute_location(attribute)
+                    : (xml_location){0},
                 "VoiceXML temporary form id table allocation failed");
         }
         measurement->ids = ids;
@@ -1596,51 +1596,51 @@ static vxml_status append_id(
 
 static vxml_status append_goto(
     vxml_measurement *measurement,
-    salts_xml_attribute attribute,
-    salts_xml_attribute fetchaudio_attribute,
+    xml_attribute attribute,
+    xml_attribute fetchaudio_attribute,
     const vxml_limits *limits, vxml_diagnostic *diagnostic) {
     vxml_decoded_goto entry = {0};
-    const salts_xml_string_view raw =
-        salts_xml_attribute_value(attribute);
+    const xml_string_view raw =
+        xml_attribute_value(attribute);
     size_t decoded_size = 0u;
     size_t allocation_size;
     if (attribute.impl == NULL)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            (salts_xml_location){0},
+            (xml_location){0},
             "VoiceXML goto requires next");
     if (!decode_entities(raw, NULL, 0u, &decoded_size) ||
         !checked_add(decoded_size, 1u, &allocation_size))
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML goto next has an invalid XML entity reference");
     if (decoded_size > limits->max_name_bytes)
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML goto next exceeds max_name_bytes");
     entry.target = (char *)vxml_malloc(allocation_size);
     if (entry.target == NULL)
         return fail(
             diagnostic, VXML_ALLOCATION_FAILED,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML goto target decoding allocation failed");
     if (!decode_entities(
             raw, entry.target, decoded_size, &decoded_size)) {
         vxml_free(entry.target);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML goto target decoding changed between passes");
     }
     entry.target[decoded_size] = '\0';
-    entry.location = salts_xml_attribute_location(attribute);
+    entry.location = xml_attribute_location(attribute);
     if (decoded_size == 0u) {
         vxml_free(entry.target);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(attribute),
+            xml_attribute_location(attribute),
             "VoiceXML goto next must be nonempty");
     }
     entry.target_form = SIZE_MAX;
@@ -1650,7 +1650,7 @@ static vxml_status append_goto(
             vxml_free(entry.target);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "VoiceXML goto next must be one valid local form fragment");
         }
         memmove(entry.target, entry.target + 1u, decoded_size - 1u);
@@ -1674,8 +1674,8 @@ static vxml_status append_goto(
     }
 
     if (fetchaudio_attribute.impl != NULL) {
-        const salts_xml_string_view raw_fetchaudio =
-            salts_xml_attribute_value(fetchaudio_attribute);
+        const xml_string_view raw_fetchaudio =
+            xml_attribute_value(fetchaudio_attribute);
         size_t fetchaudio_size = 0u;
         size_t retained_size;
         if (!decode_entities(
@@ -1685,7 +1685,7 @@ static vxml_status append_goto(
             vxml_free(entry.target);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(fetchaudio_attribute),
+                xml_attribute_location(fetchaudio_attribute),
                 "VoiceXML goto fetchaudio must be one nonempty URI");
         }
         if (entry.external) {
@@ -1696,7 +1696,7 @@ static vxml_status append_goto(
                 vxml_free(entry.target);
                 return fail(
                     diagnostic, VXML_LIMIT_EXCEEDED,
-                    salts_xml_attribute_location(fetchaudio_attribute),
+                    xml_attribute_location(fetchaudio_attribute),
                     "VoiceXML goto fetchaudio exceeds max_name_bytes");
             }
             entry.fetchaudio = (char *)vxml_malloc(retained_size);
@@ -1704,7 +1704,7 @@ static vxml_status append_goto(
                 vxml_free(entry.target);
                 return fail(
                     diagnostic, VXML_ALLOCATION_FAILED,
-                    salts_xml_attribute_location(fetchaudio_attribute),
+                    xml_attribute_location(fetchaudio_attribute),
                     "VoiceXML goto fetchaudio allocation failed");
             }
             if (!decode_entities(
@@ -1714,7 +1714,7 @@ static vxml_status append_goto(
                 vxml_free(entry.target);
                 return fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
-                    salts_xml_attribute_location(fetchaudio_attribute),
+                    xml_attribute_location(fetchaudio_attribute),
                     "VoiceXML goto fetchaudio decoding changed between passes");
             }
             entry.fetchaudio[fetchaudio_size] = '\0';
@@ -1756,22 +1756,22 @@ static vxml_status append_goto(
 }
 
 static vxml_status reject_non_element(
-    salts_xml_node node, vxml_diagnostic *diagnostic);
+    xml_node node, vxml_diagnostic *diagnostic);
 static vxml_status reject_unexpected_element(
-    salts_xml_node node, vxml_diagnostic *diagnostic,
+    xml_node node, vxml_diagnostic *diagnostic,
     const char *unsupported_message);
 
 static vxml_status append_submit(
     vxml_measurement *measurement,
-    salts_xml_attribute next_attribute,
-    salts_xml_attribute method_attribute,
-    salts_xml_attribute enctype_attribute,
-    salts_xml_attribute namelist_attribute,
+    xml_attribute next_attribute,
+    xml_attribute method_attribute,
+    xml_attribute enctype_attribute,
+    xml_attribute namelist_attribute,
     const vxml_limits *limits,
     vxml_diagnostic *diagnostic) {
     vxml_decoded_submit entry = {0};
-    const salts_xml_string_view raw_next =
-        salts_xml_attribute_value(next_attribute);
+    const xml_string_view raw_next =
+        xml_attribute_value(next_attribute);
     size_t target_size = 0u;
     size_t retained_size;
     size_t allocation_size;
@@ -1779,14 +1779,14 @@ static vxml_status append_submit(
     if (next_attribute.impl == NULL)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            (salts_xml_location){0},
+            (xml_location){0},
             "VoiceXML submit requires next");
     if (!decode_entities(raw_next, NULL, 0u, &target_size) ||
         target_size == 0u ||
         !checked_add(target_size, 1u, &retained_size))
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(next_attribute),
+            xml_attribute_location(next_attribute),
             "VoiceXML submit next must be one nonempty URI");
     if (!checked_add(
             measurement->name_bytes, retained_size,
@@ -1794,32 +1794,32 @@ static vxml_status append_submit(
         measurement->name_bytes > limits->max_name_bytes)
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_attribute_location(next_attribute),
+            xml_attribute_location(next_attribute),
             "VoiceXML retained submit URI exceeds max_name_bytes");
 
     entry.target = (char *)vxml_malloc(retained_size);
     if (entry.target == NULL)
         return fail(
             diagnostic, VXML_ALLOCATION_FAILED,
-            salts_xml_attribute_location(next_attribute),
+            xml_attribute_location(next_attribute),
             "VoiceXML submit target allocation failed");
     if (!decode_entities(
             raw_next, entry.target, target_size, &target_size)) {
         vxml_free(entry.target);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(next_attribute),
+            xml_attribute_location(next_attribute),
             "VoiceXML submit target decoding changed between passes");
     }
     entry.target[target_size] = '\0';
     entry.target_size = target_size;
-    entry.location = salts_xml_attribute_location(next_attribute);
+    entry.location = xml_attribute_location(next_attribute);
     entry.method = VXML_SUBMIT_METHOD_GET;
     entry.enctype = VXML_SUBMIT_ENCTYPE_URLENCODED;
 
     if (method_attribute.impl != NULL) {
-        const salts_xml_string_view raw =
-            salts_xml_attribute_value(method_attribute);
+        const xml_string_view raw =
+            xml_attribute_value(method_attribute);
         if (normalized_view_equal(raw, "get"))
             entry.method = VXML_SUBMIT_METHOD_GET;
         else if (normalized_view_equal(raw, "post"))
@@ -1828,32 +1828,32 @@ static vxml_status append_submit(
             vxml_free(entry.target);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_attribute_location(method_attribute),
+                xml_attribute_location(method_attribute),
                 "VoiceXML submit method must be get or post");
         }
     }
 
     if (enctype_attribute.impl != NULL) {
-        const salts_xml_string_view raw =
-            salts_xml_attribute_value(enctype_attribute);
+        const xml_string_view raw =
+            xml_attribute_value(enctype_attribute);
         if (!normalized_view_equal(
                 raw, "application/x-www-form-urlencoded")) {
             vxml_free(entry.target);
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(enctype_attribute),
+                xml_attribute_location(enctype_attribute),
                 "VoiceXML literal submit supports urlencoded enctype only");
         }
     }
 
     if (namelist_attribute.impl != NULL) {
-        const salts_xml_string_view raw =
-            salts_xml_attribute_value(namelist_attribute);
+        const xml_string_view raw =
+            xml_attribute_value(namelist_attribute);
         if (raw.size != 0u && !text_is_whitespace(raw)) {
             vxml_free(entry.target);
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(namelist_attribute),
+                xml_attribute_location(namelist_attribute),
                 "VoiceXML literal submit cannot bind namelist values");
         }
     }
@@ -1891,17 +1891,17 @@ static vxml_status append_submit(
 }
 
 static vxml_status measure_submit(
-    salts_xml_node node,
+    xml_node node,
     vxml_measurement *measurement,
     const vxml_limits *limits,
     vxml_diagnostic *diagnostic) {
-    const salts_xml_attribute next =
+    const xml_attribute next =
         unqualified_attribute(node, "next");
-    const salts_xml_attribute method =
+    const xml_attribute method =
         unqualified_attribute(node, "method");
-    const salts_xml_attribute enctype =
+    const xml_attribute enctype =
         unqualified_attribute(node, "enctype");
-    const salts_xml_attribute namelist =
+    const xml_attribute namelist =
         unqualified_attribute(node, "namelist");
     size_t index;
     vxml_status status =
@@ -1910,13 +1910,13 @@ static vxml_status measure_submit(
     if (next.impl == NULL)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML submit requires next");
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child =
-            salts_xml_node_child_at(node, index);
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child =
+            xml_node_child_at(node, index);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) == SALTS_XML_ELEMENT)
+        if (xml_node_type(child) == SALTS_XML_ELEMENT)
             return reject_unexpected_element(
                 child, diagnostic,
                 "unsupported VoiceXML submit child element");
@@ -1928,7 +1928,7 @@ static vxml_status measure_submit(
             &measurement->action_count))
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML action count exceeds max_actions");
     return append_submit(
         measurement, next, method, enctype, namelist,
@@ -1937,15 +1937,15 @@ static vxml_status measure_submit(
 
 static vxml_status append_external_script(
     vxml_measurement *measurement,
-    salts_xml_attribute reference_attribute,
+    xml_attribute reference_attribute,
     bool dynamic_reference,
-    salts_xml_attribute charset_attribute,
+    xml_attribute charset_attribute,
     const vxml_limits *limits,
     vxml_diagnostic *diagnostic) {
     static const char utf8[] = "UTF-8";
     vxml_decoded_script entry = {0};
-    const salts_xml_string_view raw_reference =
-        salts_xml_attribute_value(reference_attribute);
+    const xml_string_view raw_reference =
+        xml_attribute_value(reference_attribute);
     size_t reference_size = 0u;
     size_t reference_retained;
     size_t charset_retained = sizeof(utf8);
@@ -1956,14 +1956,14 @@ static vxml_status append_external_script(
     if (reference_attribute.impl == NULL)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            (salts_xml_location){0},
+            (xml_location){0},
             "VoiceXML external script requires src or srcexpr");
     if (charset_attribute.impl != NULL &&
         !ascii_case_view_equal(
-            salts_xml_attribute_value(charset_attribute), utf8))
+            xml_attribute_value(charset_attribute), utf8))
         return fail(
             diagnostic, VXML_UNSUPPORTED_FEATURE,
-            salts_xml_attribute_location(charset_attribute),
+            xml_attribute_location(charset_attribute),
             "VoiceXML external script supports UTF-8 charset only");
     if (!decode_entities(
             raw_reference, NULL, 0u, &reference_size) ||
@@ -1972,7 +1972,7 @@ static vxml_status append_external_script(
             reference_size, 1u, &reference_retained))
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(reference_attribute),
+            xml_attribute_location(reference_attribute),
             dynamic_reference
                 ? "VoiceXML script srcexpr must be nonempty"
                 : "VoiceXML script src must be one nonempty URI");
@@ -1985,7 +1985,7 @@ static vxml_status append_external_script(
         measurement->name_bytes > limits->max_name_bytes)
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_attribute_location(reference_attribute),
+            xml_attribute_location(reference_attribute),
             "VoiceXML retained script metadata exceeds max_name_bytes");
 
     destination =
@@ -2000,7 +2000,7 @@ static vxml_status append_external_script(
         vxml_free(*destination);
         return fail(
             diagnostic, VXML_ALLOCATION_FAILED,
-            salts_xml_attribute_location(reference_attribute),
+            xml_attribute_location(reference_attribute),
             "VoiceXML script metadata allocation failed");
     }
     if (!decode_entities(
@@ -2010,7 +2010,7 @@ static vxml_status append_external_script(
         vxml_free(*destination);
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_attribute_location(reference_attribute),
+            xml_attribute_location(reference_attribute),
             "VoiceXML script reference decoding changed between passes");
     }
     (*destination)[reference_size] = '\0';
@@ -2018,7 +2018,7 @@ static vxml_status append_external_script(
     memcpy(entry.charset, utf8, sizeof(utf8));
     entry.charset_size = sizeof(utf8) - 1u;
     entry.location =
-        salts_xml_attribute_location(reference_attribute);
+        xml_attribute_location(reference_attribute);
 
     if (measurement->script_count ==
         measurement->script_capacity) {
@@ -2062,13 +2062,13 @@ static vxml_status append_external_script(
 }
 
 static vxml_status measure_external_script(
-    salts_xml_node node,
+    xml_node node,
     vxml_measurement *measurement,
     const vxml_limits *limits,
     vxml_diagnostic *diagnostic) {
-    salts_xml_attribute src = {0};
-    salts_xml_attribute srcexpr = {0};
-    salts_xml_attribute charset = {0};
+    xml_attribute src = {0};
+    xml_attribute srcexpr = {0};
+    xml_attribute charset = {0};
     size_t index;
     bool has_inline = false;
 
@@ -2076,26 +2076,26 @@ static vxml_status measure_external_script(
          VXML_COMPILE_FEATURE_EXTERNAL_SCRIPT) == 0u)
         return fail(
             diagnostic, VXML_UNSUPPORTED_FEATURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML script requires an explicit script profile");
 
     for (index = 0u;
-         index < salts_xml_node_attribute_count(node);
+         index < xml_node_attribute_count(node);
          ++index) {
-        const salts_xml_attribute attribute =
-            salts_xml_node_attribute_at(node, index);
-        const salts_xml_string_view local =
-            salts_xml_attribute_local_name(attribute);
-        if (salts_xml_attribute_namespace_uri(attribute).size != 0u)
+        const xml_attribute attribute =
+            xml_node_attribute_at(node, index);
+        const xml_string_view local =
+            xml_attribute_local_name(attribute);
+        if (xml_attribute_namespace_uri(attribute).size != 0u)
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported VoiceXML script attribute");
         if (view_equal(local, "src")) {
             if (src.impl != NULL)
                 return fail(
                     diagnostic, VXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "duplicate VoiceXML script src");
             src = attribute;
         } else if (view_equal(local, "srcexpr")) {
@@ -2103,34 +2103,34 @@ static vxml_status measure_external_script(
                  VXML_COMPILE_FEATURE_SCRIPT_SRCEXPR) == 0u)
                 return fail(
                     diagnostic, VXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "VoiceXML script srcexpr requires the QuickJS profile");
             if (srcexpr.impl != NULL)
                 return fail(
                     diagnostic, VXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "duplicate VoiceXML script srcexpr");
             srcexpr = attribute;
         } else if (view_equal(local, "charset")) {
             if (charset.impl != NULL)
                 return fail(
                     diagnostic, VXML_UNSUPPORTED_FEATURE,
-                    salts_xml_attribute_location(attribute),
+                    xml_attribute_location(attribute),
                     "duplicate VoiceXML script charset");
             charset = attribute;
         } else {
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
-                salts_xml_attribute_location(attribute),
+                xml_attribute_location(attribute),
                 "unsupported VoiceXML script attribute");
         }
     }
 
     for (index = 0u;
-         index < salts_xml_node_child_count(node);
+         index < xml_node_child_count(node);
          ++index) {
-        const salts_xml_node child =
-            salts_xml_node_child_at(node, index);
+        const xml_node child =
+            xml_node_child_at(node, index);
         if (!node_is_ignorable(child)) {
             has_inline = true;
             break;
@@ -2140,21 +2140,21 @@ static vxml_status measure_external_script(
     if (src.impl != NULL && srcexpr.impl != NULL)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML script requires exactly one of src or srcexpr");
     if (src.impl == NULL && srcexpr.impl == NULL)
         return fail(
             diagnostic,
             has_inline ? VXML_UNSUPPORTED_FEATURE
                        : VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             has_inline
                 ? "inline VoiceXML script execution is outside this profile"
                 : "VoiceXML script requires src, srcexpr, or inline content");
     if (has_inline)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML script cannot combine external reference with inline content");
     if (measurement->action_count >= limits->max_actions ||
         !checked_add(
@@ -2162,7 +2162,7 @@ static vxml_status measure_external_script(
             &measurement->action_count))
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML action count exceeds max_actions");
     return append_external_script(
         measurement,
@@ -2179,7 +2179,7 @@ static vxml_status resolve_gotos(
         measurement->id_count != measurement->form_count)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            (salts_xml_location){0},
+            (xml_location){0},
             "VoiceXML form metadata is inconsistent");
     for (goto_index = 0u;
          goto_index < measurement->goto_count;
@@ -2213,39 +2213,39 @@ static vxml_status resolve_gotos(
 }
 
 static vxml_status reject_non_element(
-    salts_xml_node node, vxml_diagnostic *diagnostic) {
+    xml_node node, vxml_diagnostic *diagnostic) {
     return fail(
         diagnostic,
-        salts_xml_node_type(node) == SALTS_XML_TEXT
+        xml_node_type(node) == SALTS_XML_TEXT
             ? VXML_INVALID_STRUCTURE : VXML_UNSUPPORTED_FEATURE,
-        salts_xml_node_location(node),
-        salts_xml_node_type(node) == SALTS_XML_TEXT
+        xml_node_location(node),
+        xml_node_type(node) == SALTS_XML_TEXT
             ? "non-whitespace text is invalid in the VoiceXML MVP profile"
             : "unsupported VoiceXML content");
 }
 
 static vxml_status reject_unexpected_element(
-    salts_xml_node node, vxml_diagnostic *diagnostic,
+    xml_node node, vxml_diagnostic *diagnostic,
     const char *unsupported_message) {
     const bool known = node_is_known_profile_element(node);
     return fail(
         diagnostic,
         known ? VXML_INVALID_STRUCTURE : VXML_UNSUPPORTED_FEATURE,
-        salts_xml_node_location(node),
+        xml_node_location(node),
         known ? "VoiceXML profile element is in an invalid position"
               : unsupported_message);
 }
 
 static vxml_status measure_exit(
-    salts_xml_node node, vxml_measurement *measurement,
+    xml_node node, vxml_measurement *measurement,
     const vxml_limits *limits, vxml_diagnostic *diagnostic) {
     size_t index;
     vxml_status status = validate_attributes(node, NULL, diagnostic);
     if (status != VXML_OK) return status;
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) == SALTS_XML_ELEMENT)
+        if (xml_node_type(child) == SALTS_XML_ELEMENT)
             return reject_unexpected_element(
                 child, diagnostic, "unsupported VoiceXML exit child element");
         return reject_non_element(child, diagnostic);
@@ -2255,17 +2255,17 @@ static vxml_status measure_exit(
                      &measurement->action_count)) {
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML action count exceeds max_actions");
     }
     return VXML_OK;
 }
 
 static vxml_status measure_goto(
-    salts_xml_node node, vxml_measurement *measurement,
+    xml_node node, vxml_measurement *measurement,
     const vxml_limits *limits, vxml_diagnostic *diagnostic) {
-    salts_xml_attribute next;
-    salts_xml_attribute fetchaudio;
+    xml_attribute next;
+    xml_attribute fetchaudio;
     size_t index;
     vxml_status status = validate_goto_attributes(node, diagnostic);
     if (status != VXML_OK) return status;
@@ -2274,12 +2274,12 @@ static vxml_status measure_goto(
     if (next.impl == NULL)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML goto requires next");
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) == SALTS_XML_ELEMENT)
+        if (xml_node_type(child) == SALTS_XML_ELEMENT)
             return reject_unexpected_element(
                 child, diagnostic, "unsupported VoiceXML goto child element");
         return reject_non_element(child, diagnostic);
@@ -2289,14 +2289,14 @@ static vxml_status measure_goto(
                      &measurement->action_count))
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML action count exceeds max_actions");
     return append_goto(
         measurement, next, fetchaudio, limits, diagnostic);
 }
 
 static vxml_status measure_block(
-    salts_xml_node node, vxml_measurement *measurement,
+    xml_node node, vxml_measurement *measurement,
     const vxml_limits *limits, vxml_diagnostic *diagnostic,
     const vxml_decoded_data_policy *data_policy,
     size_t owner_form) {
@@ -2309,18 +2309,18 @@ static vxml_status measure_block(
                      &measurement->block_count)) {
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML block count exceeds max_blocks");
     }
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
-        const salts_xml_string_view local_name =
-            salts_xml_node_local_name(child);
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
+        const xml_string_view local_name =
+            xml_node_local_name(child);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT)
+        if (xml_node_type(child) != SALTS_XML_ELEMENT)
             return reject_non_element(child, diagnostic);
         if (!normalized_view_equal(
-                salts_xml_node_namespace_uri(child), VXML_NAMESPACE) ||
+                xml_node_namespace_uri(child), VXML_NAMESPACE) ||
             (!view_equal(local_name, "exit") &&
              !view_equal(local_name, "goto") &&
              !view_equal(local_name, "submit") &&
@@ -2332,7 +2332,7 @@ static vxml_status measure_block(
         if (actions != 0u)
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
-                salts_xml_node_location(child),
+                xml_node_location(child),
                 "VoiceXML literal block accepts at most one transfer action");
         ++actions;
         if (view_equal(local_name, "goto"))
@@ -2351,7 +2351,7 @@ static vxml_status measure_block(
                     &measurement->action_count))
                 return fail(
                     diagnostic, VXML_LIMIT_EXCEEDED,
-                    salts_xml_node_location(child),
+                    xml_node_location(child),
                     "VoiceXML action count exceeds max_actions");
             status = append_data_row(
                 measurement, child,
@@ -2367,20 +2367,20 @@ static vxml_status measure_block(
 }
 
 static vxml_status measure_form(
-    salts_xml_node node, vxml_measurement *measurement,
+    xml_node node, vxml_measurement *measurement,
     const vxml_limits *limits, vxml_diagnostic *diagnostic,
     const vxml_decoded_data_policy *document_data_policy) {
     const size_t first_block = measurement->block_count;
     const size_t form_index = measurement->form_count;
     vxml_decoded_data_policy data_policy = {0};
     vxml_data_property_seen data_seen = {0};
-    salts_xml_attribute id_attribute;
+    xml_attribute id_attribute;
     size_t index;
     vxml_status status = validate_attributes(node, "id", diagnostic);
     if (status != VXML_OK) return status;
     status = clone_policy_scope(
         document_data_policy, &data_policy,
-        salts_xml_node_location(node), diagnostic);
+        xml_node_location(node), diagnostic);
     if (status != VXML_OK) return status;
     if (measurement->form_count >= limits->max_forms ||
         !checked_add(measurement->form_count, 1u,
@@ -2388,23 +2388,23 @@ static vxml_status measure_form(
         decoded_data_policy_destroy(&data_policy);
         return fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML form count exceeds max_forms");
     }
     id_attribute = unqualified_attribute(node, "id");
     status = append_id(measurement, id_attribute, limits, diagnostic);
     if (status != VXML_OK) goto done;
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
-        const salts_xml_string_view local_name =
-            salts_xml_node_local_name(child);
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
+        const xml_string_view local_name =
+            xml_node_local_name(child);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT) {
+        if (xml_node_type(child) != SALTS_XML_ELEMENT) {
             status = reject_non_element(child, diagnostic);
             goto done;
         }
         if (!normalized_view_equal(
-                salts_xml_node_namespace_uri(child), VXML_NAMESPACE)) {
+                xml_node_namespace_uri(child), VXML_NAMESPACE)) {
             status = reject_unexpected_element(
                 child, diagnostic,
                 "unsupported VoiceXML form child element");
@@ -2435,7 +2435,7 @@ static vxml_status measure_form(
     if (measurement->block_count == first_block) {
         status = fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(node),
+            xml_node_location(node),
             "VoiceXML form requires at least one block");
         goto done;
     }
@@ -2447,50 +2447,50 @@ done:
 }
 
 static vxml_status measure_document(
-    salts_xml_node root, vxml_measurement *measurement,
+    xml_node root, vxml_measurement *measurement,
     const vxml_limits *limits, vxml_diagnostic *diagnostic) {
-    const salts_xml_attribute version = unqualified_attribute(root, "version");
+    const xml_attribute version = unqualified_attribute(root, "version");
     vxml_decoded_data_policy data_policy = {0};
     vxml_data_property_seen data_seen = {0};
     size_t index;
     vxml_status status;
-    if (salts_xml_node_type(root) != SALTS_XML_ELEMENT ||
-        !view_equal(salts_xml_node_local_name(root), "vxml") ||
+    if (xml_node_type(root) != SALTS_XML_ELEMENT ||
+        !view_equal(xml_node_local_name(root), "vxml") ||
         !normalized_view_equal(
-            salts_xml_node_namespace_uri(root), VXML_NAMESPACE)) {
+            xml_node_namespace_uri(root), VXML_NAMESPACE)) {
         return fail(
             diagnostic, VXML_INVALID_NAMESPACE,
-            salts_xml_node_location(root),
+            xml_node_location(root),
             "root must be the W3C VoiceXML vxml element");
     }
     status = validate_attributes(root, "version", diagnostic);
     if (status != VXML_OK) return status;
     if (version.impl == NULL ||
         (!normalized_view_equal(
-             salts_xml_attribute_value(version), "2.0") &&
+             xml_attribute_value(version), "2.0") &&
          !normalized_view_equal(
-             salts_xml_attribute_value(version), "2.1"))) {
+             xml_attribute_value(version), "2.1"))) {
         return fail(
             diagnostic, VXML_INVALID_VERSION,
             version.impl != NULL
-                ? salts_xml_attribute_location(version)
-                : salts_xml_node_location(root),
+                ? xml_attribute_location(version)
+                : xml_node_location(root),
             "VoiceXML version must be 2.0 or 2.1");
     }
     measurement->version_21 = normalized_view_equal(
-        salts_xml_attribute_value(version), "2.1");
+        xml_attribute_value(version), "2.1");
 
-    for (index = 0u; index < salts_xml_node_child_count(root); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(root, index);
-        const salts_xml_string_view local_name =
-            salts_xml_node_local_name(child);
+    for (index = 0u; index < xml_node_child_count(root); ++index) {
+        const xml_node child = xml_node_child_at(root, index);
+        const xml_string_view local_name =
+            xml_node_local_name(child);
         if (node_is_ignorable(child)) continue;
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT) {
+        if (xml_node_type(child) != SALTS_XML_ELEMENT) {
             status = reject_non_element(child, diagnostic);
             goto done;
         }
         if (!normalized_view_equal(
-                salts_xml_node_namespace_uri(child), VXML_NAMESPACE)) {
+                xml_node_namespace_uri(child), VXML_NAMESPACE)) {
             status = reject_unexpected_element(
                 child, diagnostic,
                 "unsupported VoiceXML root child element");
@@ -2521,7 +2521,7 @@ static vxml_status measure_document(
     if (measurement->form_count == 0u) {
         status = fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(root),
+            xml_node_location(root),
             "VoiceXML document requires at least one form");
         goto done;
     }
@@ -2761,23 +2761,23 @@ static void write_data_action(vxml_writer *writer) {
     write_data_descriptor(writer);
 }
 
-static void write_block(vxml_writer *writer, salts_xml_node node) {
+static void write_block(vxml_writer *writer, xml_node node) {
     vxml_block_row *row = &writer->impl->blocks[writer->block_index++];
     size_t index;
     row->first_action = writer->action_index;
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
-        if (salts_xml_node_type(child) == SALTS_XML_ELEMENT) {
-            if (view_equal(salts_xml_node_local_name(child), "goto"))
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
+        if (xml_node_type(child) == SALTS_XML_ELEMENT) {
+            if (view_equal(xml_node_local_name(child), "goto"))
                 write_goto(writer);
             else if (view_equal(
-                         salts_xml_node_local_name(child), "submit"))
+                         xml_node_local_name(child), "submit"))
                 write_submit(writer);
             else if (view_equal(
-                         salts_xml_node_local_name(child), "script"))
+                         xml_node_local_name(child), "script"))
                 write_external_script(writer);
             else if (view_equal(
-                         salts_xml_node_local_name(child), "data"))
+                         xml_node_local_name(child), "data"))
                 write_data_action(writer);
             else
                 write_exit(writer);
@@ -2786,7 +2786,7 @@ static void write_block(vxml_writer *writer, salts_xml_node node) {
     row->action_count = writer->action_index - row->first_action;
 }
 
-static void write_form(vxml_writer *writer, salts_xml_node node) {
+static void write_form(vxml_writer *writer, xml_node node) {
     const vxml_decoded_id id =
         writer->measurement->ids[writer->form_index];
     vxml_form_row *row = &writer->impl->forms[writer->form_index++];
@@ -2799,11 +2799,11 @@ static void write_form(vxml_writer *writer, salts_xml_node node) {
                id.data, id.size + 1u);
         writer->storage_index += id.size + 1u;
     }
-    for (index = 0u; index < salts_xml_node_child_count(node); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(node, index);
-        const salts_xml_string_view local =
-            salts_xml_node_local_name(child);
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT)
+    for (index = 0u; index < xml_node_child_count(node); ++index) {
+        const xml_node child = xml_node_child_at(node, index);
+        const xml_string_view local =
+            xml_node_local_name(child);
+        if (xml_node_type(child) != SALTS_XML_ELEMENT)
             continue;
         if (view_equal(local, "property"))
             continue;
@@ -2815,13 +2815,13 @@ static void write_form(vxml_writer *writer, salts_xml_node node) {
     row->block_count = writer->block_index - row->first_block;
 }
 
-static void write_document(vxml_writer *writer, salts_xml_node root) {
+static void write_document(vxml_writer *writer, xml_node root) {
     size_t index;
-    for (index = 0u; index < salts_xml_node_child_count(root); ++index) {
-        const salts_xml_node child = salts_xml_node_child_at(root, index);
-        const salts_xml_string_view local =
-            salts_xml_node_local_name(child);
-        if (salts_xml_node_type(child) != SALTS_XML_ELEMENT)
+    for (index = 0u; index < xml_node_child_count(root); ++index) {
+        const xml_node child = xml_node_child_at(root, index);
+        const xml_string_view local =
+            xml_node_local_name(child);
+        if (xml_node_type(child) != SALTS_XML_ELEMENT)
             continue;
         if (view_equal(local, "property"))
             continue;
@@ -2870,7 +2870,7 @@ static bool form_first_action(
 
 static vxml_status validate_literal_goto_graph(
     const vxml_program_impl *impl,
-    salts_xml_location location,
+    xml_location location,
     vxml_diagnostic *diagnostic) {
     size_t start;
     if (impl == NULL || impl->forms == NULL ||
@@ -2909,7 +2909,7 @@ static vxml_status validate_literal_goto_graph(
     return VXML_OK;
 }
 
-static vxml_status map_xml_status(salts_xml_status status) {
+static vxml_status map_xml_status(xml_status status) {
     switch (status) {
         case SALTS_XML_OK:
             return VXML_OK;
@@ -2930,7 +2930,7 @@ static vxml_status map_xml_status(salts_xml_status status) {
 
 vxml_limits vxml_default_limits(void) {
     const vxml_limits limits = {
-        salts_xml_default_limits(),
+        xml_default_limits(),
         VXML_DEFAULT_MAX_FORMS,
         VXML_DEFAULT_MAX_BLOCKS,
         VXML_DEFAULT_MAX_ACTIONS,
@@ -2946,13 +2946,13 @@ vxml_status vxml_compile_with_features(
     vxml_diagnostic *diagnostic) {
     const vxml_limits active_limits =
         limits != NULL ? *limits : vxml_default_limits();
-    salts_xml_document document = {0};
-    salts_xml_diagnostic xml_diagnostic = {0};
+    xml_document document = {0};
+    xml_diagnostic xml_diagnostic = {0};
     vxml_measurement measurement = {0};
     vxml_program_impl *impl = NULL;
     vxml_writer writer = {0};
     vxml_status status;
-    salts_xml_status xml_status;
+    xml_status xml_status;
     size_t forms_offset;
     size_t blocks_offset;
     size_t actions_offset;
@@ -2967,7 +2967,7 @@ vxml_status vxml_compile_with_features(
            VXML_COMPILE_FEATURE_DATA_REQUEST)) != 0u)
         return fail(
             diagnostic, VXML_INVALID_ARGUMENT,
-            (salts_xml_location){0},
+            (xml_location){0},
             "unsupported VoiceXML compile feature");
     measurement.features = features;
     if (bytes == NULL || size == 0u || out == NULL ||
@@ -2980,7 +2980,7 @@ vxml_status vxml_compile_with_features(
         active_limits.max_actions == 0u ||
         active_limits.max_name_bytes == 0u) {
         return fail(
-            diagnostic, VXML_INVALID_ARGUMENT, (salts_xml_location){0},
+            diagnostic, VXML_INVALID_ARGUMENT, (xml_location){0},
             "output, input, and all VoiceXML limits must be valid");
     }
     if (size > active_limits.xml.max_input_bytes) {
@@ -2993,7 +2993,7 @@ vxml_status vxml_compile_with_features(
     status = validate_xml_characters(
         (const char *)bytes, size, diagnostic);
     if (status != VXML_OK) return status;
-    xml_status = salts_xml_parse(
+    xml_status = xml_parse(
         &document, (const char *)bytes, size, &active_limits.xml,
         &xml_diagnostic);
     if (xml_status != SALTS_XML_OK) {
@@ -3002,7 +3002,7 @@ vxml_status vxml_compile_with_features(
             xml_diagnostic.message);
     }
     status = measure_document(
-        salts_xml_document_root(&document), &measurement,
+        xml_document_root(&document), &measurement,
         &active_limits, diagnostic);
     if (status != VXML_OK) goto cleanup;
     status = resolve_gotos(&measurement, diagnostic);
@@ -3012,7 +3012,7 @@ vxml_status vxml_compile_with_features(
             &data_offset, &storage_offset, &allocation_size)) {
         status = fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
-            salts_xml_node_location(salts_xml_document_root(&document)),
+            xml_node_location(xml_document_root(&document)),
             "VoiceXML immutable program allocation size overflow");
         goto cleanup;
     }
@@ -3020,7 +3020,7 @@ vxml_status vxml_compile_with_features(
     if (impl == NULL) {
         status = fail(
             diagnostic, VXML_ALLOCATION_FAILED,
-            salts_xml_node_location(salts_xml_document_root(&document)),
+            xml_node_location(xml_document_root(&document)),
             "VoiceXML immutable program allocation failed");
         goto cleanup;
     }
@@ -3037,7 +3037,7 @@ vxml_status vxml_compile_with_features(
     impl->allocation_size = allocation_size;
     writer.impl = impl;
     writer.measurement = &measurement;
-    write_document(&writer, salts_xml_document_root(&document));
+    write_document(&writer, xml_document_root(&document));
     if (writer.form_index != measurement.form_count ||
         writer.block_index != measurement.block_count ||
         writer.action_index != measurement.action_count ||
@@ -3048,13 +3048,13 @@ vxml_status vxml_compile_with_features(
         writer.storage_index != measurement.name_bytes) {
         status = fail(
             diagnostic, VXML_INVALID_STRUCTURE,
-            salts_xml_node_location(salts_xml_document_root(&document)),
+            xml_node_location(xml_document_root(&document)),
             "VoiceXML document changed between measurement and build");
         goto cleanup;
     }
     status = validate_literal_goto_graph(
         impl,
-        salts_xml_node_location(salts_xml_document_root(&document)),
+        xml_node_location(xml_document_root(&document)),
         diagnostic);
     if (status != VXML_OK) goto cleanup;
     out->impl = impl;
@@ -3064,7 +3064,7 @@ vxml_status vxml_compile_with_features(
 cleanup:
     vxml_free(impl);
     measurement_destroy(&measurement);
-    salts_xml_document_destroy(&document);
+    xml_document_destroy(&document);
     return status;
 }
 

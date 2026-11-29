@@ -1,7 +1,7 @@
 #ifndef TURBO_SCXML_CNET_DOMAIN_FENCE_H
 #define TURBO_SCXML_CNET_DOMAIN_FENCE_H
 
-#include <salts/error_codes.h>
+#include <core/error_codes.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

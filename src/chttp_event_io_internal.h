@@ -2,9 +2,10 @@
 #define SCXML_CHTTP_EVENT_IO_INTERNAL_H
 
 #include <scxml/chttp_event_io.h>
+#include "chttp_event_io_app.h"
 
-#include <salts/thread.h>
-#include <cmeta_uuid.h>
+#include <threads/threads.h>
+#include <core/uuid.h>
 
 typedef enum scxml_chttp_processor_state {
     SCXML_CHTTP_PROCESSOR_INITIALIZED = 1,
@@ -70,11 +71,12 @@ typedef struct scxml_chttp_cancel_ticket {
 
 struct scxml_chttp_processor_impl {
     scxml_chttp_processor_config_v1 config;
-    chttp_server server;
+    scxml_chttp_app server;
+    chttp_action ingress_action;
     chttp_async_client client;
-    cmeta_mutex_t lock;
-    cmeta_cond_t wake;
-    cmeta_thread_t worker;
+    sync_mutex_t lock;
+    sync_cond_t wake;
+    sync_thread_t worker;
     scxml_chttp_processor_state state;
     bool stop_active;
     bool stop_requested;
@@ -82,7 +84,6 @@ struct scxml_chttp_processor_impl {
     bool worker_started;
     bool worker_ready;
     bool worker_exited;
-    bool server_started;
     bool server_stopped;
     bool client_stopped;
     bool client_destroyed;
@@ -194,6 +195,6 @@ void scxml_chttp_egress_close_binding_locked(
     scxml_chttp_binding_impl *binding);
 bool scxml_chttp_egress_cancel_one(scxml_chttp_processor_impl *processor);
 bool scxml_chttp_egress_submit_one(scxml_chttp_processor_impl *processor);
-int scxml_chttp_ingress_register(scxml_chttp_processor_impl *processor);
+int scxml_chttp_ingress_init(scxml_chttp_processor_impl *processor);
 
 #endif /* SCXML_CHTTP_EVENT_IO_INTERNAL_H */

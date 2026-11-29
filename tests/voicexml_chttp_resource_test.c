@@ -2,7 +2,7 @@
 
 #include "scxml_chttp_resource_internal.h"
 
-#include <salts/error_codes.h>
+#include <core/error_codes.h>
 #include <tinytest.h>
 
 #include <stdbool.h>

@@ -1,6 +1,6 @@
 #include <scxml/cnet_egress.h>
 
-#include <salts/thread.h>
+#include <threads/threads.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +24,7 @@ typedef struct scxml_cnet_egress_row {
 } scxml_cnet_egress_row;
 
 struct scxml_cnet_egress_impl {
-    cmeta_mutex_t lock;
+    sync_mutex_t lock;
     cnet_client *client;
     cnet_connection connection;
     scxml_cnet_egress_row *rows;
@@ -105,7 +105,7 @@ static void ticket_commit(void *user) {
     scxml_cnet_egress_impl *impl;
     if (row == NULL || row->owner == NULL) return;
     impl = row->owner;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (row->state != SCXML_CNET_ROW_RESERVED) {
         ++impl->invariant_failures;
     } else if (impl->closed || impl->terminal) {
@@ -116,7 +116,7 @@ static void ticket_commit(void *user) {
         row->sequence = ++impl->next_sequence;
         ++impl->committed;
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 static void ticket_discard(void *user) {
@@ -124,14 +124,14 @@ static void ticket_discard(void *user) {
     scxml_cnet_egress_impl *impl;
     if (row == NULL || row->owner == NULL) return;
     impl = row->owner;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (row->state != SCXML_CNET_ROW_RESERVED) {
         ++impl->invariant_failures;
     } else {
         ++impl->discarded;
         release_row(impl, row);
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 static scxml_adapter_status prepare_send(
@@ -191,14 +191,14 @@ static scxml_adapter_status prepare_send(
         return SCXML_ADAPTER_ERROR_EXECUTION;
     }
 
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->closed || impl->terminal || impl->failed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SCXML_ADAPTER_CLOSED;
     }
     if (impl->pending == impl->capacity) {
         ++impl->rejected_full;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SCXML_ADAPTER_FULL;
     }
     for (i = 0u; i < impl->capacity; ++i) {
@@ -209,7 +209,7 @@ static scxml_adapter_status prepare_send(
     }
     if (row == NULL) {
         ++impl->invariant_failures;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
     row->size = size;
@@ -223,7 +223,7 @@ static scxml_adapter_status prepare_send(
     *out_ticket = (cflow_statechart_effect_ticket){
         ticket_commit, ticket_discard, row
     };
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SCXML_ADAPTER_ACCEPTED;
 }
 
@@ -232,10 +232,10 @@ static void observe_state(void *user, cnet_connection connection,
     scxml_cnet_egress_impl *impl = (scxml_cnet_egress_impl *)user;
     size_t i;
     if (impl == NULL) return;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, connection)) {
         ++impl->stale_callbacks;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return;
     }
     if (state == CNET_CONNECTION_CONNECTED) {
@@ -261,17 +261,17 @@ static void observe_state(void *user, cnet_connection connection,
                RESERVED tickets and SUBMITTING command work remain borrowed. */
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 static void observe_send(void *user, cnet_connection connection, size_t size) {
     scxml_cnet_egress_impl *impl = (scxml_cnet_egress_impl *)user;
     scxml_cnet_egress_row *row;
     if (impl == NULL) return;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!matches(impl, connection) || impl->terminal) {
         ++impl->stale_callbacks;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return;
     }
     row = earliest(impl, SCXML_CNET_ROW_SUBMITTED);
@@ -286,14 +286,14 @@ static void observe_send(void *user, cnet_connection connection, size_t size) {
         }
         release_row(impl, row);
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 static void adapter_close(void *user) {
     scxml_cnet_egress_impl *impl = (scxml_cnet_egress_impl *)user;
     size_t i;
     if (impl == NULL) return;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (!impl->closed) {
         impl->closed = true;
         for (i = 0u; i < impl->capacity; ++i) {
@@ -303,17 +303,17 @@ static void adapter_close(void *user) {
             }
         }
     }
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 }
 
 static bool adapter_quiescent(void *user) {
     scxml_cnet_egress_impl *impl = (scxml_cnet_egress_impl *)user;
     bool ok;
     if (impl == NULL) return false;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     ok = impl->closed && impl->pending == 0u && !impl->pumping &&
          (!impl->bound || impl->terminal);
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return ok;
 }
 
@@ -345,7 +345,7 @@ int scxml_cnet_egress_init(scxml_cnet_egress *egress,
         free(impl);
         return SALTS_ENOMEM;
     }
-    cmeta_mutex_init(&impl->lock);
+    sync_mutex_init(&impl->lock);
     impl->client = config->client;
     impl->capacity = config->capacity;
     impl->max_payload_bytes = config->max_payload_bytes;
@@ -370,14 +370,14 @@ int scxml_cnet_egress_bind(scxml_cnet_egress *egress,
                            cnet_connection connection) {
     scxml_cnet_egress_impl *impl = impl_of(egress);
     if (impl == NULL || connection.generation == 0u) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->bound || impl->closed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
     impl->connection = connection;
     impl->bound = true;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return SALTS_OK;
 }
 
@@ -403,21 +403,21 @@ int scxml_cnet_egress_pump(
     if (out_submitted != NULL) *out_submitted = 0u;
     if (impl == NULL || max_writes == 0u || out_submitted == NULL)
         return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     if (impl->pumping) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_EBUSY;
     }
     if (impl->closed || impl->terminal || impl->failed) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ESHUTDOWN;
     }
     if (!impl->bound || !impl->connected) {
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         return SALTS_ENOTCONN;
     }
     impl->pumping = true;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
 
     while (completed < max_writes) {
         scxml_cnet_egress_row *row;
@@ -426,46 +426,46 @@ int scxml_cnet_egress_pump(
         mem_buffer_t *buffer;
         int status;
 
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         row = earliest(impl, SCXML_CNET_ROW_READY);
         if (row == NULL || impl->closed || impl->terminal) {
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             break;
         }
         size = row->size;
         memcpy(copy, row->bytes, size);
         row->state = SCXML_CNET_ROW_SUBMITTING;
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
 
         buffer = mem_get_buffer(mem_global(), size);
         if (buffer == NULL) {
-            cmeta_mutex_lock(&impl->lock);
+            sync_mutex_lock(&impl->lock);
             if (impl->closed) {
                 ++impl->cancelled;
                 release_row(impl, row);
             } else {
                 row->state = SCXML_CNET_ROW_READY;
             }
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             result = SALTS_ENOMEM;
             break;
         }
         memcpy(mem_buffer_data(buffer), copy, size);
         mem_set_used(buffer, size);
 
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         if (impl->closed || impl->terminal) {
             ++impl->cancelled;
             release_row(impl, row);
-            cmeta_mutex_unlock(&impl->lock);
+            sync_mutex_unlock(&impl->lock);
             mem_buffer_release(buffer);
             break;
         }
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
 
         status = cnet_send_buffer(impl->client, impl->connection, buffer);
         mem_buffer_release(buffer);
-        cmeta_mutex_lock(&impl->lock);
+        sync_mutex_lock(&impl->lock);
         if (row->state != SCXML_CNET_ROW_SUBMITTING) {
             ++impl->invariant_failures;
             set_failure(impl, SALTS_EPROTO);
@@ -487,13 +487,13 @@ int scxml_cnet_egress_pump(
             release_row(impl, row);
             result = status;
         }
-        cmeta_mutex_unlock(&impl->lock);
+        sync_mutex_unlock(&impl->lock);
         if (status != SALTS_OK) break;
     }
 
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     impl->pumping = false;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     *out_submitted = completed;
     return result;
 }
@@ -503,7 +503,7 @@ bool scxml_cnet_egress_get_stats(
     scxml_cnet_egress_impl *impl = egress != NULL
         ? (scxml_cnet_egress_impl *)egress->impl : NULL;
     if (impl == NULL || out == NULL) return false;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     *out = (scxml_cnet_egress_stats){
         .connection = impl->connection,
         .capacity = impl->capacity,
@@ -526,7 +526,7 @@ bool scxml_cnet_egress_get_stats(
         .stale_callbacks = impl->stale_callbacks,
         .invariant_failures = impl->invariant_failures
     };
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     return true;
 }
 
@@ -534,9 +534,9 @@ int scxml_cnet_egress_close(scxml_cnet_egress *egress) {
     scxml_cnet_egress_impl *impl = impl_of(egress);
     bool already_closed;
     if (impl == NULL) return SALTS_EINVAL;
-    cmeta_mutex_lock(&impl->lock);
+    sync_mutex_lock(&impl->lock);
     already_closed = impl->closed;
-    cmeta_mutex_unlock(&impl->lock);
+    sync_mutex_unlock(&impl->lock);
     if (already_closed) return SALTS_EALREADY;
     adapter_close(impl);
     return SALTS_OK;
@@ -553,7 +553,7 @@ int scxml_cnet_egress_destroy(scxml_cnet_egress *egress) {
     if (egress == NULL) return SALTS_EINVAL;
     if (impl == NULL) return SALTS_OK;
     if (!adapter_quiescent(impl)) return SALTS_EBUSY;
-    cmeta_mutex_destroy(&impl->lock);
+    sync_mutex_destroy(&impl->lock);
     free(impl->rows);
     free(impl);
     egress->impl = NULL;

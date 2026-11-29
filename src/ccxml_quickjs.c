@@ -2,7 +2,7 @@
 
 #include "quickjs_sandbox.h"
 #include "quickjs_cmeta_bridge.h"
-#include <tstr.h>
+#include <core/tstr.h>
 #include <stdlib.h>
 #include <string.h>
 

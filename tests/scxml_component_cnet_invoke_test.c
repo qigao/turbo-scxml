@@ -7,6 +7,11 @@
 #ifdef interface
 #undef interface
 #endif
+/* rpcdce.h also aliases uuid_t to GUID. This fixture uses Winsock, not RPC;
+ * preserve the canonical Core UUID type when including SCXML/DataBind. */
+#ifdef uuid_t
+#undef uuid_t
+#endif
 #else
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -23,10 +28,10 @@
 #include "scxml_component_invoke_probe.h"
 
 #include <cnet/cnet.h>
-#include <salts/clock.h>
-#include <salts/native_io_ace_token.h>
-#include <salts/plugin.h>
-#include <salts/thread.h>
+#include <core/clock.h>
+#include <cmeta/native_io_ace_token.h>
+#include <cmeta/plugin.h>
+#include <threads/threads.h>
 #include <tinytest.h>
 
 #include <stdint.h>
@@ -36,12 +41,12 @@
 enum { GENERATIONS = 3, SESSIONS = 2, TIMEOUT_MS = 5000 };
 
 typedef struct invoke_dso_generation {
-    salts_component_plugin_generation generation;
-    salts_component_deployment deployments[1];
-    salts_component_instance instances[1];
-    salts_component_dependency dependencies[1];
+    salts_service_host_generation generation;
+    salts_configurator_deployment deployments[1];
+    salts_configurator_instance instances[1];
+    salts_configurator_dependency dependencies[1];
     size_t activation_order[1];
-    salts_component_plugin_module modules[1];
+    salts_service_host_module modules[1];
 } invoke_dso_generation;
 
 typedef struct net_sender_probe {
@@ -63,7 +68,7 @@ typedef struct joint_fixture {
     cmeta_plugin_registry registry;
     bool registry_live;
     cmeta_plugin_ref plugins[SESSIONS];
-    salts_component_plugin_runtime runtime;
+    salts_service_host_runtime runtime;
     invoke_dso_generation generations[GENERATIONS];
     scxml_component_scope scopes[SESSIONS];
     scxml_component_invoke_provider invoke[SESSIONS];
@@ -202,12 +207,12 @@ typedef struct scxml_invoke_native_peer_race {
 static void write_during_dso_native_cancel(void *user) {
     scxml_invoke_native_peer_race *race =
         (scxml_invoke_native_peer_race *)user;
-    const uint64_t deadline = cmeta_monotonic_ms() + UINT64_C(10000);
+    const uint64_t deadline = monotonic_ms() + UINT64_C(10000);
     atomic_store_explicit(&race->ready, 1, memory_order_release);
     while ((!atomic_load_explicit(&race->cancel_gate->entered,
                                   memory_order_acquire) ||
             !atomic_load_explicit(&race->fire, memory_order_acquire)) &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     if (!atomic_load_explicit(&race->cancel_gate->entered,
                               memory_order_acquire) ||
@@ -285,23 +290,23 @@ static void receiver_data(void *user, cnet_connection handle,
     probe->received += view->size;
 }
 
-static salts_component_plugin_status generation_build_export(
+static salts_service_host_status generation_build_export(
     joint_fixture *fixture, size_t slot, size_t plugin_index,
     uint64_t generation_id, const char *export_id) {
     invoke_dso_generation *g = &fixture->generations[slot];
-    const salts_component_plugin_generation_storage storage = {
+    const salts_service_host_generation_storage storage = {
         g->deployments, 1u, g->instances, 1u, g->dependencies, 1u,
         g->activation_order, 1u, g->modules, 1u
     };
-    const salts_component_plugin_source source = {
+    const salts_service_host_source source = {
         fixture->plugins[plugin_index], export_id, NULL, NULL
     };
-    return salts_component_plugin_generation_build(
+    return salts_service_host_generation_build(
         &g->generation, generation_id, &fixture->registry, &storage,
         NULL, 0u, &source, 1u, NULL, 0u);
 }
 
-static salts_component_plugin_status generation_build(
+static salts_service_host_status generation_build(
     joint_fixture *fixture, size_t slot, size_t plugin_index,
     uint64_t generation_id) {
     return generation_build_export(
@@ -311,12 +316,12 @@ static salts_component_plugin_status generation_build(
 /* Get a DSO-owned Invoke token through its *real* borrowed Component Scope.
    This is not a test-managed imitation of the Session invoke registry. */
 static int invoke_token_from_scope(const scxml_component_scope *scope) {
-    salts_component_service service = {0};
+    salts_configurator_service service = {0};
     if (scope == NULL || !scope->live ||
-        salts_component_plugin_scope_find_service_from(
-            &scope->component_scope, "ScxmlInvokeDsoFixture",
+        salts_service_host_scope_find_service_from(
+            &scope->service_scope, "ScxmlInvokeDsoFixture",
             scxml_invoke_provider_interface(), &service) !=
-            SALTS_COMPONENT_PLUGIN_OK ||
+            SALTS_SERVICE_HOST_OK ||
         service.object == NULL ||
         !cmeta_data_desc_equal(service.object->data, &cmeta_data_int) ||
         service.object->object == NULL)
@@ -342,22 +347,22 @@ static int send_one(void *user) {
 }
 
 /* This proof reads the *actual* CNet completion callback count and asks
-   Salts ComponentPlugin itself whether the DSO generation may retire.
+   Salts ServiceHost itself whether the DSO generation may retire.
    There are no test-local "scope released" flags or shadow leases. */
 static bool retire_real_generation(void *user) {
     native_scope_probe *probe = (native_scope_probe *)user;
     joint_fixture *fixture;
-    salts_component_plugin_status status;
+    salts_service_host_status status;
     if (probe == NULL || probe->fixture == NULL) return false;
     fixture = probe->fixture;
     if (fixture->sender_probe.sends_done <
         probe->accepted_terminal_count) return false;
     probe->saw_native_terminal = true;
-    status = salts_component_plugin_generation_drain(
+    status = salts_service_host_generation_drain(
         &fixture->runtime, &fixture->generations[probe->generation_slot].generation);
-    if (status == SALTS_COMPONENT_PLUGIN_BUSY)
+    if (status == SALTS_SERVICE_HOST_BUSY)
         probe->saw_scope_busy = true;
-    return status == SALTS_COMPONENT_PLUGIN_OK;
+    return status == SALTS_SERVICE_HOST_OK;
 }
 
 /* This test uses CMeta's *typed* ObjectRef projection as the only path to
@@ -375,13 +380,13 @@ typedef struct joint_dso_native_observer {
 
 static bool dso_native_observer_from_scope(
     const scxml_component_scope *scope, scxml_test_cnet_probe *out) {
-    salts_component_service service = {0};
+    salts_configurator_service service = {0};
     if (out != NULL) *out = scxml_test_cnet_probe_bind(NULL, NULL);
     if (scope == NULL || !scope->live || out == NULL ||
-        salts_component_plugin_scope_find_service_from(
-            &scope->component_scope, "ScxmlInvokeDsoFixture",
+        salts_service_host_scope_find_service_from(
+            &scope->service_scope, "ScxmlInvokeDsoFixture",
             scxml_test_cnet_probe_interface(), &service) !=
-                SALTS_COMPONENT_PLUGIN_OK ||
+                SALTS_SERVICE_HOST_OK ||
         service.object == NULL || service.interfaces == NULL)
         return false;
     return scxml_test_cnet_probe_borrow_from_object(
@@ -399,7 +404,7 @@ static bool native_dso_snapshot(
 static bool retire_native_dso_generation(void *user) {
     joint_dso_native_observer *probe = (joint_dso_native_observer *)user;
     scxml_test_cnet_observer_stats state = {0};
-    salts_component_plugin_status status;
+    salts_service_host_status status;
     if (probe == NULL || probe->fixture == NULL ||
         probe->generation_slot >= SESSIONS)
         return false;
@@ -414,12 +419,12 @@ static bool retire_native_dso_generation(void *user) {
         probe->saw_native_terminal = true;
     }
     if (!probe->saw_native_terminal) return false;
-    status = salts_component_plugin_generation_drain(
+    status = salts_service_host_generation_drain(
         &probe->fixture->runtime,
         &probe->fixture->generations[probe->generation_slot].generation);
-    if (status == SALTS_COMPONENT_PLUGIN_BUSY)
+    if (status == SALTS_SERVICE_HOST_BUSY)
         probe->saw_scope_busy = true;
-    return status == SALTS_COMPONENT_PLUGIN_OK;
+    return status == SALTS_SERVICE_HOST_OK;
 }
 
 typedef struct dso_concurrent_unload {
@@ -463,14 +468,14 @@ static scxml_adapter_status close_first_prepare_cancel(
     void *user, const scxml_invoke_cancel_request *request,
     cflow_statechart_effect_ticket *ticket, const char **error) {
     close_first_invoke_probe *p = (close_first_invoke_probe *)user;
-    const uint64_t deadline = cmeta_monotonic_ms() + UINT64_C(10000);
+    const uint64_t deadline = monotonic_ms() + UINT64_C(10000);
     scxml_adapter_status status;
 
     atomic_store_explicit(&p->callback_inflight, 1, memory_order_release);
     atomic_store_explicit(&p->admission.entered, 1, memory_order_release);
     while (!atomic_load_explicit(&p->admission.release,
                                  memory_order_acquire) &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     if (!atomic_load_explicit(&p->admission.release, memory_order_acquire))
         atomic_store_explicit(&p->admission.timed_out, 1,
@@ -514,9 +519,9 @@ static bool close_first_quiescent(void *user) {
  * the registry itself serializes unload/lease admission. */
 static void foreign_unload_during_callback(void *user) {
     dso_concurrent_unload *race = (dso_concurrent_unload *)user;
-    const uint64_t deadline = cmeta_monotonic_ms() + UINT64_C(10000);
+    const uint64_t deadline = monotonic_ms() + UINT64_C(10000);
     while (!atomic_load_explicit(&race->gate->entered, memory_order_acquire) &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     race->reached_callback =
         atomic_load_explicit(&race->gate->entered, memory_order_acquire) != 0;
@@ -536,12 +541,12 @@ typedef struct invoke_native_overlap {
  * callback instructions. They must BOTH enter before either is released. */
 static void release_simultaneous_invoke_native(void *user) {
     invoke_native_overlap *race = (invoke_native_overlap *)user;
-    const uint64_t deadline = cmeta_monotonic_ms() + UINT64_C(10000);
+    const uint64_t deadline = monotonic_ms() + UINT64_C(10000);
     while ((!atomic_load_explicit(&race->cancel_gate->entered,
                                    memory_order_acquire) ||
             !atomic_load_explicit(&race->send_gate->entered,
                                    memory_order_acquire)) &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     race->both_entered =
         atomic_load_explicit(&race->cancel_gate->entered,
@@ -572,10 +577,10 @@ typedef struct dso_domain_restart_attempt {
 static void foreign_domain_restart_during_dso_send(void *user) {
     dso_domain_restart_attempt *race =
         (dso_domain_restart_attempt *)user;
-    const uint64_t deadline = cmeta_monotonic_ms() + UINT64_C(10000);
+    const uint64_t deadline = monotonic_ms() + UINT64_C(10000);
     while (!atomic_load_explicit(
                &race->gate->entered, memory_order_acquire) &&
-           cmeta_monotonic_ms() < deadline) {
+           monotonic_ms() < deadline) {
     }
     race->callback_entered = atomic_load_explicit(
         &race->gate->entered, memory_order_acquire) != 0;
@@ -668,18 +673,18 @@ static bool fixture_cleanup(joint_fixture *f) {
     }
     scxml_program_destroy(&f->program);
     if (f->runtime.initialized && f->runtime.current != NULL) {
-        salts_component_plugin_generation *previous = NULL;
-        ok = salts_component_plugin_runtime_close(
-            &f->runtime, &previous) == SALTS_COMPONENT_PLUGIN_OK && ok;
+        salts_service_host_generation *previous = NULL;
+        ok = salts_service_host_runtime_close(
+            &f->runtime, &previous) == SALTS_SERVICE_HOST_OK && ok;
     }
     for (i = 0u; i < GENERATIONS; ++i) {
-        salts_component_plugin_generation *g = &f->generations[i].generation;
-        if (g->state == SALTS_COMPONENT_PLUGIN_GENERATION_DRAINING)
-            ok = salts_component_plugin_generation_drain(
-                &f->runtime, g) == SALTS_COMPONENT_PLUGIN_OK && ok;
-        else if (g->state == SALTS_COMPONENT_PLUGIN_GENERATION_BUILT)
-            ok = salts_component_plugin_generation_discard(g) ==
-                SALTS_COMPONENT_PLUGIN_OK && ok;
+        salts_service_host_generation *g = &f->generations[i].generation;
+        if (g->state == SALTS_SERVICE_HOST_GENERATION_DRAINING)
+            ok = salts_service_host_generation_drain(
+                &f->runtime, g) == SALTS_SERVICE_HOST_OK && ok;
+        else if (g->state == SALTS_SERVICE_HOST_GENERATION_BUILT)
+            ok = salts_service_host_generation_discard(g) ==
+                SALTS_SERVICE_HOST_OK && ok;
     }
     if (f->fence.impl != NULL) {
         scxml_cnet_domain_fence_stats stats = {0};
@@ -707,8 +712,8 @@ static bool fixture_cleanup(joint_fixture *f) {
         ok = scxml_cnet_domain_fence_destroy(&f->fence) == SALTS_OK && ok;
     }
     if (f->runtime.initialized)
-        ok = salts_component_plugin_runtime_destroy(&f->runtime) ==
-            SALTS_COMPONENT_PLUGIN_OK && ok;
+        ok = salts_service_host_runtime_destroy(&f->runtime) ==
+            SALTS_SERVICE_HOST_OK && ok;
     if (f->registry_live) {
         for (i = 0u; i < SESSIONS; ++i) {
             bool quiescent = false;
@@ -760,7 +765,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         };
         cnet_connect_options options = {0};
         scxml_diagnostic diagnostic = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         scxml_cnet_domain_fence_stats fence_stats = {0};
         scxml_invoke_stats invoke_stats = {0};
         cflow_statechart_instance_stats session_stats = {0};
@@ -784,18 +789,18 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.registry, f.plugins[i]), CMETA_PLUGIN_OK);
             check_equal(generation_build(
                 &f, i, i, UINT64_C(11) + (uint64_t)i),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(
             &f.program, source, sizeof(source)-1u, NULL, &diagnostic),
             SCXML_OK);
 
         /* gN publishes; its real Invoke callbacks run from DSO one. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[0], &f.runtime), SCXML_COMPONENT_OK);
@@ -844,8 +849,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         options.uri = uri;
         options.observer = send_observer;
         check_equal(cnet_connect(&f.sender, &options, &f.outbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-        while (!f.sender_probe.connected && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + TIMEOUT_MS;
+        while (!f.sender_probe.connected && monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
         check_true(f.sender_probe.connected);
         check_equal(cnet_listener_wait(
@@ -853,8 +858,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_equal(ready, 1);
         check_equal(cnet_listener_accept(
             &f.listener, &f.receiver, &recv_observer, &f.inbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-        while (!f.receiver_probe.connected && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + TIMEOUT_MS;
+        while (!f.receiver_probe.connected && monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
         check_true(f.receiver_probe.connected);
         check_equal(cnet_receive(&f.receiver, f.inbound, 2u), SALTS_OK);
@@ -868,9 +873,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
 
         /* Publish gN+1 while the original DSO-backed Invoke is active.
            That Invoke remains bound to its own gN Scope; no migration. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[0].generation);
         check_equal(scxml_cnet_domain_fence_attach(
             &f.fence, UINT64_C(12)), SALTS_OK);
@@ -911,19 +916,19 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_true(scxml_session_get_invoke_stats(&f.sessions[1], &invoke_stats));
         check_equal(invoke_stats.active, (size_t)1u);
         check_equal(invoke_token_from_scope(&f.scopes[0]), token1);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_equal(cmeta_plugin_registry_unload(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_BUSY);
 
         write_b = (fenced_cnet_write){&f, &b, 1u, f.outbound};
         check_equal(scxml_cnet_domain_fence_try_submit(
             &f.fence, gen2, send_one, &write_b), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while ((f.sender_probe.sends_done < 2u ||
                 f.receiver_probe.received < 2u) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
         }
@@ -999,13 +1004,13 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(scxml_component_invoke_provider_destroy(&f.invoke[1]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[1].generation);
         check_equal(scxml_cnet_domain_fence_close(&f.fence), SALTS_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_equal(scxml_cnet_domain_fence_retire(
             &f.fence, gen2, retire_real_generation, &next_probe),
             SALTS_EBUSY);
@@ -1013,10 +1018,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_equal(cmeta_plugin_registry_unload(
             &f.registry, f.plugins[1]), CMETA_PLUGIN_BUSY);
 
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while ((f.sender_probe.sends_done < 3u ||
                 f.receiver_probe.received < 3u) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
         }
@@ -1069,7 +1074,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             { .fixture = &f, .generation_slot = 0u, .expected_sends = 1u },
             { .fixture = &f, .generation_slot = 1u, .expected_sends = 2u }
         };
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         scxml_diagnostic diagnostic = {0};
         cnet_connect_options options = {0};
         scxml_cnet_domain_fence_stats fence_stats = {0};
@@ -1082,18 +1087,18 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         char uri[64];
         const unsigned char a = 'A', b = 'B', c = 'C';
         fenced_cnet_write write_a, write_b, write_c;
-        salts_component_plugin_generation *rejected_previous = NULL;
+        salts_service_host_generation *rejected_previous = NULL;
         scxml_component_scope unchanged_scope = {0};
         scxml_test_cnet_callback_gate send_gate, terminal_gate;
         scxml_test_cnet_callback_gate overlap_send_gate, cancel_gate;
         invoke_native_overlap overlap = {0};
-        cmeta_thread_t overlap_thread = NULL;
+        sync_thread_t overlap_thread = NULL;
         const scxml_event_metadata cancel_metadata = {
             .abi_version = SCXML_EVENT_METADATA_ABI,
             .struct_size = sizeof(scxml_event_metadata)
         };
         dso_concurrent_unload send_race = {0}, terminal_race = {0};
-        cmeta_thread_t send_thread = NULL, terminal_thread = NULL;
+        sync_thread_t send_thread = NULL, terminal_thread = NULL;
 
         callback_gate_init(&send_gate);
         callback_gate_init(&terminal_gate);
@@ -1108,10 +1113,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             check_equal(cmeta_plugin_registry_start(
                 &f.registry, f.plugins[i]), CMETA_PLUGIN_OK);
             check_equal(generation_build(&f, i, i, UINT64_C(11) + (uint64_t)i),
-                        SALTS_COMPONENT_PLUGIN_OK);
+                        SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(&f.program, source, sizeof(source)-1u,
                                   NULL, &diagnostic), SCXML_OK);
         check_equal(scxml_cnet_domain_fence_init(&f.fence), SALTS_OK);
@@ -1125,10 +1130,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         options.uri = uri;
 
         /* Publish N; its Invoke and CNet observer callbacks are both code
-           pointers into the first real ComponentPlugin-loaded DSO. */
-        check_equal(salts_component_plugin_runtime_publish(
+           pointers into the first real ServiceHost-loaded DSO. */
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[0], &f.runtime), SCXML_COMPONENT_OK);
@@ -1165,20 +1170,20 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
 
         options.observer = sender_observers[0];
         check_equal(cnet_connect(&f.sender, &options, &f.outbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probes[0], &native[0]));
         } while (!native[0].native_connected &&
-                 cmeta_monotonic_ms() < deadline);
+                 monotonic_ms() < deadline);
         check_true(native[0].native_connected);
         check_equal(cnet_listener_wait(&f.listener, TIMEOUT_MS, &ready),
                     SALTS_OK);
         check_equal(ready, 1);
         check_equal(cnet_listener_accept(&f.listener, &f.receiver,
             &recv_observers[0], &f.inbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-        while (!f.receiver_probe.connected && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + TIMEOUT_MS;
+        while (!f.receiver_probe.connected && monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
         check_true(f.receiver_probe.connected);
         check_equal(cnet_receive(&f.receiver, f.inbound, 1u), SALTS_OK);
@@ -1194,9 +1199,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_true(native_dso_snapshot(&probes[0], &native[0]));
         check_equal(native[0].native_sends, (size_t)0u);
 
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[0].generation);
         check_equal(scxml_cnet_domain_fence_attach(
             &f.fence, UINT64_C(12)), SALTS_OK);
@@ -1206,9 +1211,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.fence, gen[0], send_one, &write_a), SALTS_EPERM);
         check_equal(cmeta_plugin_registry_unload(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_BUSY);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
 
         /* New generation has an independent real Invoke/Scope, its own
            DSO-resident CNet callback, a *different connection*, but the
@@ -1248,28 +1253,28 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         send_race.registry = &f.registry;
         send_race.plugin = f.plugins[0];
         send_race.gate = &send_gate;
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &send_thread, foreign_unload_during_callback, &send_race),
             SALTS_OK);
         options.observer = sender_observers[1];
         check_equal(cnet_connect(&f.sender, &options, &f.outbound_next), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probes[1], &native[1]));
         } while (!native[1].native_connected &&
-                 cmeta_monotonic_ms() < deadline);
+                 monotonic_ms() < deadline);
         check_true(native[1].native_connected);
         /* Connection callbacks and the old send may arrive in either order.
            Keep polling the authoritative owner until the DSO entry barrier
            actually fired; joining early would accidentally skip the race. */
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while (!atomic_load_explicit(
                    &send_gate.entered, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline)
+               monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
-        check_equal(cmeta_thread_join(&send_thread), SALTS_OK);
-        cmeta_thread_destroy(&send_thread);
+        check_equal(sync_thread_join(&send_thread), SALTS_OK);
+        sync_thread_destroy(&send_thread);
         check_true(send_race.reached_callback);
         check_equal(send_race.status, CMETA_PLUGIN_BUSY);
         check_equal(atomic_load_explicit(
@@ -1279,9 +1284,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_equal(ready, 1);
         check_equal(cnet_listener_accept(&f.listener, &f.receiver,
             &recv_observers[1], &f.inbound_next), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while (!f.receiver_probe_next.connected &&
-               cmeta_monotonic_ms() < deadline)
+               monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
         check_true(f.receiver_probe_next.connected);
         check_equal(cnet_receive(&f.receiver, f.inbound_next, 1u), SALTS_OK);
@@ -1290,38 +1295,38 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.fence, gen[1], send_one, &write_b), SALTS_OK);
 
         /* Exercise an actual provider-export activation failure, not just
-           a domain-fence ENOENT. ComponentPlugin acquires the live module,
+           a domain-fence ENOENT. ServiceHost acquires the live module,
            discovers the missing export, then releases its candidate lease.
            Neither the failed candidate nor its rejected publish may replace
            gN+1 or touch the native send already accepted above. */
         check_equal(generation_build_export(
             &f, 2u, 1u, gen[1] + UINT64_C(1),
-            "missing-invoke-provider-export"), SALTS_COMPONENT_PLUGIN_PLUGIN_ERROR);
+            "missing-invoke-provider-export"), SALTS_SERVICE_HOST_PLUGIN_ERROR);
         check_equal(f.generations[2].generation.state,
-                    SALTS_COMPONENT_PLUGIN_GENERATION_FAILED);
+                    SALTS_SERVICE_HOST_GENERATION_FAILED);
         check_equal(f.generations[2].generation.module_count, (size_t)0u);
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[2].generation, &rejected_previous),
-            SALTS_COMPONENT_PLUGIN_INVALID_STATE);
+            SALTS_SERVICE_HOST_INVALID_STATE);
         check_null(rejected_previous);
         check_equal(invoke_token_from_scope(&f.scopes[1]), token[1]);
         check_equal(cmeta_plugin_registry_unload(
             &f.registry, f.plugins[1]), CMETA_PLUGIN_BUSY);
 
-        /* With both real ComponentPlugin generations attached, the old gN
+        /* With both real ServiceHost generations attached, the old gN
            still owns a live Invoke and DSO callback, and the new gN+1 has
            accepted an actual CNet send. A *built* third-generation candidate
            must be rejected by the authoritative runtime publication gate,
            not merely by a test-local epoch check. Failure must leave gN+1
            current and must not settle or migrate either native operation. */
         check_equal(generation_build(
-            &f, 2u, 1u, gen[1] + UINT64_C(1)), SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+            &f, 2u, 1u, gen[1] + UINT64_C(1)), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[2].generation, &rejected_previous),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_null(rejected_previous);
         check_equal(f.generations[2].generation.state,
-                    SALTS_COMPONENT_PLUGIN_GENERATION_BUILT);
+                    SALTS_SERVICE_HOST_GENERATION_BUILT);
         check_equal(scxml_component_scope_acquire(
             &unchanged_scope, &f.runtime), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_generation_id(&unchanged_scope),
@@ -1331,8 +1336,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         /* The real rejected candidate must discard its provider/module
            lease explicitly; it never obtains a CNet listener or replaces
            the live gN+1 Invoke. No automatic publish retry or fallback. */
-        check_equal(salts_component_plugin_generation_discard(
-            &f.generations[2].generation), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_generation_discard(
+            &f.generations[2].generation), SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_unload(
             &f.registry, f.plugins[1]), CMETA_PLUGIN_BUSY);
         check_equal(invoke_token_from_scope(&f.scopes[1]), token[1]);
@@ -1365,8 +1370,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
 
         /* Poll both CNet connections through the same owner. Each callback
            executes inside its own DSO, not in this executable. */
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-        while (cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + TIMEOUT_MS;
+        while (monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probes[0], &native[0]));
@@ -1399,22 +1404,22 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.registry, f.plugins[0]), CMETA_PLUGIN_BUSY);
         check_equal(cnet_close(&f.sender, f.outbound), SALTS_OK);
         check_equal(cnet_close(&f.receiver, f.inbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probes[0], &native[0]));
         } while (!native[0].native_terminal &&
-                 cmeta_monotonic_ms() < deadline);
+                 monotonic_ms() < deadline);
         check_true(native[0].native_terminal);
         check_equal(scxml_cnet_domain_fence_retire(
             &f.fence, gen[0], retire_native_dso_generation, &draining[0]),
             SALTS_EBUSY);
         check_true(draining[0].saw_native_terminal);
         check_true(draining[0].saw_scope_busy);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
 
         check_equal(scxml_session_report_invoke_done(
             &f.sessions[0], (uint64_t)token[0]), CFLOW_MAILBOX_OK);
@@ -1457,12 +1462,12 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_equal(fence_stats.current_generation, gen[1]);
         check_equal(fence_stats.draining_generation, UINT64_C(0));
 
-        /* Build an actual ComponentPlugin candidate from the live DSO
+        /* Build an actual ServiceHost candidate from the live DSO
            before attempting to activate its exclusive CNet capability.
            The candidate is never published after failed domain admission;
            it must be discarded without replacing or draining gN+1. */
         check_equal(generation_build(
-            &f, 2u, 1u, gen[1] + UINT64_C(1)), SALTS_COMPONENT_PLUGIN_OK);
+            &f, 2u, 1u, gen[1] + UINT64_C(1)), SALTS_SERVICE_HOST_OK);
         check_equal(invoke_token_from_scope(&f.scopes[1]), token[1]);
 
         /* A failed EXCLUSIVE-I/O candidate activation must never displace
@@ -1481,8 +1486,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.fence, gen[1] + UINT64_C(1), send_one, &write_b), SALTS_EPERM);
         check_equal(scxml_cnet_domain_fence_retire(
             &f.fence, gen[1] + UINT64_C(1), NULL, NULL), SALTS_OK);
-        check_equal(salts_component_plugin_generation_discard(
-            &f.generations[2].generation), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_generation_discard(
+            &f.generations[2].generation), SALTS_SERVICE_HOST_OK);
         check_equal(scxml_cnet_domain_fence_attach(
             &f.fence, gen[1] + UINT64_C(1)), SALTS_EALREADY);
         check_equal(scxml_cnet_domain_fence_get_stats(
@@ -1509,19 +1514,19 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
 
         overlap.cancel_gate = &cancel_gate;
         overlap.send_gate = &overlap_send_gate;
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &overlap_thread, release_simultaneous_invoke_native, &overlap),
             SALTS_OK);
         check_equal(scxml_session_try_send_named_with_metadata(
             &f.sessions[1], "finish", 6u, &cancel_metadata),
             CFLOW_MAILBOX_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while (!atomic_load_explicit(
                    &overlap_send_gate.entered, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline)
+               monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
-        check_equal(cmeta_thread_join(&overlap_thread), SALTS_OK);
-        cmeta_thread_destroy(&overlap_thread);
+        check_equal(sync_thread_join(&overlap_thread), SALTS_OK);
+        sync_thread_destroy(&overlap_thread);
         check_true(overlap.both_entered);
         check_equal(atomic_load_explicit(
             &overlap_send_gate.timed_out, memory_order_acquire), 0);
@@ -1538,8 +1543,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(scxml_component_invoke_provider_destroy(&f.invoke[1]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[1].generation);
         check_equal(scxml_cnet_domain_fence_close(&f.fence), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_retire(
@@ -1547,8 +1552,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             SALTS_EBUSY);
         check_false(draining[1].saw_native_terminal);
 
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-        while (cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + TIMEOUT_MS;
+        while (monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probes[1], &native[1]));
@@ -1565,21 +1570,21 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         terminal_race.registry = &f.registry;
         terminal_race.plugin = f.plugins[1];
         terminal_race.gate = &terminal_gate;
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &terminal_thread, foreign_unload_during_callback, &terminal_race),
             SALTS_OK);
         check_equal(cnet_close(&f.sender, f.outbound_next), SALTS_OK);
         check_equal(cnet_close(&f.receiver, f.inbound_next), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probes[1], &native[1]));
         } while (!native[1].native_terminal &&
-                 cmeta_monotonic_ms() < deadline);
+                 monotonic_ms() < deadline);
         check_true(native[1].native_terminal);
-        check_equal(cmeta_thread_join(&terminal_thread), SALTS_OK);
-        cmeta_thread_destroy(&terminal_thread);
+        check_equal(sync_thread_join(&terminal_thread), SALTS_OK);
+        sync_thread_destroy(&terminal_thread);
         check_true(terminal_race.reached_callback);
         check_equal(terminal_race.status, CMETA_PLUGIN_BUSY);
         check_equal(atomic_load_explicit(
@@ -1624,7 +1629,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         joint_dso_native_observer drain = {
             .fixture = &f, .generation_slot = 0u, .expected_sends = 1u
         };
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         scxml_cnet_domain_fence_stats fence_stats = {0};
         cnet_connect_options options = {0};
         scxml_diagnostic diagnostic = {0};
@@ -1646,10 +1651,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.registry, f.plugins[index]), CMETA_PLUGIN_OK);
             check_equal(generation_build(
                 &f, index, index, UINT64_C(11) + (uint64_t)index),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(&f.program, source, sizeof(source) - 1u,
                                   NULL, &diagnostic), SCXML_OK);
         check_equal(scxml_cnet_domain_fence_init(&f.fence), SALTS_OK);
@@ -1661,9 +1666,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_true(snprintf(uri, sizeof(uri), "tcp://127.0.0.1:%u",
                             (unsigned)port) > 0);
 
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[0], &f.runtime), SCXML_COMPONENT_OK);
@@ -1702,11 +1707,11 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         options.uri = uri;
         options.observer = sender_observer;
         check_equal(cnet_connect(&f.sender, &options, &f.outbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probe, &native));
-        } while (!native.native_connected && cmeta_monotonic_ms() < deadline);
+        } while (!native.native_connected && monotonic_ms() < deadline);
         check_true(native.native_connected);
         check_equal(cnet_listener_wait(&f.listener, TIMEOUT_MS, &ready),
                     SALTS_OK);
@@ -1714,8 +1719,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_equal(cnet_listener_accept(
             &f.listener, &f.receiver, &receiver_observer, &f.inbound),
             SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-        while (!f.receiver_probe.connected && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + TIMEOUT_MS;
+        while (!f.receiver_probe.connected && monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
         check_true(f.receiver_probe.connected);
         check_equal(cnet_receive(&f.receiver, f.inbound, 1u), SALTS_OK);
@@ -1732,9 +1737,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
            runtime must fail closed, never secretly republish the old DSO. */
         check_equal(scxml_cnet_domain_fence_attach(
             &f.fence, UINT64_C(12)), SALTS_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[0].generation);
         check_equal(scxml_cnet_domain_fence_close(&f.fence), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_activate(
@@ -1752,28 +1757,28 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.fence, UINT64_C(12), send_one, &accepted_write),
             SALTS_ESHUTDOWN);
         check_equal(invoke_token_from_scope(&f.scopes[0]), invoke_token);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_equal(cmeta_plugin_registry_unload(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_BUSY);
 
         /* Explicitly close the published, never-admitted replacement and
            discard its staged domain binding. Neither action cancels an
            already accepted old NativeIO write or fabricates a terminal. */
-        check_equal(salts_component_plugin_runtime_close(
-            &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[1].generation);
         check_null(f.runtime.current);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(scxml_cnet_domain_fence_retire(
             &f.fence, UINT64_C(12), NULL, NULL), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_destroy(&f.fence), SALTS_EBUSY);
 
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-        while (cmeta_monotonic_ms() < deadline) {
+        deadline = monotonic_ms() + TIMEOUT_MS;
+        while (monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probe, &native));
@@ -1787,12 +1792,12 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_false(f.receiver_probe.failed);
         check_equal(cnet_close(&f.sender, f.outbound), SALTS_OK);
         check_equal(cnet_close(&f.receiver, f.inbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&f.sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&f.receiver, 1u, &events), SALTS_OK);
             check_true(native_dso_snapshot(&probe, &native));
-        } while (!native.native_terminal && cmeta_monotonic_ms() < deadline);
+        } while (!native.native_terminal && monotonic_ms() < deadline);
         check_true(native.native_terminal);
         drain.adapter = probe;
         check_equal(scxml_cnet_domain_fence_retire(
@@ -1857,8 +1862,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         scxml_test_cnet_probe old_cancel_probe = {0};
         scxml_test_cnet_callback_gate cancel_gate = {0};
         scxml_invoke_native_peer_race peer_race = {0};
-        cmeta_thread_t peer_thread = NULL;
-        salts_component_plugin_generation *previous = NULL;
+        sync_thread_t peer_thread = NULL;
+        salts_service_host_generation *previous = NULL;
         scxml_diagnostic diagnostic = {0};
         unsigned char old_byte = 0u, next_byte = 0u;
         const unsigned char payload = 'N';
@@ -1876,15 +1881,15 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.registry, f.plugins[index]), CMETA_PLUGIN_OK);
             check_equal(generation_build(
                 &f, index, index, UINT64_C(11) + (uint64_t)index),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(&f.program, source, sizeof(source) - 1u,
                                   NULL, &diagnostic), SCXML_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[0], &f.runtime), SCXML_COMPONENT_OK);
@@ -1912,7 +1917,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_true(old_token > 0);
 
         /* Only one NativeIO backend and one owner: the DSO/Invoke lease is
-           owned by ComponentPlugin, while the ACT owns no transport or DSO.
+           owned by ServiceHost, while the ACT owns no transport or DSO.
            NativeIO remains the sole source of I/O terminal truth. */
         check_equal(scxml_act_make_socket_pair(sockets), 0);
         check_equal(native_io_backend_init(&native, &native_conf), SALTS_OK);
@@ -1936,9 +1941,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         /* The original DSO Invoke stays gN, while a real replacement DSO
            becomes the current generation. Neither native request identity
            nor its borrowed payload may migrate to the replacement. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[0].generation);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[1], &f.runtime), SCXML_COMPONENT_OK);
@@ -1967,9 +1972,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_equal(invoke_token_from_scope(&f.scopes[0]), old_token);
         check_equal(scxml_component_scope_generation_id(&f.scopes[0]),
                     old_ctx.generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_equal(cmeta_plugin_registry_unload(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_BUSY);
 
@@ -1989,23 +1994,23 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         peer_race.cancel_gate = &cancel_gate;
         peer_race.peer = sockets[1];
         peer_race.byte = 'R';
-        check_equal(cmeta_thread_create(
+        check_equal(sync_thread_create(
             &peer_thread, write_during_dso_native_cancel, &peer_race),
             SALTS_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while (!atomic_load_explicit(
                    &peer_race.ready, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
         }
         check_equal(atomic_load_explicit(
             &peer_race.ready, memory_order_acquire), 1);
         check_equal(scxml_session_try_send_named_with_metadata(
             &f.sessions[0], "finish", 6u, &finish_metadata),
             CFLOW_MAILBOX_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while (!atomic_load_explicit(
                    &cancel_gate.entered, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
         }
         check_equal(atomic_load_explicit(
             &cancel_gate.entered, memory_order_acquire), 1);
@@ -2018,8 +2023,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         cancel_status = native_io_backend_cancel(&native, old_request);
         check_true(cancel_status == SALTS_OK ||
                    cancel_status == SALTS_EALREADY);
-        check_equal(cmeta_thread_join(&peer_thread), SALTS_OK);
-        cmeta_thread_destroy(&peer_thread);
+        check_equal(sync_thread_join(&peer_thread), SALTS_OK);
+        sync_thread_destroy(&peer_thread);
         check_equal(atomic_load_explicit(
             &peer_race.written, memory_order_acquire), 1);
         check_true(old_act.active);
@@ -2093,9 +2098,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                     SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(&f.scopes[0]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_request_stop(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_OK);
         {
@@ -2154,12 +2159,12 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                     SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(&f.scopes[1]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[1].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(f.runtime.attached_generations, (size_t)0u);
         check_equal(f.runtime.active_scopes, (size_t)0u);
 
@@ -2189,7 +2194,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             .struct_size = sizeof(scxml_event_metadata)
         };
         scxml_diagnostic diagnostic = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         close_first_invoke_probe probe = {0};
         scxml_invoke_adapter gate_adapter = {0};
         scxml_invoke_stats stats = {0};
@@ -2223,16 +2228,16 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.registry, f.plugins[i]), CMETA_PLUGIN_OK);
             check_equal(generation_build(
                 &f, i, i, UINT64_C(11) + (uint64_t)i),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(
             &f.program, source, sizeof(source) - 1u, NULL, &diagnostic),
             SCXML_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[0], &f.runtime), SCXML_COMPONENT_OK);
@@ -2300,10 +2305,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
 
         /* The real CFlow onexit effect is now in the test's pre-DSO gate;
            no prepare_cancel code inside the DSO has executed yet. */
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while (!atomic_load_explicit(&probe.admission.entered,
                                      memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
         }
         check_equal(atomic_load_explicit(
             &probe.admission.entered, memory_order_acquire), 1);
@@ -2315,18 +2320,18 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &probe.close_calls, memory_order_acquire), 0);
 
         /* New gN+1 may start without stealing the old Session/Invoke Scope. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[0].generation);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[1], &f.runtime), SCXML_COMPONENT_OK);
         check_true(restart_invoke_session(&f, 1u));
         next_token = invoke_token_from_scope(&f.scopes[1]);
         check_true(next_token > 0);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
 
         /* Exit is asynchronous: close returns before the CFlow onexit
            callback can pass its gate into DSO prepare_cancel. */
@@ -2415,9 +2420,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.invoke[0]), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(
             &f.scopes[0]), SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_request_stop(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_OK);
         {
@@ -2461,12 +2466,12 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.invoke[1]), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(
             &f.scopes[1]), SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[1].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(f.runtime.active_scopes, (size_t)0u);
         check_equal(f.runtime.attached_generations, (size_t)0u);
         check_equal(scxml_act_close_socket(sockets[0]), 0);
@@ -2501,16 +2506,16 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         scxml_diagnostic diagnostic = {0};
         scxml_test_cnet_callback_gate send_gate = {0};
         dso_domain_restart_attempt race = {0};
-        cmeta_thread_t foreign_thread = NULL;
-        salts_component_plugin_generation *previous = NULL;
+        sync_thread_t foreign_thread = NULL;
+        salts_service_host_generation *previous = NULL;
         cmeta_plugin_ref retired_plugin = {0};
 
         callback_gate_init(&send_gate);
         check_equal(cmeta_plugin_registry_init(&f.registry, &registry_conf),
                     CMETA_PLUGIN_OK);
         f.registry_live = true;
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(
             &f.program, source, sizeof(source) - 1u, NULL, &diagnostic),
             SCXML_OK);
@@ -2551,10 +2556,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             check_equal(cmeta_plugin_registry_start(
                 &f.registry, f.plugins[round]), CMETA_PLUGIN_OK);
             check_equal(generation_build(
-                &f, round, round, generation), SALTS_COMPONENT_PLUGIN_OK);
-            check_equal(salts_component_plugin_runtime_publish(
+                &f, round, round, generation), SALTS_SERVICE_HOST_OK);
+            check_equal(salts_service_host_runtime_publish(
                 &f.runtime, &f.generations[round].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             check_null(previous);
             check_equal(scxml_component_scope_acquire(
                 &f.scopes[round], &f.runtime), SCXML_COMPONENT_OK);
@@ -2599,13 +2604,13 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             options.observer = sender_observer;
             check_equal(cnet_connect(
                 &f.sender, &options, outbound), SALTS_OK);
-            deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+            deadline = monotonic_ms() + TIMEOUT_MS;
             do {
                 check_equal(cnet_client_poll(
                     &f.sender, 1u, &events), SALTS_OK);
                 check_true(native_dso_snapshot(&probe, &native));
             } while (!native.native_connected &&
-                     cmeta_monotonic_ms() < deadline);
+                     monotonic_ms() < deadline);
             check_true(native.native_connected);
             check_equal(cnet_listener_wait(
                 &f.listener, TIMEOUT_MS, &ready), SALTS_OK);
@@ -2613,8 +2618,8 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             check_equal(cnet_listener_accept(
                 &f.listener, &f.receiver, &receiver_observer, inbound),
                 SALTS_OK);
-            deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
-            while (!receiver->connected && cmeta_monotonic_ms() < deadline)
+            deadline = monotonic_ms() + TIMEOUT_MS;
+            while (!receiver->connected && monotonic_ms() < deadline)
                 check_equal(cnet_client_poll(
                     &f.receiver, 1u, &events), SALTS_OK);
             check_true(receiver->connected);
@@ -2629,7 +2634,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                     .fence = &f.fence, .registry = &f.registry,
                     .plugin = f.plugins[round], .gate = &send_gate
                 };
-                check_equal(cmeta_thread_create(
+                check_equal(sync_thread_create(
                     &foreign_thread, foreign_domain_restart_during_dso_send,
                     &race), SALTS_OK);
             }
@@ -2637,17 +2642,17 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.fence, generation, send_one, &write), SALTS_OK);
             /* Only CNet's owner can poll; the foreign lane is blocked in
                the actual DSO send gate and never touches native state. */
-            deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+            deadline = monotonic_ms() + TIMEOUT_MS;
             while (native.native_sends != 1u &&
-                   cmeta_monotonic_ms() < deadline) {
+                   monotonic_ms() < deadline) {
                 check_equal(cnet_client_poll(
                     &f.sender, 1u, &events), SALTS_OK);
                 check_true(native_dso_snapshot(&probe, &native));
             }
             check_equal(native.native_sends, (size_t)1u);
             if (round == 0u) {
-                check_equal(cmeta_thread_join(&foreign_thread), SALTS_OK);
-                cmeta_thread_destroy(&foreign_thread);
+                check_equal(sync_thread_join(&foreign_thread), SALTS_OK);
+                sync_thread_destroy(&foreign_thread);
                 check_true(race.callback_entered);
                 check_equal(race.close_status, SALTS_EINVAL);
                 check_equal(race.destroy_status, SALTS_EINVAL);
@@ -2667,9 +2672,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             check_equal(scxml_cnet_domain_fence_destroy(
                 &f.fence), SALTS_EBUSY);
 
-            deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+            deadline = monotonic_ms() + TIMEOUT_MS;
             while (receiver->received < 1u &&
-                   cmeta_monotonic_ms() < deadline)
+                   monotonic_ms() < deadline)
                 check_equal(cnet_client_poll(
                     &f.receiver, 1u, &events), SALTS_OK);
             check_equal(receiver->received, (size_t)1u);
@@ -2679,7 +2684,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.sender, *outbound), SALTS_OK);
             check_equal(cnet_close(
                 &f.receiver, *inbound), SALTS_OK);
-            deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+            deadline = monotonic_ms() + TIMEOUT_MS;
             do {
                 check_equal(cnet_client_poll(
                     &f.sender, 1u, &events), SALTS_OK);
@@ -2687,14 +2692,14 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                     &f.receiver, 1u, &events), SALTS_OK);
                 check_true(native_dso_snapshot(&probe, &native));
             } while ((!native.native_terminal || !receiver->terminal) &&
-                     cmeta_monotonic_ms() < deadline);
+                     monotonic_ms() < deadline);
             check_true(native.native_terminal);
             check_true(receiver->terminal);
 
             /* Actual native terminal alone cannot retire the DSO while its
                still-running SCXML Invoke holds the original Component Scope. */
-            check_equal(salts_component_plugin_runtime_close(
-                &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+            check_equal(salts_service_host_runtime_close(
+                &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
             check_true(previous == &f.generations[round].generation);
             check_equal(scxml_cnet_domain_fence_retire(
                 &f.fence, generation, retire_native_dso_generation, &drain),
@@ -2779,7 +2784,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         scxml_host_session_ref refs[SESSIONS] = {{0}, {0}};
         scxml_host_router_stats stats = {0};
         cflow_statechart_effect_ticket stale_cancel = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         scxml_test_cnet_probe old_probe = {0};
         scxml_test_cnet_callback_gate cancel_gate = {0};
         cflow_statechart_instance_stats machine = {0};
@@ -2798,10 +2803,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.registry, f.plugins[i]), CMETA_PLUGIN_OK);
             check_equal(generation_build(
                 &f, i, i, UINT64_C(11) + (uint64_t)i),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(
             &f.program, source, sizeof(source) - 1u, NULL, &diagnostic),
             SCXML_OK);
@@ -2816,9 +2821,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
 
         /* The old generation publishes first, owns one real DSO Invoke,
            and fills the Host's ONLY physical delayed-event slot. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[0], &f.runtime), SCXML_COMPONENT_OK);
@@ -2875,10 +2880,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &old_probe, &cancel_gate));
         check_equal(scxml_session_try_send_named_with_metadata(
             &f.sessions[0], "finish", 6u, &metadata), CFLOW_MAILBOX_OK);
-        deadline = cmeta_monotonic_ms() + TIMEOUT_MS;
+        deadline = monotonic_ms() + TIMEOUT_MS;
         while (!atomic_load_explicit(
                    &cancel_gate.entered, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
         }
         check_equal(atomic_load_explicit(
             &cancel_gate.entered, memory_order_acquire), 1);
@@ -2902,15 +2907,15 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         /* Admit the new real DSO/SCXML generation while the old DSO callback
            is STILL in-flight. Its onentry sendid is identical and has the
            same row address, but must receive a fresh row/source identity. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &f.runtime, &f.generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[0].generation);
         /* Old gN is now DRAINING, but its executing DSO callback still
            holds the noncopyable Component Scope and forbids retirement. */
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_equal(scxml_component_scope_acquire(
             &f.scopes[1], &f.runtime), SCXML_COMPONENT_OK);
         check_equal(scxml_component_invoke_provider_bind(
@@ -2996,9 +3001,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.invoke[0]), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(
             &f.scopes[0]), SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_request_stop(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_OK);
         {
@@ -3043,12 +3048,12 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.invoke[1]), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(
             &f.scopes[1]), SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[1].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(f.runtime.attached_generations, (size_t)0u);
         check_equal(f.runtime.active_scopes, (size_t)0u);
         check_equal(scxml_host_router_close(&router), SALTS_OK);
@@ -3072,7 +3077,7 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         scxml_host_event_io_binding bindings[SESSIONS] = {{0}, {0}};
         scxml_host_session_ref refs[SESSIONS] = {{0}, {0}};
         scxml_host_router_stats stats = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         scxml_diagnostic diagnostic = {0};
         cflow_statechart_effect_ticket stale = {0};
         cflow_statechart_instance_stats machine = {0};
@@ -3089,10 +3094,10 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
                 &f.registry, f.plugins[slot]), CMETA_PLUGIN_OK);
             check_equal(generation_build(
                 &f, slot, slot, UINT64_C(11) + (uint64_t)slot),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&f.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&f.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(
             &f.program, source, sizeof(source) - 1u, NULL, &diagnostic),
             SCXML_OK);
@@ -3109,9 +3114,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
 
         for (size_t slot = 0u; slot < SESSIONS; ++slot) {
             scxml_session_config config = {0};
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_publish(
                 &f.runtime, &f.generations[slot].generation, &previous),
-                SALTS_COMPONENT_PLUGIN_OK);
+                SALTS_SERVICE_HOST_OK);
             if (slot == 0u) check_null(previous);
             else check_true(previous == &f.generations[0].generation);
             check_equal(scxml_component_scope_acquire(
@@ -3192,9 +3197,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
         check_equal(stats.timer_cancelled, UINT64_C(1));
         check_equal(stats.invariant_failures, UINT64_C(0));
 
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         /* The Session and binding still need a live Host endpoint to
            verify quiescence; detach is LAST, never before destroy. */
         check_equal(scxml_session_destroy(&f.sessions[0]),
@@ -3206,9 +3211,9 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.invoke[0]), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(
             &f.scopes[0]), SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_request_stop(
             &f.registry, f.plugins[0]), CMETA_PLUGIN_OK);
         {
@@ -3253,12 +3258,12 @@ spec("DSO-backed Invoke plus real CNet terminal across ACE generation switch") {
             &f.invoke[1]), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(
             &f.scopes[1]), SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &f.runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &f.runtime, &previous), SALTS_SERVICE_HOST_OK);
         check_true(previous == &f.generations[1].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &f.runtime, &f.generations[1].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(f.runtime.attached_generations, (size_t)0u);
         check_equal(f.runtime.active_scopes, (size_t)0u);
         check_equal(scxml_host_router_close(&router), SALTS_OK);

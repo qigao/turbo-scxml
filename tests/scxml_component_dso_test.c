@@ -1,26 +1,26 @@
 #include "tinytest.h"
 #include "scxml_component_interceptor_probe.h"
 #include <scxml/component.h>
-#include <salts/plugin.h>
+#include <cmeta/plugin.h>
 
 #include <string.h>
 
 enum { GENERATION_CAPACITY = 3, SESSION_CAPACITY = 2 };
 
 typedef struct dso_generation {
-    salts_component_plugin_generation generation;
-    salts_component_deployment deployments[1];
-    salts_component_instance instances[1];
-    salts_component_dependency dependencies[1];
+    salts_service_host_generation generation;
+    salts_configurator_deployment deployments[1];
+    salts_configurator_instance instances[1];
+    salts_configurator_dependency dependencies[1];
     size_t activation_order[1];
-    salts_component_plugin_module modules[1];
+    salts_service_host_module modules[1];
 } dso_generation;
 
 typedef struct dso_test {
     cmeta_plugin_registry registry;
     bool registry_live;
     cmeta_plugin_ref plugins[SESSION_CAPACITY];
-    salts_component_plugin_runtime runtime;
+    salts_service_host_runtime runtime;
     dso_generation generations[GENERATION_CAPACITY];
     scxml_component_scope scopes[SESSION_CAPACITY];
     scxml_component_event_io_provider providers[SESSION_CAPACITY];
@@ -34,15 +34,15 @@ typedef struct dso_test {
     bool executor_live[SESSION_CAPACITY];
 } dso_test;
 
-static salts_component_plugin_status build_generation(
+static salts_service_host_status build_generation(
     dso_test *test, size_t slot, size_t plugin, uint64_t id) {
     dso_generation *g = &test->generations[slot];
-    const salts_component_plugin_generation_storage storage = {
+    const salts_service_host_generation_storage storage = {
         g->deployments, 1u, g->instances, 1u, g->dependencies, 1u,
         g->activation_order, 1u, g->modules, 1u};
-    const salts_component_plugin_source source = {
+    const salts_service_host_source source = {
         test->plugins[plugin], "component-provider", NULL, NULL};
-    return salts_component_plugin_generation_build(
+    return salts_service_host_generation_build(
         &g->generation, id, &test->registry, &storage,
         NULL, 0u, &source, 1u, NULL, 0u);
 }
@@ -68,22 +68,22 @@ static bool cleanup(dso_test *test) {
     }
     scxml_program_destroy(&test->program);
     if (test->runtime.initialized && test->runtime.current != NULL) {
-        salts_component_plugin_generation *previous = NULL;
-        ok = salts_component_plugin_runtime_close(
-            &test->runtime, &previous) == SALTS_COMPONENT_PLUGIN_OK && ok;
+        salts_service_host_generation *previous = NULL;
+        ok = salts_service_host_runtime_close(
+            &test->runtime, &previous) == SALTS_SERVICE_HOST_OK && ok;
     }
     for (i = 0u; i < GENERATION_CAPACITY; ++i) {
-        salts_component_plugin_generation *g = &test->generations[i].generation;
-        if (g->state == SALTS_COMPONENT_PLUGIN_GENERATION_DRAINING)
-            ok = salts_component_plugin_generation_drain(
-                &test->runtime, g) == SALTS_COMPONENT_PLUGIN_OK && ok;
-        else if (g->state == SALTS_COMPONENT_PLUGIN_GENERATION_BUILT)
-            ok = salts_component_plugin_generation_discard(g) ==
-                SALTS_COMPONENT_PLUGIN_OK && ok;
+        salts_service_host_generation *g = &test->generations[i].generation;
+        if (g->state == SALTS_SERVICE_HOST_GENERATION_DRAINING)
+            ok = salts_service_host_generation_drain(
+                &test->runtime, g) == SALTS_SERVICE_HOST_OK && ok;
+        else if (g->state == SALTS_SERVICE_HOST_GENERATION_BUILT)
+            ok = salts_service_host_generation_discard(g) ==
+                SALTS_SERVICE_HOST_OK && ok;
     }
     if (test->runtime.initialized)
-        ok = salts_component_plugin_runtime_destroy(&test->runtime) ==
-            SALTS_COMPONENT_PLUGIN_OK && ok;
+        ok = salts_service_host_runtime_destroy(&test->runtime) ==
+            SALTS_SERVICE_HOST_OK && ok;
     if (test->registry_live) {
         for (i = 0u; i < SESSION_CAPACITY; ++i) {
             bool quiescent = false;
@@ -103,11 +103,11 @@ static bool cleanup(dso_test *test) {
 }
 
 static int marker_value(const scxml_component_scope *scope) {
-    salts_component_service service = {0};
-    if (salts_component_plugin_scope_find_service_from(
-            &scope->component_scope, "ScxmlDsoFixture",
+    salts_configurator_service service = {0};
+    if (salts_service_host_scope_find_service_from(
+            &scope->service_scope, "ScxmlDsoFixture",
             scxml_event_io_provider_interface(), &service) !=
-            SALTS_COMPONENT_PLUGIN_OK || service.object == NULL ||
+            SALTS_SERVICE_HOST_OK || service.object == NULL ||
         !cmeta_data_desc_equal(service.object->data, &cmeta_data_int))
         return -1;
     return *(const int *)service.object->object;
@@ -164,7 +164,7 @@ static bool bind_intercepted_adapter(dso_test *test, size_t slot) {
 
 static bool init_intercepted_dso(dso_test *test) {
     const cmeta_plugin_registry_config registry_conf = {.capacity = 1u};
-    salts_component_plugin_generation *previous = NULL;
+    salts_service_host_generation *previous = NULL;
     if (cmeta_plugin_registry_init(&test->registry, &registry_conf) !=
         CMETA_PLUGIN_OK) return false;
     test->registry_live = true;
@@ -175,12 +175,12 @@ static bool init_intercepted_dso(dso_test *test) {
             &test->registry, test->plugins[0]) != CMETA_PLUGIN_OK)
         return false;
     if (build_generation(test, 0u, 0u, UINT64_C(31)) !=
-        SALTS_COMPONENT_PLUGIN_OK) return false;
-    if (salts_component_plugin_runtime_init(&test->runtime) !=
-        SALTS_COMPONENT_PLUGIN_OK) return false;
-    if (salts_component_plugin_runtime_publish(
+        SALTS_SERVICE_HOST_OK) return false;
+    if (salts_service_host_runtime_init(&test->runtime) !=
+        SALTS_SERVICE_HOST_OK) return false;
+    if (salts_service_host_runtime_publish(
             &test->runtime, &test->generations[0].generation, &previous) !=
-        SALTS_COMPONENT_PLUGIN_OK || previous != NULL) return false;
+        SALTS_SERVICE_HOST_OK || previous != NULL) return false;
     if (scxml_component_scope_acquire(
             &test->scopes[0], &test->runtime) != SCXML_COMPONENT_OK)
         return false;
@@ -229,7 +229,7 @@ spec("Component DSO-backed SCXML sessions") {
         scxml_component_invoke_provider denied_invoke = {0};
         scxml_component_event_io_provider denied_event = {0};
         scxml_intercept_probe old = {0}, next = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         const scxml_event_io_adapter *adapter;
         cflow_statechart_effect_ticket ticket = {0};
         const char *error = NULL;
@@ -243,13 +243,13 @@ spec("Component DSO-backed SCXML sessions") {
             check_equal(cmeta_plugin_registry_start(
                 &test.registry, test.plugins[i]), CMETA_PLUGIN_OK);
             check_equal(build_generation(&test, i, i, (uint64_t)i + 1u),
-                        SALTS_COMPONENT_PLUGIN_OK);
+                        SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&test.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_init(&test.runtime),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
             &test.runtime, &test.generations[0].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_null(previous);
         check_equal(scxml_component_scope_acquire(
             &test.scopes[0], &test.runtime), SCXML_COMPONENT_OK);
@@ -384,13 +384,13 @@ spec("Component DSO-backed SCXML sessions") {
 
         /* Publication makes gN DRAINING but does not transfer its borrow.
            Intercepted real DSO callback remains callable under gN Scope. */
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
             &test.runtime, &test.generations[1].generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_true(previous == &test.generations[0].generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &test.runtime, &test.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_BUSY);
+            SALTS_SERVICE_HOST_BUSY);
         check_equal(cmeta_plugin_registry_unload(
             &test.registry, test.plugins[0]), CMETA_PLUGIN_BUSY);
         check_equal(scxml_intercept_prepare_send(
@@ -423,9 +423,9 @@ spec("Component DSO-backed SCXML sessions") {
             &test.providers[0]), SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(
             &test.scopes[0]), SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
             &test.runtime, &test.generations[0].generation),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_request_stop(
             &test.registry, test.plugins[0]), CMETA_PLUGIN_OK);
         {
@@ -649,7 +649,7 @@ spec("Component DSO-backed SCXML sessions") {
         const char *paths[] = {SCXML_COMPONENT_DSO_ONE, SCXML_COMPONENT_DSO_TWO};
         const cmeta_plugin_registry_config registry_config = {.capacity = 2u};
         scxml_diagnostic diagnostic = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_generation *previous = NULL;
         cflow_statechart_instance_stats stats = {0};
         cmeta_plugin_lifecycle_info lifecycle = {0};
         scxml_component_scope rejected = {0};
@@ -665,18 +665,18 @@ spec("Component DSO-backed SCXML sessions") {
             check_equal(cmeta_plugin_registry_start(
                             &test.registry, test.plugins[i]), CMETA_PLUGIN_OK);
             check_equal(build_generation(&test, i, i, (uint64_t)i + 1u),
-                        SALTS_COMPONENT_PLUGIN_OK);
+                        SALTS_SERVICE_HOST_OK);
         }
-        check_equal(salts_component_plugin_runtime_init(&test.runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_init(&test.runtime),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_compile(&test.program, source, sizeof(source) - 1u,
                                   NULL, &diagnostic), SCXML_OK);
 
         for (i = 0u; i < SESSION_CAPACITY; ++i) {
             scxml_session_config config;
-            check_equal(salts_component_plugin_runtime_publish(
+            check_equal(salts_service_host_runtime_publish(
                             &test.runtime, &test.generations[i].generation,
-                            &previous), SALTS_COMPONENT_PLUGIN_OK);
+                            &previous), SALTS_SERVICE_HOST_OK);
             if (i == 0u) check_null(previous);
             else check_true(previous == &test.generations[0].generation);
             check_equal(scxml_component_scope_acquire(
@@ -709,24 +709,24 @@ spec("Component DSO-backed SCXML sessions") {
         check_equal(marker_value(&test.scopes[1]), 201);
         check_equal(test.intercepted[0].target_calls, 2u);
         check_equal(test.intercepted[1].target_calls, 1u);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
                         &test.runtime, &test.generations[0].generation),
-                    SALTS_COMPONENT_PLUGIN_BUSY);
+                    SALTS_SERVICE_HOST_BUSY);
         check_equal(cmeta_plugin_registry_unload(&test.registry, test.plugins[0]),
                     CMETA_PLUGIN_BUSY);
         check_equal(scxml_component_scope_release(&test.scopes[0]),
                     SCXML_COMPONENT_BUSY);
 
         check_equal(build_generation(&test, 2u, 1u, UINT64_C(3)),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
                         &test.runtime, &test.generations[2].generation, &previous),
-                    SALTS_COMPONENT_PLUGIN_BUSY);
-        check_equal(salts_component_plugin_generation_discard(
-                        &test.generations[2].generation), SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_BUSY);
+        check_equal(salts_service_host_generation_discard(
+                        &test.generations[2].generation), SALTS_SERVICE_HOST_OK);
 
-        check_equal(salts_component_plugin_runtime_close(&test.runtime, &previous),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(&test.runtime, &previous),
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_component_scope_acquire(&rejected, &test.runtime),
                     SCXML_COMPONENT_ERROR);
         check_false(rejected.live);
@@ -741,9 +741,9 @@ spec("Component DSO-backed SCXML sessions") {
                     SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(&test.scopes[0]),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
                         &test.runtime, &test.generations[0].generation),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
         check_equal(cmeta_plugin_registry_get_lifecycle(
                         &test.registry, test.plugins[0], &lifecycle), CMETA_PLUGIN_OK);
         check_equal(lifecycle.active_leases, (size_t)0u);

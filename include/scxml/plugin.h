@@ -3,7 +3,7 @@
 
 #include <scxml/scxml.h>
 #include <scxml/provider.h>
-#include <salts/plugin.h>
+#include <cmeta/plugin.h>
 
 #include <stddef.h>
 #include <stdint.h>

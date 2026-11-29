@@ -1,633 +1,170 @@
 name: Native SDK CI
 
-# Published-SDK qualification runs only for the stable branch. The unmerged
-# ACE 2.3 integration branch uses its separate exact-candidate conformance CI.
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "CMakeLists.txt"
-      - "CMakeOptions.cmake"
-      - "cmake/**"
-      - "src/**"
-      - "include/**"
-      - "tests/**"
-      - "vcpkg.json"
-      - "vcpkg-configuration.json"
-      - "CMakeUserPresets.json"
-      - "presets/**"
-      - ".github/workflows/native-sdk-ci.yml"
   push:
     branches: [main]
-    paths:
-      - "CMakeLists.txt"
-      - "CMakeOptions.cmake"
-      - "cmake/**"
-      - "src/**"
-      - "include/**"
-      - "tests/**"
-      - "vcpkg.json"
-      - "vcpkg-configuration.json"
-      - "CMakeUserPresets.json"
-      - "presets/**"
-      - ".github/workflows/native-sdk-ci.yml"
-
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
-  group: turboscxml-native-sdk-${{ github.event.pull_request.number || github.ref }}
+  group: turboscxml-native-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  native-sdk:
-    name: ${{ matrix.label }}
+  native:
+    name: ${{ matrix.profile }} / ${{ matrix.sanitizer }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - id: linux-release
-            label: Linux x64 released SDK
-            family: linux
+          - profile: linux-clang-x64
             runner: ubuntu-24.04
-            rid: linux-x64
             triplet: x64-linux
-            cache: ccache
-          - id: linux-sanitizers
-            label: Linux x64 ASan + UBSan
-            family: linux
-            runner: ubuntu-24.04
-            rid: linux-x64
-            triplet: x64-linux
-            cache: ccache
-          - id: windows
-            label: Windows x64 released SDK
-            family: windows
-            runner: windows-2022
-            rid: windows-x64
-            triplet: x64-windows
-            cache: none
-          - id: macos
-            label: macOS released SDK
-            family: macos
+            android-abi: ''
+            tests: true
+            sanitizer: none
+            core-profile: true
+          - profile: linux-clang-arm64
+            runner: ubuntu-24.04-arm
+            triplet: arm64-linux
+            android-abi: ''
+            tests: true
+            sanitizer: none
+            core-profile: false
+          - profile: macos-clang-arm64
             runner: macos-15
-            rid: ""
-            triplet: ""
-            cache: ccache
-          - id: android
-            label: Android arm64-v8a released SDK
-            family: android
+            triplet: arm64-osx
+            android-abi: ''
+            tests: true
+            sanitizer: none
+            core-profile: false
+          - profile: windows-llvm-mingw-x64
+            runner: windows-2025
+            triplet: qigao-x64-windows-llvm-mingw
+            android-abi: ''
+            tests: true
+            sanitizer: none
+            core-profile: false
+          - profile: windows-llvm-mingw-arm64
+            runner: windows-11-arm
+            triplet: qigao-arm64-windows-llvm-mingw
+            android-abi: ''
+            tests: true
+            sanitizer: none
+            core-profile: false
+          - profile: android-x64
             runner: ubuntu-24.04
-            rid: android-arm64-v8a
+            triplet: x64-android
+            android-abi: 'x86_64'
+            tests: false
+            sanitizer: none
+            core-profile: false
+          - profile: android-arm64
+            runner: ubuntu-24.04
             triplet: arm64-android
-            cache: ccache
+            android-abi: 'arm64-v8a'
+            tests: false
+            sanitizer: none
+            core-profile: false
+          - profile: linux-clang-x64
+            runner: ubuntu-24.04
+            triplet: x64-linux
+            android-abi: ''
+            tests: true
+            sanitizer: asan-ubsan
+            core-profile: false
+          - profile: linux-clang-x64-tsan
+            runner: ubuntu-24.04
+            triplet: x64-linux
+            android-abi: ''
+            tests: true
+            sanitizer: tsan
+            core-profile: false
+    defaults:
+      run:
+        shell: bash
     env:
-      NATIVE_SDK_RID: ${{ matrix.rid }}
-      VCPKG_TARGET_TRIPLET: ${{ matrix.triplet }}
-      # The MSVC Visual Studio generator remains native; Ninja host/cross builds use ccache.
-      CCACHE_DIR: ${{ github.workspace }}/.turboscxml-ccache
+      CI_PROFILE: ${{ matrix.profile }}
+      CI_TRIPLET: ${{ matrix.triplet }}
+      CI_ANDROID_ABI: ${{ matrix.android-abi }}
+      CI_SANITIZER: ${{ matrix.sanitizer }}
+      CI_TESTS: ${{ matrix.tests && 'ON' || 'OFF' }}
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+      CCACHE_DIR: ${{ github.workspace }}/build/ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
-      CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 1G
-      CMAKE_C_COMPILER_LAUNCHER: ${{ matrix.cache == 'ccache' && 'ccache' || '' }}
-      CMAKE_CXX_COMPILER_LAUNCHER: ${{ matrix.cache == 'ccache' && 'ccache' || '' }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Configure shared vcpkg binary cache
-        uses: qigao/vcpkg-cache/.github/actions/setup-vcpkg-cache@master
         with:
-          mode: read
-
-      # Only compiler outputs are cached here; vcpkg SDKs retain their separate
-      # cache-only restore and package identity verification.
-      - name: Restore ccache compiler objects
-        if: matrix.cache == 'ccache'
-        uses: actions/cache@v4
+          persist-credentials: false
+      - uses: actions/checkout@v4
         with:
-          path: ${{ github.workspace }}/.turboscxml-ccache
-          key: turboscxml-ccache-${{ matrix.id }}-${{ runner.arch }}-v1-${{ hashFiles('CMakeLists.txt', 'CMakeOptions.cmake', 'vcpkg-configuration.json', 'CMakeUserPresets.json', 'vcpkg.json', 'presets/*.json', 'cmake/ci/native-sdk-dependencies.csproj') }}-${{ github.sha }}
-          restore-keys: |
-            turboscxml-ccache-${{ matrix.id }}-${{ runner.arch }}-v1-${{ hashFiles('CMakeLists.txt', 'CMakeOptions.cmake', 'vcpkg-configuration.json', 'CMakeUserPresets.json', 'vcpkg.json', 'presets/*.json', 'cmake/ci/native-sdk-dependencies.csproj') }}-
-            turboscxml-ccache-${{ matrix.id }}-${{ runner.arch }}-v1-
-
-      - uses: actions/setup-dotnet@v4
+          repository: qigao/vcpkg-cache
+          ref: v0.1.9
+          path: build/ci-infrastructure/vcpkg-cache
+          persist-credentials: false
+      - uses: actions/setup-python@v5
         with:
-          dotnet-version: "8.0.x"
-
-      - name: Prepare Linux-hosted Ninja and ccache toolchain
-        if: matrix.family == 'linux' || matrix.family == 'android'
-        shell: bash
+          python-version: '3.12'
+      - name: Restore pinned SDKs, shared cache and Windows compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python cmake/ci/restore-sdk.py "$CI_PROFILE" "$CI_TRIPLET"
+      - name: Linux build prerequisites
+        if: runner.os == 'Linux'
         run: |
-          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build pkg-config nasm ccache
-          if [ "$VCPKG_TARGET_TRIPLET" = "arm64-android" ]; then
-            test -n "${ANDROID_NDK_HOME:-}"
-            test -f "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
-          fi
-          command -v ccache
-          ccache --zero-stats
-
-      - name: Restore current published native SDK graph
-        if: matrix.family == 'linux'
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          config="$RUNNER_TEMP/NuGet.Config"
-          packages="$RUNNER_TEMP/turboscxml-native-sdks"
-          project="$RUNNER_TEMP/turboscxml-native-dependencies.csproj"
-          printf '<configuration><packageSources><clear /></packageSources></configuration>\n' > "$config"
-          dotnet nuget add source https://nuget.pkg.github.com/qigao/index.json --name github --username qigao --password "$GITHUB_TOKEN" --store-password-in-clear-text --configfile "$config"
-          cp cmake/ci/native-sdk-dependencies.csproj "$project"
-          dotnet restore "$project" --configfile "$config" --packages "$packages" --no-cache -p:IncludeCHttpNative=true
-          sdk_root() {
-            local package="$1"
-            local rid="$2"
-            local roots=()
-            local root
-            while IFS= read -r root; do
-              roots+=("$root")
-            done < <(
-              find "$packages/$package" -mindepth 3 -maxdepth 3 -type d \
-                -path "*/sdk/$rid" -print
-            )
-            if [ "${#roots[@]}" -ne 1 ]; then
-              printf 'expected exactly one restored %s SDK for %s, found %s\n' \
-                "$package" "$rid" "${#roots[@]}" >&2
-              return 1
-            fi
-            local resolved_version
-            resolved_version="$(basename "$(dirname "$(dirname "${roots[0]}")")")"
-            case "$package:$resolved_version" in
-              salts.native:2.3.0-*|saltsutils.native:4.3.0-*|chttp.native:2.1.0-rc.3) ;;
-              *) echo "Unexpected NuGet SDK: $package $resolved_version" >&2; return 1 ;;
-            esac
-            if [ "$package" = salts.native ]; then
-              test -f "${roots[0]}/salts-sdk-manifest.txt"
-              grep -Fq "version=$resolved_version" "${roots[0]}/salts-sdk-manifest.txt"
-              grep -Fxq 'profile=release' "${roots[0]}/salts-sdk-manifest.txt"
-            elif [ "$package" = saltsutils.native ]; then
-              test -f "${roots[0]}/salts-utils-sdk-manifest.txt"
-              grep -Fq "version=$resolved_version" "${roots[0]}/salts-utils-sdk-manifest.txt"
-              grep -Fxq 'profile=release' "${roots[0]}/salts-utils-sdk-manifest.txt"
-            fi
-            printf 'Restored %s version=%s rid=%s\n' "$package" "$resolved_version" "$rid" >&2
-            printf '%s' "${roots[0]}"
-          }
-          salts_root="$(sdk_root salts.native linux-x64)"
-          utils_root="$(sdk_root saltsutils.native linux-x64)"
-          chttp_root="$(sdk_root chttp.native linux-x64)"
-          echo "SALTS_ROOT=$salts_root" >> "$GITHUB_ENV"
-          echo "SALTS_UTILS_ROOT=$utils_root" >> "$GITHUB_ENV"
-          echo "CHTTP_ROOT=$chttp_root" >> "$GITHUB_ENV"
-
-      - name: Restore third-party dependencies from shared cache only
-        if: matrix.family == 'linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf vcpkg_installed
-          "$VCPKG_ROOT/vcpkg" install --x-manifest-root=. --x-install-root="$GITHUB_WORKSPACE/vcpkg_installed" --triplet x64-linux --x-feature=quickjs --x-feature=chttp --only-binarycaching
-
-      - name: Configure
-        if: matrix.id == 'linux-release'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DBUILD_TESTING=ON -DTURBOSCXML_ENABLE_VOICEXML_CMETA=ON -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=ON -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=ON -DTURBOSCXML_ENABLE_QUICKJS=ON -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/stage/turboscxml"
-
-      - name: Build and test
-        if: matrix.id == 'linux-release'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake --build build/ci --parallel 2
-          export LD_LIBRARY_PATH="$SALTS_ROOT/lib:$SALTS_UTILS_ROOT/lib:$CHTTP_ROOT/lib:$GITHUB_WORKSPACE/vcpkg_installed/x64-linux/lib:${LD_LIBRARY_PATH:-}"
-          ctest --test-dir build/ci --no-tests=error --output-on-failure
-
-      - name: Qualify supported VoiceXML option profiles
-        if: matrix.id == 'linux-release'
-        shell: bash
-        run: bash cmake/ci/qualify-voicexml-profiles.sh
-
-      - name: Qualify Plugin-disabled core package
-        if: matrix.id == 'linux-release'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake -S . -B build/ci-no-plugin -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            -DVCPKG_TARGET_TRIPLET=x64-linux \
-            -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed" \
-            -DVCPKG_MANIFEST_MODE=OFF \
-            -DBUILD_TESTING=ON \
-            -DTURBOSCXML_ENABLE_PLUGIN=OFF \
-            -DTURBOSCXML_ENABLE_VOICEXML_CMETA=ON \
-            -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=OFF \
-            -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=OFF \
-            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/stage/turboscxml-no-plugin"
-          cmake --build build/ci-no-plugin --parallel 2
-          export LD_LIBRARY_PATH="$SALTS_ROOT/lib:$SALTS_UTILS_ROOT/lib:$GITHUB_WORKSPACE/vcpkg_installed/x64-linux/lib:${LD_LIBRARY_PATH:-}"
-          ctest --test-dir build/ci-no-plugin --no-tests=error --output-on-failure
-          cmake --install build/ci-no-plugin
-          export TURBOSCXML_ROOT="$GITHUB_WORKSPACE/stage/turboscxml-no-plugin"
-          cmake -S tests/install_consumer -B build/consumer-no-plugin -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            -DVCPKG_TARGET_TRIPLET=x64-linux \
-            -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed" \
-            -DVCPKG_MANIFEST_MODE=OFF \
-            -DTURBOSCXML_INSTALL_CONSUMER_NO_COMPONENTS=ON \
-            -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_PLUGIN_MISSING=ON \
-            -DTURBOSCXML_INSTALL_CONSUMER_FORBID_QJS_DISCOVERY=ON
-          cmake --build build/consumer-no-plugin --parallel 2
-
-      - name: Install and verify installed consumers
-        if: matrix.id == 'linux-release'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake --install build/ci
-          export TURBOSCXML_ROOT="$GITHUB_WORKSPACE/stage/turboscxml"
-          export LD_LIBRARY_PATH="$TURBOSCXML_ROOT/lib:$SALTS_ROOT/lib:$SALTS_UTILS_ROOT/lib:$CHTTP_ROOT/lib:$GITHUB_WORKSPACE/vcpkg_installed/x64-linux/lib:${LD_LIBRARY_PATH:-}"
-          cmake -S tests/install_consumer -B build/consumer-chttp -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_RESOURCE=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_CHTTP_RESOURCE=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_EVENT_IO=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_PLUGIN=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DIALOG_MANAGER=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DOCUMENT_STORE=ON
-          cmake --build build/consumer-chttp --parallel 2
-          cmake -S tests/install_consumer -B build/consumer-wide -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DTURBOSCXML_INSTALL_CONSUMER_NO_COMPONENTS=ON
-          cmake --build build/consumer-wide --parallel 2
-          cmake -S tests/install_consumer -B build/consumer-voicexml-quickjs -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_QUICKJS=ON
-          cmake --build build/consumer-voicexml-quickjs --parallel 2
-
-      - name: Configure sanitizer build
-        if: matrix.id == 'linux-sanitizers'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sanitizer_flags="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
-          cmake -S . -B build/ci-sanitizers -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            -DVCPKG_TARGET_TRIPLET=x64-linux \
-            -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed" \
-            -DVCPKG_MANIFEST_MODE=OFF \
-            -DBUILD_TESTING=ON \
-            -DTURBOSCXML_ENABLE_FUZZ_TESTS=ON \
-            -DTURBOSCXML_ENABLE_VOICEXML_CMETA=ON \
-            -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=ON \
-            -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=ON \
-            -DTURBOSCXML_ENABLE_QUICKJS=ON \
-            -DCMAKE_C_FLAGS="$sanitizer_flags" \
-            -DCMAKE_CXX_FLAGS="$sanitizer_flags" \
-            -DCMAKE_EXE_LINKER_FLAGS="$sanitizer_flags" \
-            -DCMAKE_SHARED_LINKER_FLAGS="$sanitizer_flags"
-
-      - name: Build and run sanitizer tests
-        if: matrix.id == 'linux-sanitizers'
-        shell: bash
-        env:
-          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: |
-          set -euo pipefail
-          cmake --build build/ci-sanitizers --parallel 2
-          bash cmake/ci/run-sanitizer-tests.sh
-
-      - name: Restore current published native SDK graph
-        if: matrix.id == 'windows'
-        shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $config = Join-Path $env:RUNNER_TEMP "NuGet.Config"
-          $packages = Join-Path $env:RUNNER_TEMP "turboscxml-native-sdks"
-          $project = Join-Path $env:RUNNER_TEMP "turboscxml-native-dependencies.csproj"
-          '<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content -LiteralPath $config
-          dotnet nuget add source https://nuget.pkg.github.com/qigao/index.json --name github --username qigao --password $env:GITHUB_TOKEN --store-password-in-clear-text --configfile $config
-          if ($LASTEXITCODE -ne 0) { throw "failed to configure NuGet source" }
-          Copy-Item -LiteralPath "cmake/ci/native-sdk-dependencies.csproj" -Destination $project
-          dotnet restore $project --configfile $config --packages $packages --no-cache -p:IncludeCHttpNative=true
-          if ($LASTEXITCODE -ne 0) { throw "failed to restore native SDK graph" }
-          function Get-RestoredSdkRoot([string]$packageName, [string]$rid) {
-            $packageRoot = Join-Path $packages $packageName
-            $roots = @(
-              Get-ChildItem -LiteralPath $packageRoot -Directory |
-                ForEach-Object { Join-Path $_.FullName "sdk\$rid" } |
-                Where-Object { Test-Path -LiteralPath $_ -PathType Container }
-            )
-            if ($roots.Count -ne 1) {
-              throw "expected exactly one restored $packageName SDK for $rid, found $($roots.Count)"
-            }
-            $version = Split-Path (Split-Path (Split-Path $roots[0] -Parent) -Parent) -Leaf
-            if (($packageName -eq "salts.native" -and $version -notmatch '^2\.3\.0-') -or
-                ($packageName -eq "saltsutils.native" -and $version -notmatch '^4\.3\.0-') -or
-                ($packageName -eq "chttp.native" -and $version -ne '2.1.0-rc.3')) {
-              throw "Unexpected NuGet SDK: $packageName $version"
-            }
-            if ($packageName -eq "salts.native" -or $packageName -eq "saltsutils.native") {
-              $manifestName = if ($packageName -eq "salts.native") { "salts-sdk-manifest.txt" } else { "salts-utils-sdk-manifest.txt" }
-              $manifest = Join-Path $roots[0] $manifestName
-              if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { throw "SDK manifest missing: $manifest" }
-              $rows = @(Get-Content -LiteralPath $manifest)
-              if (-not ($rows -match ('version=' + [regex]::Escape($version))) -or
-                  -not ($rows -contains 'profile=release')) {
-                throw "SDK manifest mismatch: $packageName $version"
-              }
-            }
-            Write-Host "Restored $packageName version=$version rid=$rid"
-            return ($roots[0] -replace '\\', '/')
-          }
-          $saltsRoot = Get-RestoredSdkRoot "salts.native" "windows-x64"
-          $saltsUtilsRoot = Get-RestoredSdkRoot "saltsutils.native" "windows-x64"
-          $chttpRoot = Get-RestoredSdkRoot "chttp.native" "windows-x64"
-          "SALTS_ROOT=$saltsRoot" >> $env:GITHUB_ENV
-          "SALTS_UTILS_ROOT=$saltsUtilsRoot" >> $env:GITHUB_ENV
-          "CHTTP_ROOT=$chttpRoot" >> $env:GITHUB_ENV
-
-      - name: Restore third-party dependencies from shared cache only
-        if: matrix.id == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          if (Test-Path -LiteralPath vcpkg_installed) { Remove-Item -Recurse -Force vcpkg_installed }
-          & "$env:VCPKG_ROOT\vcpkg.exe" install --x-manifest-root=. --x-install-root="$env:GITHUB_WORKSPACE\vcpkg_installed" --triplet x64-windows --x-feature=quickjs --x-feature=chttp --only-binarycaching
-          if ($LASTEXITCODE -ne 0) { throw "vcpkg cache-only restore failed" }
-
-      - name: Configure
-        if: matrix.id == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          cmake -S . -B build/ci -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALLED_DIR="$env:GITHUB_WORKSPACE\vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_APPLOCAL_DEPS=OFF -DBUILD_TESTING=ON -DTURBOSCXML_ENABLE_VOICEXML_CMETA=ON -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=ON -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=ON -DTURBOSCXML_ENABLE_QUICKJS=ON -DCMAKE_INSTALL_PREFIX="$env:GITHUB_WORKSPACE\stage\turboscxml"
-          if ($LASTEXITCODE -ne 0) { throw "configure failed" }
-
-      - name: Build and test
-        if: matrix.id == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          cmake --build build/ci --config Release --parallel 2
-          if ($LASTEXITCODE -ne 0) { throw "build failed" }
-          $env:PATH = "$env:SALTS_ROOT\bin;$env:SALTS_UTILS_ROOT\bin;$env:CHTTP_ROOT\bin;$env:GITHUB_WORKSPACE\vcpkg_installed\x64-windows\bin;$env:PATH"
-          ctest --test-dir build/ci -C Release --no-tests=error --output-on-failure
-          if ($LASTEXITCODE -ne 0) { throw "CTest failed" }
-
-      - name: Install and verify installed consumers
-        if: matrix.id == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          cmake --install build/ci --config Release
-          if ($LASTEXITCODE -ne 0) { throw "install failed" }
-          $env:TURBOSCXML_ROOT = "$env:GITHUB_WORKSPACE\stage\turboscxml"
-          $env:PATH = "$env:TURBOSCXML_ROOT\bin;$env:SALTS_ROOT\bin;$env:SALTS_UTILS_ROOT\bin;$env:CHTTP_ROOT\bin;$env:GITHUB_WORKSPACE\vcpkg_installed\x64-windows\bin;$env:PATH"
-          cmake -S tests/install_consumer -B build/consumer-chttp -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALLED_DIR="$env:GITHUB_WORKSPACE\vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_APPLOCAL_DEPS=OFF -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_RESOURCE=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_CHTTP_RESOURCE=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_EVENT_IO=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_PLUGIN=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DIALOG_MANAGER=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DOCUMENT_STORE=ON
-          if ($LASTEXITCODE -ne 0) { throw "CHTTP consumer configure failed" }
-          cmake --build build/consumer-chttp --config Release --parallel 2
-          if ($LASTEXITCODE -ne 0) { throw "CHTTP consumer build failed" }
-          cmake -S tests/install_consumer -B build/consumer-wide -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALLED_DIR="$env:GITHUB_WORKSPACE\vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_APPLOCAL_DEPS=OFF -DTURBOSCXML_INSTALL_CONSUMER_NO_COMPONENTS=ON
-          if ($LASTEXITCODE -ne 0) { throw "wide consumer configure failed" }
-          cmake --build build/consumer-wide --config Release --parallel 2
-          if ($LASTEXITCODE -ne 0) { throw "wide consumer build failed" }
-          cmake -S tests/install_consumer -B build/consumer-voicexml-quickjs -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_INSTALLED_DIR="$env:GITHUB_WORKSPACE\vcpkg_installed" -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_APPLOCAL_DEPS=OFF -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_QUICKJS=ON
-          if ($LASTEXITCODE -ne 0) { throw "VoiceXMLQuickJS consumer configure failed" }
-          cmake --build build/consumer-voicexml-quickjs --config Release --parallel 2
-          if ($LASTEXITCODE -ne 0) { throw "VoiceXMLQuickJS consumer build failed" }
-
-      - name: Prepare toolchain
-        if: matrix.id == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          brew install ninja nasm ccache
-          command -v ccache
-          ccache --zero-stats
-          case "$RUNNER_ARCH" in
-            X64)
-              rid=macos-x64
-              triplet=x64-osx
-              ;;
-            ARM64)
-              rid=macos-arm64
-              triplet=arm64-osx
-              ;;
-            *)
-              echo "unsupported RUNNER_ARCH=$RUNNER_ARCH" >&2
-              exit 1
-              ;;
-          esac
-          echo "NATIVE_SDK_RID=$rid" >> "$GITHUB_ENV"
-          echo "VCPKG_TARGET_TRIPLET=$triplet" >> "$GITHUB_ENV"
-
-      - name: Restore current published native SDK graph
-        if: matrix.id == 'macos'
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          config="$RUNNER_TEMP/NuGet.Config"
-          packages="$RUNNER_TEMP/turboscxml-native-sdks"
-          project="$RUNNER_TEMP/turboscxml-native-dependencies.csproj"
-          printf '<configuration><packageSources><clear /></packageSources></configuration>\n' > "$config"
-          dotnet nuget add source https://nuget.pkg.github.com/qigao/index.json --name github --username qigao --password "$GITHUB_TOKEN" --store-password-in-clear-text --configfile "$config"
-          cp cmake/ci/native-sdk-dependencies.csproj "$project"
-          dotnet restore "$project" --configfile "$config" --packages "$packages" --no-cache -p:IncludeCHttpNative=true
-          sdk_root() {
-            local package="$1"
-            local rid="$2"
-            local roots=()
-            local root
-            while IFS= read -r root; do
-              roots+=("$root")
-            done < <(
-              find "$packages/$package" -mindepth 3 -maxdepth 3 -type d                 -path "*/sdk/$rid" -print
-            )
-            if [ "${#roots[@]}" -ne 1 ]; then
-              printf 'expected exactly one restored %s SDK for %s, found %s\n'                 "$package" "$rid" "${#roots[@]}" >&2
-              return 1
-            fi
-            local resolved_version
-            resolved_version="$(basename "$(dirname "$(dirname "${roots[0]}")")")"
-            case "$package:$resolved_version" in
-              salts.native:2.3.0-*|saltsutils.native:4.3.0-*|chttp.native:2.1.0-rc.3) ;;
-              *) echo "Unexpected NuGet SDK: $package $resolved_version" >&2; return 1 ;;
-            esac
-            if [ "$package" = salts.native ]; then
-              test -f "${roots[0]}/salts-sdk-manifest.txt"
-              grep -Fq "version=$resolved_version" "${roots[0]}/salts-sdk-manifest.txt"
-              grep -Fxq 'profile=release' "${roots[0]}/salts-sdk-manifest.txt"
-            elif [ "$package" = saltsutils.native ]; then
-              test -f "${roots[0]}/salts-utils-sdk-manifest.txt"
-              grep -Fq "version=$resolved_version" "${roots[0]}/salts-utils-sdk-manifest.txt"
-              grep -Fxq 'profile=release' "${roots[0]}/salts-utils-sdk-manifest.txt"
-            fi
-            printf 'Restored %s version=%s rid=%s\n' "$package" "$resolved_version" "$rid" >&2
-            printf '%s' "${roots[0]}"
-          }
-          # Assign first: set -e will stop on a missing target RID instead of
-          # silently emitting SALTS_ROOT= after a failing echo substitution.
-          salts_root="$(sdk_root salts.native "$NATIVE_SDK_RID")"
-          utils_root="$(sdk_root saltsutils.native "$NATIVE_SDK_RID")"
-          chttp_root="$(sdk_root chttp.native "$NATIVE_SDK_RID")"
-          echo "SALTS_ROOT=$salts_root" >> "$GITHUB_ENV"
-          echo "SALTS_UTILS_ROOT=$utils_root" >> "$GITHUB_ENV"
-          echo "CHTTP_ROOT=$chttp_root" >> "$GITHUB_ENV"
-
-      - name: Restore third-party dependencies from shared cache only
-        if: matrix.id == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf vcpkg_installed
-          "$VCPKG_ROOT/vcpkg" install --x-manifest-root=. --x-install-root="$GITHUB_WORKSPACE/vcpkg_installed" --triplet "$VCPKG_TARGET_TRIPLET" --x-feature=quickjs --x-feature=chttp --only-binarycaching
-
-      - name: Configure
-        if: matrix.id == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake -S . -B build/ci-macos -G Ninja             -DCMAKE_BUILD_TYPE=Release             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"             -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"             -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed"             -DVCPKG_MANIFEST_MODE=OFF             -DBUILD_TESTING=ON             -DTURBOSCXML_ENABLE_VOICEXML_CMETA=ON             -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=ON             -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=ON             -DTURBOSCXML_ENABLE_QUICKJS=ON -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/stage/turboscxml"
-
-      - name: Build and test
-        if: matrix.id == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake --build build/ci-macos --parallel 2
-          export DYLD_LIBRARY_PATH="$SALTS_ROOT/lib:$SALTS_UTILS_ROOT/lib:$CHTTP_ROOT/lib:$GITHUB_WORKSPACE/vcpkg_installed/$VCPKG_TARGET_TRIPLET/lib:${DYLD_LIBRARY_PATH:-}"
-          ctest --test-dir build/ci-macos --no-tests=error --output-on-failure
-
-      - name: Install and verify installed consumers
-        if: matrix.id == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake --install build/ci-macos
-          export TURBOSCXML_ROOT="$GITHUB_WORKSPACE/stage/turboscxml"
-          export DYLD_LIBRARY_PATH="$TURBOSCXML_ROOT/lib:$SALTS_ROOT/lib:$SALTS_UTILS_ROOT/lib:$CHTTP_ROOT/lib:$GITHUB_WORKSPACE/vcpkg_installed/$VCPKG_TARGET_TRIPLET/lib:${DYLD_LIBRARY_PATH:-}"
-          cmake -S tests/install_consumer -B build/consumer-macos -G Ninja             -DCMAKE_BUILD_TYPE=Release             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"             -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"             -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed"             -DVCPKG_MANIFEST_MODE=OFF             -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_RESOURCE=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_CHTTP_RESOURCE=ON             -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_EVENT_IO=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_PLUGIN=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DIALOG_MANAGER=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DOCUMENT_STORE=ON
-          cmake --build build/consumer-macos --parallel 2
-          cmake -S tests/install_consumer -B build/consumer-voicexml-quickjs-macos -G Ninja             -DCMAKE_BUILD_TYPE=Release             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"             -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"             -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed"             -DVCPKG_MANIFEST_MODE=OFF             -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_QUICKJS=ON
-          cmake --build build/consumer-voicexml-quickjs-macos --parallel 2
-
-      - name: Restore current published native SDK graph
-        if: matrix.id == 'android'
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          config="$RUNNER_TEMP/NuGet.Config"
-          packages="$RUNNER_TEMP/turboscxml-native-sdks"
-          project="$RUNNER_TEMP/turboscxml-native-dependencies.csproj"
-          printf '<configuration><packageSources><clear /></packageSources></configuration>\n' > "$config"
-          dotnet nuget add source https://nuget.pkg.github.com/qigao/index.json --name github --username qigao --password "$GITHUB_TOKEN" --store-password-in-clear-text --configfile "$config"
-          cp cmake/ci/native-sdk-dependencies.csproj "$project"
-          dotnet restore "$project" --configfile "$config" --packages "$packages" --no-cache -p:IncludeCHttpNative=true
-          sdk_root() {
-            local package="$1"
-            local rid="$2"
-            local roots=()
-            local root
-            while IFS= read -r root; do
-              roots+=("$root")
-            done < <(
-              find "$packages/$package" -mindepth 3 -maxdepth 3 -type d                 -path "*/sdk/$rid" -print
-            )
-            if [ "${#roots[@]}" -ne 1 ]; then
-              printf 'expected exactly one restored %s SDK for %s, found %s\n'                 "$package" "$rid" "${#roots[@]}" >&2
-              return 1
-            fi
-            local resolved_version
-            resolved_version="$(basename "$(dirname "$(dirname "${roots[0]}")")")"
-            case "$package:$resolved_version" in
-              salts.native:2.3.0-*|saltsutils.native:4.3.0-*|chttp.native:2.1.0-rc.3) ;;
-              *) echo "Unexpected NuGet SDK: $package $resolved_version" >&2; return 1 ;;
-            esac
-            if [ "$package" = salts.native ]; then
-              test -f "${roots[0]}/salts-sdk-manifest.txt"
-              grep -Fq "version=$resolved_version" "${roots[0]}/salts-sdk-manifest.txt"
-              grep -Fxq 'profile=release' "${roots[0]}/salts-sdk-manifest.txt"
-            elif [ "$package" = saltsutils.native ]; then
-              test -f "${roots[0]}/salts-utils-sdk-manifest.txt"
-              grep -Fq "version=$resolved_version" "${roots[0]}/salts-utils-sdk-manifest.txt"
-              grep -Fxq 'profile=release' "${roots[0]}/salts-utils-sdk-manifest.txt"
-            fi
-            printf 'Restored %s version=%s rid=%s\n' "$package" "$resolved_version" "$rid" >&2
-            printf '%s' "${roots[0]}"
-          }
-          # Assign first: set -e will stop on a missing target RID instead of
-          # silently emitting SALTS_ROOT= after a failing echo substitution.
-          salts_root="$(sdk_root salts.native "$NATIVE_SDK_RID")"
-          utils_root="$(sdk_root saltsutils.native "$NATIVE_SDK_RID")"
-          chttp_root="$(sdk_root chttp.native "$NATIVE_SDK_RID")"
-          echo "SALTS_ROOT=$salts_root" >> "$GITHUB_ENV"
-          echo "SALTS_UTILS_ROOT=$utils_root" >> "$GITHUB_ENV"
-          echo "CHTTP_ROOT=$chttp_root" >> "$GITHUB_ENV"
-
-      - name: Restore third-party dependencies from shared cache only
-        if: matrix.id == 'android'
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf vcpkg_installed
-          "$VCPKG_ROOT/vcpkg" install --x-manifest-root=. --x-install-root="$GITHUB_WORKSPACE/vcpkg_installed" --triplet "$VCPKG_TARGET_TRIPLET" --x-feature=quickjs --x-feature=chttp --only-binarycaching
-
-      - name: Configure and build
-        if: matrix.id == 'android'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake -S . -B build/ci-android -G Ninja             -DCMAKE_BUILD_TYPE=Release             -DCMAKE_SYSTEM_NAME=Android             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"             -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"             -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"             -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed"             -DVCPKG_MANIFEST_MODE=OFF             -DANDROID_ABI=arm64-v8a             -DANDROID_PLATFORM=android-26             -DANDROID_STL=c++_shared             -DBUILD_TESTING=OFF             -DBUILD_TESTS=OFF             -DBUILD_EXAMPLES=OFF             -DTURBOSCXML_ENABLE_VOICEXML_CMETA=ON             -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=ON             -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=ON             -DTURBOSCXML_ENABLE_QUICKJS=ON -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/stage/turboscxml"
-          cmake --build build/ci-android --parallel 2
-          cmake --install build/ci-android
-
-      - name: Verify installed C/C++ consumers build
-        if: matrix.id == 'android'
-        shell: bash
-        run: |
-          set -euo pipefail
-          export TURBOSCXML_ROOT="$GITHUB_WORKSPACE/stage/turboscxml"
-          cmake -S tests/install_consumer -B build/consumer-android -G Ninja             -DCMAKE_BUILD_TYPE=Release             -DCMAKE_SYSTEM_NAME=Android             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"             -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"             -DVCPKG_TARGET_TRIPLET="$VCPKG_TARGET_TRIPLET"             -DVCPKG_INSTALLED_DIR="$GITHUB_WORKSPACE/vcpkg_installed"             -DVCPKG_MANIFEST_MODE=OFF             -DANDROID_ABI=arm64-v8a             -DANDROID_PLATFORM=android-26             -DANDROID_STL=c++_shared             -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_RESOURCE=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_CHTTP_RESOURCE=ON             -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_CHTTP_EVENT_IO=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_PLUGIN=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DIALOG_MANAGER=ON -DTURBOSCXML_INSTALL_CONSUMER_EXPECT_VOICEXML_DOCUMENT_STORE=ON
-          cmake --build build/consumer-android --parallel 2
-
-      - name: Record ccache statistics
-        if: always() && matrix.cache == 'ccache'
-        shell: bash
-        run: |
-          mkdir -p build/ci-evidence
-          if command -v ccache >/dev/null 2>&1; then
-            ccache --show-stats | tee "build/ci-evidence/ccache-${{ matrix.id }}.txt"
-          else
-            printf 'ccache tool unavailable before build\n' > "build/ci-evidence/ccache-${{ matrix.id }}.txt"
-          fi
-
-      - name: Upload compiler-cache evidence
-        if: always() && matrix.cache == 'ccache'
-        uses: actions/upload-artifact@v4
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config libpipewire-0.3-dev libx11-dev libxext-dev
+      - uses: qigao/vcpkg-cache/.github/actions/setup-ccache@v0.1.9
+      - uses: actions/cache@v4
         with:
-          name: ccache-native-${{ matrix.id }}-${{ runner.arch }}
-          path: build/ci-evidence/ccache-${{ matrix.id }}.txt
+          path: build/ccache
+          key: scxml-ccache-${{ matrix.profile }}-${{ matrix.sanitizer }}-${{ hashFiles('cmake/ci/sdk-lock.json') }}-${{ github.sha }}
+          restore-keys: scxml-ccache-${{ matrix.profile }}-${{ matrix.sanitizer }}-${{ hashFiles('cmake/ci/sdk-lock.json') }}-
+      - name: Configure full language and transport graph
+        run: bash cmake/ci/configure-native.sh build/native
+      - name: Build native graph
+        run: cmake --build build/native -- -k 0
+      - name: Execute repository regression and W3C tests
+        if: matrix.tests
+        run: ctest --test-dir build/native --output-on-failure --no-tests=error --output-junit ctest.xml
+      - name: Configure and test core without QuickJS, Plugin, ACE Component or HTTP
+        if: matrix.core-profile
+        run: |
+          bash cmake/ci/configure-native.sh build/core \
+            -DTURBOSCXML_ENABLE_QUICKJS=OFF \
+            -DTURBOSCXML_ENABLE_PLUGIN=OFF \
+            -DTURBOSCXML_ENABLE_COMPONENT=OFF \
+            -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=OFF \
+            -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=OFF
+          cmake --build build/core
+          ctest --test-dir build/core --output-on-failure --no-tests=error --output-junit ctest.xml
+      - name: Compiler cache statistics
+        if: always()
+        run: ccache --show-stats
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scxml-${{ matrix.profile }}-${{ matrix.sanitizer }}-diagnostics
+          path: |
+            build/native/Testing/Temporary
+            build/native/ctest.xml
+            build/core/Testing/Temporary
+            build/core/ctest.xml
+            build/dependencies/*/sdk-restore-receipt.json
           if-no-files-found: warn
-
   result:
     name: Native SDK CI result
-    needs: native-sdk
     if: always()
+    needs: native
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
     steps:
-      - name: Require every selected platform to pass
-        env:
-          NATIVE_RESULT: ${{ needs.native-sdk.result }}
-        shell: bash
-        run: test "$NATIVE_RESULT" = success
+      - env:
+          RESULT: ${{ needs.native.result }}
+        run: test "$RESULT" = success

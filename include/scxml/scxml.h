@@ -66,7 +66,7 @@ typedef enum scxml_status {
 } scxml_status;
 
 typedef struct scxml_limits {
-    salts_xml_limits xml;
+    xml_limits xml;
     size_t max_states;
     /** Maximum public compiled Event names; excludes one private routing slot. */
     size_t max_events;
@@ -76,7 +76,7 @@ typedef struct scxml_limits {
 
 typedef struct scxml_diagnostic {
     scxml_status status;
-    salts_xml_location location;
+    xml_location location;
     char message[SCXML_DIAGNOSTIC_CAPACITY];
 } scxml_diagnostic;
 

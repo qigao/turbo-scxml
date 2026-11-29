@@ -1,7 +1,7 @@
 #include "voicexml_quickjs_fia.h"
 #include "voicexml_cmeta_internal.h"
 #include <cmeta/data_reflect.h>
-#include <cmeta_cmeta_data.h>
+#include <cmeta/core_data.h>
 #include <tinytest.h>
 #include <string.h>
 
@@ -46,7 +46,7 @@ static const cmeta_data_desc *child_descriptor(void) {
 typedef struct fia_owned_root { int value; tstr text; } fia_owned_root;
 cmeta_reflect_value(fia_owned_root, "test.voicexml.quickjs.fia.owned",
     cmeta_field(int, value)
-    cmeta_data_field(tstr, text, SALTS_TSTR_CMETA_DATA_REF, SALTS_TSTR_CMETA_TYPE_REF)
+    cmeta_data_field(tstr, text, CMETA_TSTR_DATA_REF, CMETA_TSTR_TYPE_REF)
 );
 
 typedef struct fia_alias_root { int value, application, document, dialog; } fia_alias_root;

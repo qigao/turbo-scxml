@@ -1,8 +1,8 @@
 #include <scxml/host_router.h>
 
 #include <cflow/executor.h>
-#include <salts/clock.h>
-#include <salts/thread.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 #include <tinytest.h>
 
 #include <stdatomic.h>
@@ -16,7 +16,7 @@ typedef struct block_probe {
 static void block_executor(void *user) {
     block_probe *probe = (block_probe *)user;
     atomic_store(&probe->entered, true);
-    while (!atomic_load(&probe->release)) cmeta_thread_yield();
+    while (!atomic_load(&probe->release)) sync_thread_yield();
 }
 
 static scxml_session_config session_config(
@@ -144,9 +144,9 @@ spec("Generation-checked bounded SCXML Host routing") {
         check_equal(scxml_host_router_attach(&router, &session, &ref), SALTS_OK);
         check_equal(cflow_executor_try_post(
             &executor, block_executor, &probe), CFLOW_ADMISSION_ACCEPTED);
-        deadline = cmeta_monotonic_ms() + 3000u;
-        while (!atomic_load(&probe.entered) && cmeta_monotonic_ms() < deadline)
-            cmeta_thread_yield();
+        deadline = monotonic_ms() + 3000u;
+        while (!atomic_load(&probe.entered) && monotonic_ms() < deadline)
+            sync_thread_yield();
         check_true(atomic_load(&probe.entered));
 
         for (size_t i = 0u; i < 3u; ++i)
@@ -233,10 +233,10 @@ spec("Generation-checked bounded SCXML Host routing") {
            There is no Host-created second Statechart or executor. */
         check_equal(cflow_executor_try_post(
             &executors[0], block_executor, &gate), CFLOW_ADMISSION_ACCEPTED);
-        deadline = cmeta_monotonic_ms() + UINT64_C(5000);
+        deadline = monotonic_ms() + UINT64_C(5000);
         while (!atomic_load_explicit(&gate.entered, memory_order_acquire) &&
-               cmeta_monotonic_ms() < deadline)
-            cmeta_thread_yield();
+               monotonic_ms() < deadline)
+            sync_thread_yield();
         check_true(atomic_load_explicit(&gate.entered, memory_order_acquire));
         check_equal(scxml_session_try_send_named_with_metadata(
             &sessions[0], "ignore", 6u, &metadata), CFLOW_MAILBOX_OK);

@@ -16,17 +16,17 @@ typedef struct fixture_state {
     size_t invoke_close_count;
     int anchor;
     cmeta_object_interface_provider interfaces;
-    salts_component_provider_binding binding;
-    salts_component_deployment deployment;
+    salts_configurator_provider_binding binding;
+    salts_configurator_deployment deployment;
 } fixture_state;
 
 typedef struct generation_fixture {
-    salts_component_plugin_generation generation;
-    salts_component_deployment deployments[1];
-    salts_component_instance instances[1];
-    salts_component_dependency dependencies[1];
+    salts_service_host_generation generation;
+    salts_configurator_deployment deployments[1];
+    salts_configurator_instance instances[1];
+    salts_configurator_dependency dependencies[1];
     size_t activation_order[1];
-    salts_component_plugin_module modules[1];
+    salts_service_host_module modules[1];
 } generation_fixture;
 
 static scxml_adapter_status event_send(
@@ -160,11 +160,11 @@ static cmeta_status fixture_project(
     return CMETA_TRAIT_MISSING;
 }
 
-static cmeta_status SALTS_COMPONENT_CALL fixture_create(
+static cmeta_status SALTS_CONFIGURATOR_CALL fixture_create(
     void *provider_context,
     const cmeta_data_desc *config_data,
     const void *config_value,
-    const salts_component_dependency *dependencies,
+    const salts_configurator_dependency *dependencies,
     size_t dependency_count,
     cmeta_object_ref *out_instance) {
     fixture_state *state = (fixture_state *)provider_context;
@@ -185,9 +185,9 @@ static void fixture_init(fixture_state *state, int anchor) {
             state,
             fixture_project};
     state->binding =
-        (salts_component_provider_binding){
-            sizeof(salts_component_provider_binding),
-            SALTS_COMPONENT_PROVIDER_BINDING_ABI_VERSION,
+        (salts_configurator_provider_binding){
+            sizeof(salts_configurator_provider_binding),
+            SALTS_CONFIGURATOR_PROVIDER_BINDING_ABI_VERSION,
             cmeta_component_meta(ScxmlComponentFixture),
             state,
             &state->interfaces,
@@ -195,7 +195,7 @@ static void fixture_init(fixture_state *state, int anchor) {
             NULL,
             NULL};
     state->deployment =
-        (salts_component_deployment){
+        (salts_configurator_deployment){
             &state->binding,
             NULL,
             NULL};
@@ -205,7 +205,7 @@ static int generation_build(
     generation_fixture *fixture,
     fixture_state *state,
     uint64_t generation_id) {
-    const salts_component_plugin_generation_storage storage = {
+    const salts_service_host_generation_storage storage = {
         fixture->deployments, 1u,
         fixture->instances, 1u,
         fixture->dependencies, 1u,
@@ -215,7 +215,7 @@ static int generation_build(
     memset(fixture, 0, sizeof(*fixture));
     fixture->deployments[0] = state->deployment;
 
-    return salts_component_plugin_generation_build(
+    return salts_service_host_generation_build(
         &fixture->generation,
         generation_id,
         NULL,
@@ -226,13 +226,20 @@ static int generation_build(
 }
 
 spec("TurboSCXML Component provider scope") {
+    it("publishes fully reflected borrowed native Provider contracts") {
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_event_io_provider_interface()));
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_invoke_provider_interface()));
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_data_resource_provider_interface()));
+        check_true(cmeta_interface_borrowed_service_abi_valid(scxml_text_resource_provider_interface()));
+    }
+
     it("pins Event I/O and Invoke providers to one Component generation") {
         fixture_state state1;
         fixture_state state2;
         generation_fixture g1 = {0};
         generation_fixture g2 = {0};
-        salts_component_plugin_runtime runtime = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
         scxml_component_scope scope1 = {0};
         scxml_component_scope scope2 = {0};
         scxml_component_event_io_provider event1 = {0};
@@ -249,15 +256,15 @@ spec("TurboSCXML Component provider scope") {
         fixture_init(&state2, 2);
 
         check_equal(generation_build(&g1, &state1, UINT64_C(11)),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
         check_equal(generation_build(&g2, &state2, UINT64_C(12)),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_init(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime),
+                    SALTS_SERVICE_HOST_OK);
 
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
                         &runtime, &g1.generation, &previous),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
         check_null(previous);
 
         check_equal(scxml_component_scope_acquire(&scope1, &runtime),
@@ -292,9 +299,9 @@ spec("TurboSCXML Component provider scope") {
                         &start, &ticket, &error),
                     SCXML_ADAPTER_ERROR_EXECUTION);
 
-        check_equal(salts_component_plugin_runtime_publish(
+        check_equal(salts_service_host_runtime_publish(
                         &runtime, &g2.generation, &previous),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
         check_true(previous == &g1.generation);
 
         check_equal(scxml_component_scope_acquire(&scope2, &runtime),
@@ -309,9 +316,9 @@ spec("TurboSCXML Component provider scope") {
         /* Existing provider/session-facing handles remain pinned to g1. */
         check_equal(scxml_component_scope_generation_id(&scope1),
                     UINT64_C(11));
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
                         &runtime, &g1.generation),
-                    SALTS_COMPONENT_PLUGIN_BUSY);
+                    SALTS_SERVICE_HOST_BUSY);
 
         event_adapter->close(
             scxml_component_event_io_provider_user(&event1));
@@ -326,9 +333,9 @@ spec("TurboSCXML Component provider scope") {
                     SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(&scope1),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
                         &runtime, &g1.generation),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
 
         event_adapter =
             scxml_component_event_io_provider_adapter(&event2);
@@ -340,22 +347,22 @@ spec("TurboSCXML Component provider scope") {
         check_equal(scxml_component_scope_release(&scope2),
                     SCXML_COMPONENT_OK);
 
-        check_equal(salts_component_plugin_runtime_close(
+        check_equal(salts_service_host_runtime_close(
                         &runtime, &previous),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
         check_true(previous == &g2.generation);
-        check_equal(salts_component_plugin_generation_drain(
+        check_equal(salts_service_host_generation_drain(
                         &runtime, &g2.generation),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_destroy(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_destroy(&runtime),
+                    SALTS_SERVICE_HOST_OK);
     }
 
     it("admits a static Component through exact native FunctionAbi before invoking a provider") {
         fixture_state state;
         generation_fixture generation = {0};
-        salts_component_plugin_runtime runtime = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
         scxml_component_scope scope = {0};
         scxml_component_event_io_provider provider = {0}, denied = {0};
         const scxml_event_io_adapter *adapter;
@@ -373,12 +380,12 @@ spec("TurboSCXML Component provider scope") {
 
         fixture_init(&state, 10);
         check_equal(generation_build(&generation, &state, UINT64_C(51)),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_init(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
             &runtime, &generation.generation, &previous),
-            SALTS_COMPONENT_PLUGIN_OK);
+            SALTS_SERVICE_HOST_OK);
         check_equal(scxml_component_scope_acquire(
             &scope, &runtime), SCXML_COMPONENT_OK);
 
@@ -454,31 +461,31 @@ spec("TurboSCXML Component provider scope") {
                     SCXML_COMPONENT_OK);
         check_equal(scxml_component_scope_release(&scope),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
-            &runtime, &previous), SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_generation_drain(
-            &runtime, &generation.generation), SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_destroy(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+        check_equal(salts_service_host_runtime_close(
+            &runtime, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(
+            &runtime, &generation.generation), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_destroy(&runtime),
+                    SALTS_SERVICE_HOST_OK);
     }
 
     it("rejects provider capability mismatch without retaining a binding") {
         fixture_state state;
         generation_fixture generation = {0};
-        salts_component_plugin_runtime runtime = {0};
-        salts_component_plugin_generation *previous = NULL;
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
         scxml_component_scope scope = {0};
         scxml_component_event_io_provider event = {0};
 
         fixture_init(&state, 3);
         check_equal(generation_build(
                         &generation, &state, UINT64_C(21)),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_init(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_publish(
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
                         &runtime, &generation.generation, &previous),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
         check_equal(scxml_component_scope_acquire(&scope, &runtime),
                     SCXML_COMPONENT_OK);
 
@@ -491,13 +498,13 @@ spec("TurboSCXML Component provider scope") {
 
         check_equal(scxml_component_scope_release(&scope),
                     SCXML_COMPONENT_OK);
-        check_equal(salts_component_plugin_runtime_close(
+        check_equal(salts_service_host_runtime_close(
                         &runtime, &previous),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_generation_drain(
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(
                         &runtime, &generation.generation),
-                    SALTS_COMPONENT_PLUGIN_OK);
-        check_equal(salts_component_plugin_runtime_destroy(&runtime),
-                    SALTS_COMPONENT_PLUGIN_OK);
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_destroy(&runtime),
+                    SALTS_SERVICE_HOST_OK);
     }
 }

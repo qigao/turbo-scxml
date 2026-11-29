@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
-#include <tstr.h>
+#include <core/tstr.h>
 
 static bool adapter_valid(const ccxml_telephony_adapter_v1 *adapter) {
     const size_t legacy_size =
@@ -949,10 +949,10 @@ ccxml_status ccxml_session_init(
     impl = (ccxml_session_impl *)calloc(1u, sizeof(*impl));
     if (impl == NULL) return CCXML_ALLOCATION_FAILED;
     if (program->uses_send_id) {
-        cmeta_uuid_t uuid;
-        if (cmeta_uuid_v4_generate(&uuid) != SALTS_OK ||
-            cmeta_uuid_format(
-                &uuid, impl->send_namespace,
+        uuid_t uuid;
+        if (uuid_v4_generate(uuid) != SALTS_OK ||
+            uuid_format(
+                uuid, impl->send_namespace,
                 sizeof(impl->send_namespace)) != SALTS_OK) {
             free(impl);
             return CCXML_INVALID_CONTRACT;
@@ -1735,7 +1735,7 @@ static ccxml_status execute_transition_actions(
                 status = evaluate_string_expression(impl,
                     &impl->action_string_expressions[action_index].delay, event, &delay);
                 if (status == CCXML_OK && !scxml_time_parse_ms(
-                        (salts_xml_string_view){delay.data, delay.size}, &request.delay_ms))
+                        (xml_string_view){delay.data, delay.size}, &request.delay_ms))
                     status = CCXML_INVALID_CONTRACT;
                 if (status != CCXML_OK) {
                     discard_tickets(impl->tickets, prepared);

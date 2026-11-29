@@ -3,7 +3,7 @@
 #include <voicexml/quickjs.h>
 #include <cmeta/cmeta.h>
 #include "tinytest.h"
-#include <tstr.h>
+#include <core/tstr.h>
 #include <string.h>
 
 enum { TEST_TEXT_CAPACITY = 95u };

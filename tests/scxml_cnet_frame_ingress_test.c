@@ -1,7 +1,7 @@
 #include <scxml/cnet_frame_ingress.h>
 
 #include <cflow/executor.h>
-#include <salts/clock.h>
+#include <core/clock.h>
 #include <tinytest.h>
 
 #include <stdint.h>
@@ -143,8 +143,8 @@ spec("Bounded CNet frame reassembly into generation-safe Host Mailbox") {
             .on_state = sender_state, .user = &sender_probe
         };
         check_equal(cnet_connect(&sender, &options, &outbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
-        while (!sender_probe.connected && cmeta_monotonic_ms() < deadline)
+        deadline = monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
+        while (!sender_probe.connected && monotonic_ms() < deadline)
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
         check_true(sender_probe.connected);
 
@@ -156,11 +156,11 @@ spec("Bounded CNet frame reassembly into generation-safe Host Mailbox") {
             &listener, &receiver, &ingress_observer, &inbound), SALTS_OK);
         check_equal(scxml_cnet_frame_ingress_bind(&ingress, inbound), SALTS_OK);
 
-        deadline = cmeta_monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
         do {
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_frame_ingress_get_stats(&ingress, &stats));
-        } while (!stats.connected && cmeta_monotonic_ms() < deadline);
+        } while (!stats.connected && monotonic_ms() < deadline);
         check_true(stats.connected);
         {
             cnet_connection stale = inbound;
@@ -176,9 +176,9 @@ spec("Bounded CNet frame reassembly into generation-safe Host Mailbox") {
         check_equal(scxml_cnet_frame_ingress_arm(&ingress), SALTS_OK);
         check_equal(send_bytes(&sender, outbound, first_header,
                                sizeof(first_header)), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
         while (stats.received_chunks < UINT64_C(1) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_frame_ingress_get_stats(&ingress, &stats));
@@ -193,9 +193,9 @@ spec("Bounded CNet frame reassembly into generation-safe Host Mailbox") {
            slot: a complete B remains retained until the Host drains A. */
         check_equal(send_bytes(&sender, outbound, second_chunk,
                                sizeof(second_chunk)), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
         while (stats.host_full == 0u &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             int process_status;
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
@@ -237,9 +237,9 @@ spec("Bounded CNet frame reassembly into generation-safe Host Mailbox") {
         check_equal(scxml_cnet_frame_ingress_arm(&ingress), SALTS_OK);
         check_equal(send_bytes(&sender, outbound, oversize_header,
                                sizeof(oversize_header)), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
         while (stats.received_chunks == chunks_before_oversize &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_true(scxml_cnet_frame_ingress_get_stats(&ingress, &stats));
@@ -256,9 +256,9 @@ spec("Bounded CNet frame reassembly into generation-safe Host Mailbox") {
         check_equal(scxml_cnet_frame_ingress_destroy(&ingress), SALTS_EBUSY);
         check_equal(cnet_close(&receiver, inbound), SALTS_OK);
         check_equal(cnet_close(&sender, outbound), SALTS_OK);
-        deadline = cmeta_monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
+        deadline = monotonic_ms() + FRAMED_TEST_TIMEOUT_MS;
         while (!scxml_cnet_frame_ingress_is_quiescent(&ingress) &&
-               cmeta_monotonic_ms() < deadline) {
+               monotonic_ms() < deadline) {
             check_equal(cnet_client_poll(&receiver, 1u, &events), SALTS_OK);
             check_equal(cnet_client_poll(&sender, 1u, &events), SALTS_OK);
         }
