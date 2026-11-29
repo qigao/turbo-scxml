@@ -16,6 +16,12 @@ cmeta_component(ScxmlComponentFixture,
 
 typedef struct fixture_state {
     size_t event_close_count;
+    size_t event_prepare_count;
+    size_t event_commit_count;
+    size_t event_discard_count;
+    size_t event_invalid_settlement_count;
+    bool accept_send;
+    bool event_reserved;
     size_t invoke_close_count;
     size_t data_open_count;
     size_t data_close_count;
@@ -39,16 +45,50 @@ typedef struct generation_fixture {
     salts_service_host_module modules[1];
 } generation_fixture;
 
+static void event_commit(void *user) {
+    fixture_state *state = (fixture_state *)user;
+    if (!state->event_reserved) {
+        ++state->event_invalid_settlement_count;
+        return;
+    }
+    state->event_reserved = false;
+    ++state->event_commit_count;
+}
+
+static void event_discard(void *user) {
+    fixture_state *state = (fixture_state *)user;
+    if (!state->event_reserved) {
+        ++state->event_invalid_settlement_count;
+        return;
+    }
+    state->event_reserved = false;
+    ++state->event_discard_count;
+}
+
 static scxml_adapter_status event_send(
     void *self,
     const scxml_send_request *request,
     cflow_statechart_effect_ticket *ticket,
     const char **error) {
-    (void)self;
-    (void)request;
-    (void)ticket;
-    if (error != NULL) *error = "component-event";
-    return SCXML_ADAPTER_ERROR_EXECUTION;
+    fixture_state *state = (fixture_state *)self;
+    if (!state->accept_send) {
+        if (error != NULL) *error = "component-event";
+        return SCXML_ADAPTER_ERROR_EXECUTION;
+    }
+    if (request == NULL || ticket == NULL || error == NULL ||
+        request->event == NULL || request->event_size != 4u ||
+        memcmp(request->event, "ping", 4u) != 0 ||
+        request->target == NULL || request->target_size != 4u ||
+        memcmp(request->target, "peer", 4u) != 0 ||
+        request->delay_ms != 0u)
+        return SCXML_ADAPTER_INVALID_CONTRACT;
+    if (state->event_reserved) return SCXML_ADAPTER_FULL;
+    ++state->event_prepare_count;
+    state->event_reserved = true;
+    *ticket = (cflow_statechart_effect_ticket){
+        event_commit, event_discard, state};
+    *error = NULL;
+    return SCXML_ADAPTER_ACCEPTED;
 }
 
 static scxml_adapter_status event_cancel(
@@ -69,7 +109,8 @@ static void event_close(void *self) {
 }
 
 static bool event_quiescent(void *self) {
-    return self != NULL;
+    const fixture_state *state = (const fixture_state *)self;
+    return state != NULL && !state->event_reserved;
 }
 
 static scxml_adapter_status invoke_start(
@@ -687,6 +728,159 @@ spec("TurboSCXML Component provider scope") {
             &runtime, &generation.generation), SALTS_SERVICE_HOST_OK);
         check_equal(salts_service_host_runtime_destroy(&runtime),
                     SALTS_SERVICE_HOST_OK);
+    }
+
+    it("settles typed intercepted Session sends on their own static generations") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0'>"
+            "<state id='active'><transition event='go'>"
+            "<send event='ping' target='peer'/></transition>"
+            "<transition event='error.execution' target='done'/></state>"
+            "<final id='done'/></scxml>";
+        const unsigned success_trace[] = {11u, 12u, 9u, 22u, 21u};
+        const unsigned error_trace[] = {11u, 12u, 9u, 32u, 31u};
+        fixture_state states[2];
+        generation_fixture generations[2] = {{0}, {0}};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_component_scope scopes[2] = {{0}, {0}};
+        scxml_component_event_io_provider providers[2] = {{0}, {0}};
+        scxml_intercept_probe intercepts[2] = {{0}, {0}};
+        scxml_program program = {0};
+        scxml_diagnostic diagnostic = {0};
+        scxml_session sessions[2] = {{0}, {0}};
+        cflow_executor executors[2] = {{0}, {0}};
+        cflow_event_view go = {0};
+        cflow_statechart_instance_stats stats = {0};
+        const scxml_event_io_adapter adapter = {
+            .abi_version = SCXML_ADAPTER_ABI,
+            .struct_size = sizeof(scxml_event_io_adapter),
+            .capabilities = SCXML_EVENT_IO_CAP_SEND,
+            .prepare_send = scxml_intercept_session_send,
+            .close = scxml_intercept_session_close,
+            .is_quiescent = scxml_intercept_session_quiescent
+        };
+
+        check_equal(scxml_compile(&program, source, sizeof(source) - 1u,
+            NULL, &diagnostic), SCXML_OK);
+        check_true(scxml_program_event(&program, "go", 2u, &go));
+        for (size_t i = 0u; i < 2u; ++i) {
+            fixture_init(&states[i], (int)i);
+            states[i].accept_send = true;
+            check_equal(generation_build(
+                &generations[i], &states[i], UINT64_C(91) + (uint64_t)i),
+                SALTS_SERVICE_HOST_OK);
+        }
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        for (size_t i = 0u; i < 2u; ++i) {
+            const scxml_session_config config = {
+                .program = &program,
+                .executor = &executors[i],
+                .external_event_capacity = 2u,
+                .internal_event_capacity = 2u,
+                .completion_capacity = 2u,
+                .microstep_limit = 16u,
+                .effect_capacity = 2u,
+                .adapter_internal_event_capacity = 2u,
+                .event_io = &adapter,
+                .adapter_user = &intercepts[i]
+            };
+            check_equal(salts_service_host_runtime_publish(
+                &runtime, &generations[i].generation, &previous),
+                SALTS_SERVICE_HOST_OK);
+            if (i == 1u) {
+                check_true(previous == &generations[0].generation);
+                check_equal(salts_service_host_generation_drain(
+                    &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
+                check_equal(scxml_component_scope_release(&scopes[0]),
+                    SCXML_COMPONENT_BUSY);
+            }
+            check_equal(scxml_component_scope_acquire(&scopes[i], &runtime),
+                SCXML_COMPONENT_OK);
+            check_equal(scxml_component_event_io_provider_bind(
+                &providers[i], &scopes[i], SCXML_COMPONENT_FIXTURE_ID,
+                SCXML_EVENT_IO_CAP_SEND), SCXML_COMPONENT_OK);
+            check_equal(scxml_intercept_probe_init(&intercepts[i],
+                scxml_component_event_io_provider_adapter(&providers[i]),
+                scxml_component_event_io_provider_user(&providers[i])), CMETA_OK);
+            check_true(cflow_executor_serial_init(&executors[i]));
+            check_equal(scxml_session_init(&sessions[i], &config),
+                CFLOW_STATECHART_INSTANCE_OK);
+            check_true(cflow_executor_wait_idle(&executors[i]));
+            check_equal(scxml_session_try_send(&sessions[i], &go), CFLOW_MAILBOX_OK);
+            check_true(cflow_executor_wait_idle(&executors[i]));
+            check_equal(intercepts[i].target_calls, 1u);
+            check_equal(intercepts[i].trace_count, (size_t)5u);
+            check_equal(memcmp(intercepts[i].trace, success_trace,
+                sizeof(success_trace)), 0);
+            check_equal(states[i].event_prepare_count, (size_t)1u);
+            check_equal(states[i].event_commit_count, (size_t)1u);
+            check_equal(states[i].event_discard_count, (size_t)0u);
+            check_false(states[i].event_reserved);
+        }
+
+        /* Fail after the old provider genuinely reserves a ticket.
+           Its Session consumes error.execution; no effect is published. */
+        scxml_intercept_probe_reset_trace(&intercepts[0]);
+        intercepts[0].fail_after_provider = true;
+        check_equal(scxml_session_try_send(&sessions[0], &go), CFLOW_MAILBOX_OK);
+        check_true(cflow_executor_wait_idle(&executors[0]));
+        check_true(scxml_session_get_stats(&sessions[0], &stats));
+        check_true(stats.done);
+        check_false(stats.errored);
+        check_equal(intercepts[0].target_calls, 2u);
+        check_equal(intercepts[0].discarded_on_failure, 1u);
+        check_equal(intercepts[0].trace_count, (size_t)5u);
+        check_equal(memcmp(intercepts[0].trace, error_trace, sizeof(error_trace)), 0);
+        check_equal(states[0].event_prepare_count, (size_t)2u);
+        check_equal(states[0].event_commit_count, (size_t)1u);
+        check_equal(states[0].event_discard_count, (size_t)1u);
+        check_false(states[0].event_reserved);
+        check_equal(states[1].event_prepare_count, (size_t)1u);
+        check_equal(states[1].event_discard_count, (size_t)0u);
+
+        check_equal(scxml_session_destroy(&sessions[0]), CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(states[0].event_close_count, (size_t)1u);
+        cflow_executor_destroy(&executors[0]);
+        check_equal(scxml_component_event_io_provider_destroy(&providers[0]),
+            SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&scopes[0]), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_generation_drain(
+            &runtime, &generations[0].generation), SALTS_SERVICE_HOST_OK);
+
+        /* The new Session still owns its original static provider after drain. */
+        scxml_intercept_probe_reset_trace(&intercepts[1]);
+        check_equal(scxml_session_try_send(&sessions[1], &go), CFLOW_MAILBOX_OK);
+        check_true(cflow_executor_wait_idle(&executors[1]));
+        check_true(scxml_session_get_stats(&sessions[1], &stats));
+        check_false(stats.done);
+        check_false(stats.errored);
+        check_equal(intercepts[1].target_calls, 2u);
+        check_equal(intercepts[1].trace_count, (size_t)5u);
+        check_equal(memcmp(intercepts[1].trace, success_trace,
+            sizeof(success_trace)), 0);
+        check_equal(states[1].event_prepare_count, (size_t)2u);
+        check_equal(states[1].event_commit_count, (size_t)2u);
+        check_equal(states[1].event_discard_count, (size_t)0u);
+        check_equal(states[0].event_prepare_count, (size_t)2u);
+        check_equal(states[0].event_invalid_settlement_count, (size_t)0u);
+        check_equal(states[1].event_invalid_settlement_count, (size_t)0u);
+        check_false(states[1].event_reserved);
+
+        check_equal(scxml_session_destroy(&sessions[1]), CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(states[1].event_close_count, (size_t)1u);
+        cflow_executor_destroy(&executors[1]);
+        scxml_program_destroy(&program);
+        check_equal(scxml_component_event_io_provider_destroy(&providers[1]),
+            SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&scopes[1]), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_runtime_close(&runtime, &previous),
+            SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(
+            &runtime, &generations[1].generation), SALTS_SERVICE_HOST_OK);
+        check_equal(runtime.attached_generations, (size_t)0u);
+        check_equal(runtime.active_scopes, (size_t)0u);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
     }
 
     it("rejects provider capability mismatch without retaining a binding") {

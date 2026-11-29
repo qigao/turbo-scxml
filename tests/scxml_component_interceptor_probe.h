@@ -9,7 +9,7 @@
 /* A test-only, native-typed ACE Interceptor for exactly one SCXML Event I/O
  * prepare_send boundary. The target preserves the existing SCXML adapter ABI,
  * and only its final ACCEPTED result transfers a move-only CFlow ticket.
- * The Component Scope, not this intercept chain, pins a Plugin DSO. */
+ * The Component Scope, not this intercept chain, pins a static generation. */
 typedef struct scxml_intercept_send_result {
     scxml_adapter_status provider_status;
     cflow_statechart_effect_ticket ticket;
@@ -188,6 +188,25 @@ static scxml_adapter_status scxml_intercept_prepare_send(
     *out_ticket = result.ticket; /* exactly one transfer */
     *out_error = result.error;
     return SCXML_ADAPTER_ACCEPTED;
+}
+
+/* Test-local Session adapter: the chain only intercepts prepare_send.
+ * The same bound provider owns close and quiescence. */
+static scxml_adapter_status scxml_intercept_session_send(
+    void *user, const scxml_send_request *request,
+    cflow_statechart_effect_ticket *ticket, const char **error) {
+    return scxml_intercept_prepare_send(
+        (scxml_intercept_probe *)user, request, ticket, error);
+}
+
+static void scxml_intercept_session_close(void *user) {
+    scxml_intercept_probe *probe = (scxml_intercept_probe *)user;
+    probe->provider->close(probe->provider_user);
+}
+
+static bool scxml_intercept_session_quiescent(void *user) {
+    scxml_intercept_probe *probe = (scxml_intercept_probe *)user;
+    return probe->provider->is_quiescent(probe->provider_user);
 }
 
 static void scxml_intercept_probe_reset_trace(scxml_intercept_probe *probe) {
