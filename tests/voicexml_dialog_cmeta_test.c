@@ -25,9 +25,12 @@ static const cmeta_struct_desc layout = {
     .fields = layout_fields, .field_count = 1u};
 static const cmeta_data_field_desc fields[] = {
     {"test.dialog.cmeta.value", "value", offsetof(dialog_value, value), &cmeta_data_int}};
-static const cmeta_data_struct_shape shape = {.layout = &layout, .fields = fields, .field_count = 1u};
+static const cmeta_data_reflection_shape shape = {
+    .structure = {.layout = &layout, .fields = fields, .field_count = 1u},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 static const cmeta_data_desc root_data = {
-    .struct_size = sizeof(cmeta_data_desc), .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .struct_size = sizeof(cmeta_data_desc), .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "test.dialog.cmeta", .display_name = "dialog_value",
     .kind = CMETA_DATA_STRUCT, .storage_type = &root_type, .shape = &shape};
 

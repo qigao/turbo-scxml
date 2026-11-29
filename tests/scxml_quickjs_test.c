@@ -14,10 +14,6 @@ typedef struct quickjs_test_state {
     int marker;
 } quickjs_test_state;
 
-cmeta_reflect_value(quickjs_test_state, "test.scxml.quickjs.reflected-state",
-    cmeta_field(int, value)
-    cmeta_field(int, marker)
-);
 typedef struct quickjs_view_state { int value; } quickjs_view_state;
 cmeta_reflect_data(quickjs_view_state, "test.scxml.quickjs.view-state",
     cmeta_field(int, value)
@@ -57,12 +53,13 @@ static const cmeta_data_field_desc quickjs_test_data_fields[] = {
     {"test.scxml.quickjs.state.marker", "marker",
      offsetof(quickjs_test_state, marker), &cmeta_data_int}
 };
-static const cmeta_data_struct_shape quickjs_test_shape = {
-    &quickjs_test_layout, quickjs_test_data_fields, 2u
-};
+static const cmeta_data_reflection_shape quickjs_test_shape = {
+    .structure = { &quickjs_test_layout, quickjs_test_data_fields, 2u},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 static const cmeta_data_desc quickjs_test_data = {
     .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "test.scxml.quickjs.state",
     .display_name = "quickjs_test_state",
     .kind = CMETA_DATA_STRUCT,
@@ -93,11 +90,13 @@ static const cmeta_struct_desc quickjs_nested_layout = {
 static const cmeta_data_field_desc quickjs_nested_fields[] = {
     {"test.scxml.quickjs.nested-state.nested", "nested",
      offsetof(quickjs_nested_state, nested), &quickjs_test_data}};
-static const cmeta_data_struct_shape quickjs_nested_shape = {
-    &quickjs_nested_layout, quickjs_nested_fields, 1u};
+static const cmeta_data_reflection_shape quickjs_nested_shape = {
+    .structure = { &quickjs_nested_layout, quickjs_nested_fields, 1u},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 static const cmeta_data_desc quickjs_nested_data = {
     .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "test.scxml.quickjs.nested-state",
     .display_name = "quickjs_nested_state",
     .kind = CMETA_DATA_STRUCT,
@@ -138,11 +137,13 @@ static bool quickjs_slow_text_is_zero(const void *object) {
 static cmeta_status quickjs_slow_text_assign(
     void *object, const unsigned char *data, size_t size, size_t max_bytes) {
     quickjs_slow_text *text = (quickjs_slow_text *)object;
-    sleep_ms(QUICKJS_SLOW_ASSIGN_MILLISECONDS);
     if (text == NULL || (size != 0u && data == NULL))
         return CMETA_INVALID_ARGUMENT;
     if (size > max_bytes || size > QUICKJS_SLOW_TEXT_CAPACITY)
         return CMETA_CAPACITY_EXCEEDED;
+    if (size == sizeof("changed") - 1u &&
+        memcmp(data, "changed", size) == 0)
+        sleep_ms(QUICKJS_SLOW_ASSIGN_MILLISECONDS);
     if (size != 0u) memcpy(text->data, data, size);
     text->data[size] = '\0';
     text->size = size;
@@ -227,11 +228,13 @@ static const cmeta_data_field_desc quickjs_slow_state_fields[] = {
      offsetof(quickjs_slow_state, text), &quickjs_slow_text_data},
     {"test.scxml.quickjs.slow-state.marker", "marker",
      offsetof(quickjs_slow_state, marker), &cmeta_data_int}};
-static const cmeta_data_struct_shape quickjs_slow_state_shape = {
-    &quickjs_slow_state_layout, quickjs_slow_state_fields, 2u};
+static const cmeta_data_reflection_shape quickjs_slow_state_shape = {
+    .structure = { &quickjs_slow_state_layout, quickjs_slow_state_fields, 2u},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 static const cmeta_data_desc quickjs_slow_state_data = {
     .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "test.scxml.quickjs.slow-state",
     .display_name = "quickjs_slow_state",
     .kind = CMETA_DATA_STRUCT,
@@ -305,6 +308,27 @@ static void quickjs_mode_restore_zero(void *object) {
     if (object != NULL) memcpy(object, &value, sizeof(value));
 }
 
+static cmeta_status quickjs_mode_init_zero(void *object) {
+    if (object == NULL) return CMETA_INVALID_ARGUMENT;
+    quickjs_mode_restore_zero(object);
+    return CMETA_OK;
+}
+
+static void quickjs_mode_move(void *destination, void *source) {
+    memcpy(destination, source, sizeof(quickjs_test_mode));
+    quickjs_mode_restore_zero(source);
+}
+
+static const cmeta_data_construct_ops quickjs_mode_construct_ops = {
+    .struct_size = sizeof(cmeta_data_construct_ops),
+    .abi_version = CMETA_DATA_CONSTRUCT_OPS_ABI_VERSION,
+    .storage_type = &quickjs_mode_type,
+    .init_zero = quickjs_mode_init_zero,
+    .restore_zero = quickjs_mode_restore_zero,
+    .move = quickjs_mode_move,
+    .flags = CMETA_LIFECYCLE_INIT_NOFAIL | CMETA_LIFECYCLE_TRIVIAL_ZERO |
+        CMETA_LIFECYCLE_TRIVIAL_CLEANUP | CMETA_LIFECYCLE_MOVABLE};
+
 static const cmeta_data_enum_shape quickjs_mode_shape = {
     .meta = EnumMeta(quickjs_test_mode)};
 static const cmeta_data_enum_ops quickjs_mode_ops = {
@@ -323,7 +347,8 @@ static const cmeta_data_desc quickjs_mode_data = {
     .kind = CMETA_DATA_ENUM,
     .storage_type = &quickjs_mode_type,
     .shape = &quickjs_mode_shape,
-    .enum_ops = &quickjs_mode_ops};
+    .enum_ops = &quickjs_mode_ops,
+    .construct_ops = &quickjs_mode_construct_ops};
 
 static const cmeta_type_identity quickjs_numeric_identity =
     CMETA_TYPE_ID_ATOM_INIT("test.scxml.quickjs.numeric-state");
@@ -352,11 +377,13 @@ static const cmeta_data_field_desc quickjs_numeric_fields[] = {
      offsetof(quickjs_numeric_state, mode), &quickjs_mode_data},
     {"test.scxml.quickjs.numeric.marker", "marker",
      offsetof(quickjs_numeric_state, marker), &cmeta_data_int}};
-static const cmeta_data_struct_shape quickjs_numeric_shape = {
-    &quickjs_numeric_layout, quickjs_numeric_fields, 3u};
+static const cmeta_data_reflection_shape quickjs_numeric_shape = {
+    .structure = { &quickjs_numeric_layout, quickjs_numeric_fields, 3u},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 static const cmeta_data_desc quickjs_numeric_data = {
     .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "test.scxml.quickjs.numeric-state",
     .display_name = "quickjs_numeric_state",
     .kind = CMETA_DATA_STRUCT,
@@ -382,48 +409,18 @@ cmeta_reflect_value(quickjs_nested_sequence_state,
         &QuickjsNestedVec_collection_data, &QuickjsNestedVec_cmeta_type)
 );
 
-static bool quickjs_sequence_state_copy(
-    void *destination_, const void *source_) {
-    quickjs_sequence_state *destination =
-        (quickjs_sequence_state *)destination_;
-    const quickjs_sequence_state *source =
-        (const quickjs_sequence_state *)source_;
-    memset(destination, 0, sizeof(*destination));
-    if (cmeta_data_value_copy(&QuickjsIntVec_collection_data,
-            &destination->values, &source->values) != CMETA_OK)
-        return false;
-    destination->value = source->value;
-    return true;
-}
-
-static void quickjs_sequence_state_move(
-    void *destination_, void *source_) {
-    quickjs_sequence_state *destination =
-        (quickjs_sequence_state *)destination_;
-    quickjs_sequence_state *source =
-        (quickjs_sequence_state *)source_;
-    if (destination == NULL || source == NULL) return;
-    *destination = *source;
-    memset(source, 0, sizeof(*source));
-}
-
-static void quickjs_sequence_state_destroy(void *value_) {
-    quickjs_sequence_state *value = (quickjs_sequence_state *)value_;
-    QuickjsIntVec_destroy(&value->values);
-}
-
-static const cmeta_type_traits quickjs_sequence_state_traits = {
-    .flags = CMETA_TRAIT_COPY | CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY,
-    .copy_construct = quickjs_sequence_state_copy,
-    .move_construct = quickjs_sequence_state_move,
-    .destroy = quickjs_sequence_state_destroy};
+static const cmeta_data_desc quickjs_sequence_state_data;
+CMETA_DEFINE_DATA_TRAITS(quickjs_sequence_state, &quickjs_sequence_state_data);
+static const cmeta_type_identity quickjs_sequence_state_identity =
+    CMETA_TYPE_ID_ATOM_INIT("test.scxml.quickjs.sequence.state");
 
 static const cmeta_type_desc quickjs_sequence_state_type = {
     .name = "quickjs_sequence_state",
     .size = sizeof(quickjs_sequence_state),
     .align = _Alignof(quickjs_sequence_state),
     .kind = CMETA_T_OBJECT,
-    .traits = &quickjs_sequence_state_traits};
+    .traits = &cmeta_traits_quickjs_sequence_state,
+    .identity = &quickjs_sequence_state_identity};
 
 static const cmeta_data_field_desc quickjs_sequence_state_fields[] = {
     {"test.scxml.quickjs.sequence.values", "values",
@@ -444,15 +441,18 @@ static const cmeta_struct_desc quickjs_sequence_layout = {
     .fields = quickjs_sequence_layout_fields,
     .field_count = 2u
 };
-static const cmeta_data_struct_shape quickjs_sequence_state_shape = {
-    .layout = &quickjs_sequence_layout,
+static const cmeta_data_reflection_shape quickjs_sequence_state_shape = {
+    .structure = {
+        .layout = &quickjs_sequence_layout,
     .fields = quickjs_sequence_state_fields,
     .field_count = sizeof(quickjs_sequence_state_fields) /
-                   sizeof(quickjs_sequence_state_fields[0])};
+                   sizeof(quickjs_sequence_state_fields[0])},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 
 static const cmeta_data_desc quickjs_sequence_state_data = {
     .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "test.scxml.quickjs.sequence.state",
     .display_name = "QuickJS sequence state",
     .kind = CMETA_DATA_STRUCT,
@@ -604,9 +604,12 @@ spec("SCXML optional QuickJS sandbox profile") {
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='quickjs-sandbox'><script src='memory:test'/>"
             "<state id='s'/></scxml>";
+        cmeta_type_desc traitless_storage = quickjs_test_type;
+        cmeta_data_desc traitless_root = quickjs_test_data;
+        traitless_storage.traits = NULL;
+        traitless_root.storage_type = &traitless_storage;
         const cmeta_data_desc *roots[] = {
-            cmeta_reflected_data(quickjs_test_state),
-            cmeta_reflected_data(quickjs_view_state)};
+            &traitless_root, cmeta_reflected_data(quickjs_view_state)};
         for (size_t index = 0u; index < sizeof(roots) / sizeof(roots[0]); ++index) {
             quickjs_text_probe probe = {"value = 2;", SCXML_RESOURCE_OK, 0u, 0u};
             scxml_quickjs_compile_options_v1 options =
@@ -663,24 +666,19 @@ spec("SCXML optional QuickJS sandbox profile") {
         }
     }
 
-    it("executes a reflection VALUE with explicit native Statechart ownership") {
+    it("keeps the caller-owned initial value unchanged when executing a reflected root script") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='quickjs-sandbox'><script>value = value + 1;</script>"
             "<state id='start'><transition cond='value == 8' target='pass'/>"
             "<transition target='fail'/></state>"
             "<final id='pass'/><state id='fail'/></scxml>";
-        const cmeta_data_desc *reflected = cmeta_reflected_data(quickjs_test_state);
-        cmeta_type_desc storage = *reflected->storage_type;
-        cmeta_data_desc root = *reflected;
-        storage.traits = &quickjs_test_traits;
-        root.storage_type = &storage;
         const quickjs_test_state initial = {.value = 7};
         cflow_statechart_instance_status init_status = CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-        check_true(cmeta_data_desc_valid(&root));
-        check_true(cmeta_data_value_traits_supported(&root));
+        check_true(cmeta_data_desc_valid(&quickjs_test_data));
+        check_true(cmeta_data_value_traits_supported(&quickjs_test_data));
         const cflow_statechart_instance_stats stats = quickjs_run_to_idle_with_root(
-            source, &root, &initial, &init_status);
+            source, &quickjs_test_data, &initial, &init_status);
         check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
         check_true(stats.done);
         check_false(stats.errored);
@@ -1217,7 +1215,7 @@ spec("SCXML optional QuickJS sandbox profile") {
             CFLOW_STATECHART_INSTANCE_OK);
         cflow_executor_destroy(&executor);
         scxml_program_destroy(&program);
-        quickjs_sequence_state_destroy(&initial);
+        cmeta_data_trait_destroy(&quickjs_sequence_state_data, &initial);
     }
 
     it("bounds a sequence Proxy length trap during export") {
@@ -1245,7 +1243,7 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
         check_true(stats.done);
         check_false(stats.errored);
-        quickjs_sequence_state_destroy(&initial);
+        cmeta_data_trait_destroy(&quickjs_sequence_state_data, &initial);
     }
 
     it("isolates QuickJS globals between sessions of one program") {
