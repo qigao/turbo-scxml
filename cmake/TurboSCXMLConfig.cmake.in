@@ -7,297 +7,40 @@ find_dependency(CMeta CONFIG REQUIRED
   PATHS "$ENV{CMETA_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 find_dependency(SaltsUtils CONFIG REQUIRED
   PATHS "$ENV{SALTS_UTILS_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
-
 if(@TURBOSCXML_PACKAGE_HAS_CNET_EVENT_IO@ OR @TURBOSCXML_PACKAGE_HAS_CHTTP_RESOURCE@ OR
    @TURBOSCXML_PACKAGE_HAS_CHTTP_EVENT_IO@)
   find_dependency(SaltsCNet CONFIG REQUIRED
     PATHS "$ENV{SALTS_CNET_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 endif()
-
-set(_TURBOSCXML_PACKAGE_WIDE FALSE)
-if(NOT TurboSCXML_FIND_COMPONENTS)
-  set(_TURBOSCXML_PACKAGE_WIDE TRUE)
+if(@TURBOSCXML_PACKAGE_HAS_CHTTP_RESOURCE@ OR @TURBOSCXML_PACKAGE_HAS_CHTTP_EVENT_IO@)
+  find_dependency(Chttp CONFIG REQUIRED
+    PATHS "$ENV{CHTTP_ROOT}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 endif()
-
-set(_TURBOSCXML_NEEDS_SCXML ${_TURBOSCXML_PACKAGE_WIDE})
-foreach(_TURBOSCXML_COMPONENT IN ITEMS
-    SCXML CCXML CCXMLQuickJS VoiceXMLDialogManager VoiceXMLCHttpResource
-    QuickJS Plugin Component Host CHttpResource CHttpEventIO CNetEventIO)
-  if(_TURBOSCXML_COMPONENT IN_LIST TurboSCXML_FIND_COMPONENTS)
-    set(_TURBOSCXML_NEEDS_SCXML TRUE)
-  endif()
-endforeach()
-
-set(_TURBOSCXML_NEEDS_CHTTP ${_TURBOSCXML_PACKAGE_WIDE})
-if(CHttpResource IN_LIST TurboSCXML_FIND_COMPONENTS OR
-   VoiceXMLCHttpResource IN_LIST TurboSCXML_FIND_COMPONENTS OR
-   CHttpEventIO IN_LIST TurboSCXML_FIND_COMPONENTS)
-  set(_TURBOSCXML_NEEDS_CHTTP TRUE)
-endif()
-
-set(_TURBOSCXML_NEEDS_PLUGIN FALSE)
-if(Plugin IN_LIST TurboSCXML_FIND_COMPONENTS OR
-   (_TURBOSCXML_PACKAGE_WIDE AND
-    @TURBOSCXML_PACKAGE_HAS_PLUGIN@))
-  set(_TURBOSCXML_NEEDS_PLUGIN TRUE)
-endif()
-
-set(_TURBOSCXML_NEEDS_VOICEXML_CMETA FALSE)
-if(VoiceXMLCMeta IN_LIST TurboSCXML_FIND_COMPONENTS OR
-   VoiceXMLSubdialogOwner IN_LIST TurboSCXML_FIND_COMPONENTS OR
-   (_TURBOSCXML_PACKAGE_WIDE AND
-    @TURBOSCXML_PACKAGE_HAS_VOICEXML_CMETA@))
-  set(_TURBOSCXML_NEEDS_VOICEXML_CMETA TRUE)
-endif()
-
-set(_TURBOSCXML_NEEDS_QUICKJS
-  ${_TURBOSCXML_NEEDS_SCXML})
-if(VoiceXMLQuickJS IN_LIST TurboSCXML_FIND_COMPONENTS)
-  set(_TURBOSCXML_NEEDS_QUICKJS TRUE)
-endif()
-
-if(@TURBOSCXML_PACKAGE_HAS_QUICKJS@ AND _TURBOSCXML_NEEDS_QUICKJS)
+if(@TURBOSCXML_PACKAGE_HAS_QUICKJS@)
   find_dependency(qjs CONFIG REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 endif()
 
-if(_TURBOSCXML_NEEDS_SCXML)
-  set(_TURBOSCXML_MISSING_DATABIND_TARGETS)
-  foreach(_TURBOSCXML_REQUIRED_TARGET IN ITEMS
-      Salts::DataBind
-      Salts::XmlParser
-      Salts::QueryVM)
-    if(NOT TARGET ${_TURBOSCXML_REQUIRED_TARGET})
-      list(APPEND _TURBOSCXML_MISSING_DATABIND_TARGETS
-        ${_TURBOSCXML_REQUIRED_TARGET})
-    endif()
-  endforeach()
-  if(_TURBOSCXML_MISSING_DATABIND_TARGETS)
-    string(JOIN ", " _TURBOSCXML_MISSING_DATABIND_TARGETS_TEXT
-      ${_TURBOSCXML_MISSING_DATABIND_TARGETS})
-    set(TurboSCXML_FOUND FALSE)
-    set(TurboSCXML_NOT_FOUND_MESSAGE
-      "The SCXML component requires these targets from the selected SaltsUtils package: ${_TURBOSCXML_MISSING_DATABIND_TARGETS_TEXT}")
-    return()
-  endif()
+# Import one coherent installed build graph. Components select targets already
+# present in that graph; they do not synthesize alternative SDK profiles.
+include("${CMAKE_CURRENT_LIST_DIR}/TurboSCXMLTargets.cmake")
+if(@TURBOSCXML_PACKAGE_HAS_VOICEXML_CMETA@)
+  include("${CMAKE_CURRENT_LIST_DIR}/TurboSCXMLVoiceXMLCMetaTargets.cmake")
 endif()
 
-if(_TURBOSCXML_NEEDS_CHTTP AND
-   (@TURBOSCXML_PACKAGE_HAS_CHTTP_RESOURCE@ OR
-    @TURBOSCXML_PACKAGE_HAS_CHTTP_EVENT_IO@))
-  if(NOT DEFINED ENV{CHTTP_ROOT}
-     OR "$ENV{CHTTP_ROOT}" STREQUAL "")
-    set(TurboSCXML_FOUND FALSE)
-    set(TurboSCXML_NOT_FOUND_MESSAGE
-      "CHTTP_ROOT must name the installed CHTTP profile")
-    return()
-  endif()
-  file(TO_CMAKE_PATH "$ENV{CHTTP_ROOT}" CHTTP_ROOT_PATH)
-  if(NOT IS_DIRECTORY "${CHTTP_ROOT_PATH}")
-    set(TurboSCXML_FOUND FALSE)
-    set(TurboSCXML_NOT_FOUND_MESSAGE
-      "CHTTP_ROOT is not a directory: $ENV{CHTTP_ROOT}")
-    return()
-  endif()
-  unset(Chttp_DIR CACHE)
-  unset(Chttp_DIR)
-  find_dependency(Chttp CONFIG REQUIRED
-    PATHS "${CHTTP_ROOT_PATH}"
-    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
-endif()
-
-set(TurboSCXML_SCXML_FOUND TRUE)
-set(TurboSCXML_CCXML_FOUND TRUE)
-set(TurboSCXML_CCXMLQuickJS_FOUND @TURBOSCXML_PACKAGE_HAS_QUICKJS@)
-set(TurboSCXML_VoiceXML_FOUND TRUE)
-set(TurboSCXML_VoiceXMLDialogManager_FOUND TRUE)
-set(TurboSCXML_VoiceXMLDocumentStore_FOUND TRUE)
-set(TurboSCXML_VoiceXMLScriptResource_FOUND TRUE)
-set(TurboSCXML_VoiceXMLSubmitResource_FOUND TRUE)
-set(TurboSCXML_VoiceXMLCHttpResource_FOUND
-  @TURBOSCXML_PACKAGE_HAS_VOICEXML_CHTTP_RESOURCE@)
-set(TurboSCXML_VoiceXMLCMeta_FOUND
-  @TURBOSCXML_PACKAGE_HAS_VOICEXML_CMETA@)
-set(TurboSCXML_VoiceXMLSubdialogOwner_FOUND
-  @TURBOSCXML_PACKAGE_HAS_VOICEXML_CMETA@)
+foreach(component IN ITEMS SCXML CCXML VoiceXML VoiceXMLDialogManager
+    VoiceXMLDocumentStore VoiceXMLScriptResource VoiceXMLSubmitResource)
+  set(TurboSCXML_${component}_FOUND TRUE)
+endforeach()
 set(TurboSCXML_QuickJS_FOUND @TURBOSCXML_PACKAGE_HAS_QUICKJS@)
-set(TurboSCXML_VoiceXMLQuickJS_FOUND
-  @TURBOSCXML_PACKAGE_HAS_VOICEXML_QUICKJS@)
+set(TurboSCXML_CCXMLQuickJS_FOUND @TURBOSCXML_PACKAGE_HAS_QUICKJS@)
+set(TurboSCXML_VoiceXMLQuickJS_FOUND @TURBOSCXML_PACKAGE_HAS_VOICEXML_QUICKJS@)
 set(TurboSCXML_Plugin_FOUND @TURBOSCXML_PACKAGE_HAS_PLUGIN@)
 set(TurboSCXML_Component_FOUND @TURBOSCXML_PACKAGE_HAS_COMPONENT@)
 set(TurboSCXML_Host_FOUND @TURBOSCXML_PACKAGE_HAS_HOST@)
-if(Host IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_Host_FOUND AND TurboSCXML_FIND_REQUIRED_Host)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the Host component")
-  return()
-endif()
 set(TurboSCXML_CNetEventIO_FOUND @TURBOSCXML_PACKAGE_HAS_CNET_EVENT_IO@)
-if(CNetEventIO IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_CNetEventIO_FOUND AND
-   TurboSCXML_FIND_REQUIRED_CNetEventIO)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the CNetEventIO component")
-  return()
-endif()
-if(TurboSCXML_CNetEventIO_FOUND AND NOT TurboSCXML_Host_FOUND)
-  set(TurboSCXML_CNetEventIO_FOUND FALSE)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "The CNetEventIO component requires the provider-neutral Host component")
-  return()
-endif()
-if(TurboSCXML_CNetEventIO_FOUND AND
-   (CNetEventIO IN_LIST TurboSCXML_FIND_COMPONENTS OR
-    _TURBOSCXML_PACKAGE_WIDE) AND NOT TARGET Salts::CNet)
-  set(TurboSCXML_CNetEventIO_FOUND FALSE)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "The CNetEventIO component requires Salts::CNet from the selected Salts SDK")
-  return()
-endif()
-if(Component IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_Component_FOUND AND
-   TurboSCXML_FIND_REQUIRED_Component)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the Component component")
-  return()
-endif()
-if(TurboSCXML_Component_FOUND AND NOT TARGET CMeta::ACE)
-  set(TurboSCXML_Component_FOUND FALSE)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "The Component component requires CMeta::ACE from the selected CMeta SDK")
-  return()
-endif()
-set(TurboSCXML_CHttpResource_FOUND
-  @TURBOSCXML_PACKAGE_HAS_CHTTP_RESOURCE@)
-set(TurboSCXML_CHttpEventIO_FOUND
-  @TURBOSCXML_PACKAGE_HAS_CHTTP_EVENT_IO@)
-if(VoiceXMLQuickJS IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_VoiceXMLQuickJS_FOUND AND
-   TurboSCXML_FIND_REQUIRED_VoiceXMLQuickJS)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the VoiceXMLQuickJS component")
-  return()
-endif()
-
-if(VoiceXMLCHttpResource IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_VoiceXMLCHttpResource_FOUND AND
-   TurboSCXML_FIND_REQUIRED_VoiceXMLCHttpResource)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the VoiceXMLCHttpResource component")
-  return()
-endif()
-
-if(Plugin IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_Plugin_FOUND AND
-   TurboSCXML_FIND_REQUIRED_Plugin)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the Plugin component")
-  return()
-endif()
-if(_TURBOSCXML_NEEDS_PLUGIN AND
-   TurboSCXML_Plugin_FOUND AND
-   NOT TARGET CMeta::Plugin)
-  set(TurboSCXML_Plugin_FOUND FALSE)
-  if(_TURBOSCXML_PACKAGE_WIDE OR
-     TurboSCXML_FIND_REQUIRED_Plugin)
-    set(TurboSCXML_FOUND FALSE)
-    set(TurboSCXML_NOT_FOUND_MESSAGE
-      "The Plugin component requires CMeta::Plugin from the selected Salts SDK")
-    return()
-  endif()
-endif()
-
-if(VoiceXMLCMeta IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_VoiceXMLCMeta_FOUND AND
-   TurboSCXML_FIND_REQUIRED_VoiceXMLCMeta)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the VoiceXMLCMeta component")
-  return()
-endif()
-if(VoiceXMLSubdialogOwner IN_LIST TurboSCXML_FIND_COMPONENTS AND
-   NOT TurboSCXML_VoiceXMLSubdialogOwner_FOUND AND
-   TurboSCXML_FIND_REQUIRED_VoiceXMLSubdialogOwner)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "This TurboSCXML package does not include the VoiceXMLSubdialogOwner component")
-  return()
-endif()
-if(_TURBOSCXML_NEEDS_CHTTP AND TurboSCXML_CHttpResource_FOUND AND
-   NOT TARGET CHttp::Client)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "The CHttpResource component requires CHttp::Client from the selected "
-    "CHTTP package")
-  return()
-endif()
-if(_TURBOSCXML_NEEDS_CHTTP AND TurboSCXML_CHttpEventIO_FOUND)
-  set(_TURBOSCXML_MISSING_CHTTP_TARGETS)
-  foreach(_TURBOSCXML_REQUIRED_TARGET IN ITEMS
-      CHttp::Client CHttp::Server)
-    if(NOT TARGET ${_TURBOSCXML_REQUIRED_TARGET})
-      list(APPEND _TURBOSCXML_MISSING_CHTTP_TARGETS
-        ${_TURBOSCXML_REQUIRED_TARGET})
-    endif()
-  endforeach()
-  if(_TURBOSCXML_MISSING_CHTTP_TARGETS)
-    string(JOIN ", " _TURBOSCXML_MISSING_CHTTP_TARGETS_TEXT
-      ${_TURBOSCXML_MISSING_CHTTP_TARGETS})
-    set(TurboSCXML_FOUND FALSE)
-    set(TurboSCXML_NOT_FOUND_MESSAGE
-      "The CHttpEventIO component requires these targets from the selected CHTTP package: ${_TURBOSCXML_MISSING_CHTTP_TARGETS_TEXT}")
-    return()
-  endif()
-endif()
-if(TurboSCXML_VoiceXML_FOUND AND NOT TARGET Salts::XmlParser)
-  set(TurboSCXML_FOUND FALSE)
-  set(TurboSCXML_NOT_FOUND_MESSAGE
-    "The VoiceXML component requires Salts::XmlParser from the selected "
-    "SaltsUtils package")
-  return()
-endif()
-if(_TURBOSCXML_NEEDS_VOICEXML_CMETA AND
-   TurboSCXML_VoiceXMLCMeta_FOUND)
-  set(_TURBOSCXML_MISSING_VOICEXML_CMETA_TARGETS)
-  foreach(_TURBOSCXML_REQUIRED_TARGET IN ITEMS
-      Salts::XmlParser
-      CMeta::CMeta
-      Salts::CSerde
-      Salts::DataBind
-      Salts::QueryVM)
-    if(NOT TARGET ${_TURBOSCXML_REQUIRED_TARGET})
-      list(APPEND _TURBOSCXML_MISSING_VOICEXML_CMETA_TARGETS
-        ${_TURBOSCXML_REQUIRED_TARGET})
-    endif()
-  endforeach()
-  if(_TURBOSCXML_MISSING_VOICEXML_CMETA_TARGETS)
-    string(JOIN ", " _TURBOSCXML_MISSING_VOICEXML_CMETA_TARGETS_TEXT
-      ${_TURBOSCXML_MISSING_VOICEXML_CMETA_TARGETS})
-    set(TurboSCXML_VoiceXMLCMeta_FOUND FALSE)
-    set(TurboSCXML_VoiceXMLSubdialogOwner_FOUND FALSE)
-    if(_TURBOSCXML_PACKAGE_WIDE OR
-       TurboSCXML_FIND_REQUIRED_VoiceXMLCMeta OR
-       TurboSCXML_FIND_REQUIRED_VoiceXMLSubdialogOwner)
-      set(TurboSCXML_FOUND FALSE)
-      set(TurboSCXML_NOT_FOUND_MESSAGE
-        "The VoiceXMLCMeta/VoiceXMLSubdialogOwner components require these CMeta/DataBind targets from the selected Salts/SaltsUtils SDKs: ${_TURBOSCXML_MISSING_VOICEXML_CMETA_TARGETS_TEXT}")
-      return()
-    endif()
-  endif()
-endif()
-
-include("${CMAKE_CURRENT_LIST_DIR}/TurboSCXMLTargets.cmake")
-if(_TURBOSCXML_NEEDS_VOICEXML_CMETA AND
-   TurboSCXML_VoiceXMLCMeta_FOUND)
-  include(
-    "${CMAKE_CURRENT_LIST_DIR}/TurboSCXMLVoiceXMLCMetaTargets.cmake")
-endif()
+set(TurboSCXML_CHttpResource_FOUND @TURBOSCXML_PACKAGE_HAS_CHTTP_RESOURCE@)
+set(TurboSCXML_CHttpEventIO_FOUND @TURBOSCXML_PACKAGE_HAS_CHTTP_EVENT_IO@)
+set(TurboSCXML_VoiceXMLCHttpResource_FOUND @TURBOSCXML_PACKAGE_HAS_VOICEXML_CHTTP_RESOURCE@)
+set(TurboSCXML_VoiceXMLCMeta_FOUND @TURBOSCXML_PACKAGE_HAS_VOICEXML_CMETA@)
+set(TurboSCXML_VoiceXMLSubdialogOwner_FOUND @TURBOSCXML_PACKAGE_HAS_VOICEXML_CMETA@)
 check_required_components(TurboSCXML)

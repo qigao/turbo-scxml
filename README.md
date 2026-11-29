@@ -33,7 +33,9 @@ TurboSCXML reuses the Salts execution and type foundations:
 
 Parser/query and HTTP ownership follow the current ecosystem boundary:
 
-- **SaltsUtils** owns QueryVM, XML/parser components, and DataBind; installed consumers use `Salts::DataBind`.
+- **SaltsBase** owns Core, CSerde, XML Parser, QueryVM and NativeIO.
+- **CMeta** owns CFlow, Plugin, Provider and ACE ServiceHost/Configurator.
+- **SaltsUtils** owns DataBind (`Salts::DataBind`); **SaltsCNet** owns CNet.
 - **CHTTP** owns HTTP client/server infrastructure through the standalone `CHttp::*` package targets.
 
 TurboSCXML resolves those packages explicitly from their installed roots and does not fall back to the former core-Salts ownership model.
@@ -56,8 +58,9 @@ The dependency direction must remain one-way:
 
 ```text
 TurboSCXML
-  -> Salts
-  -> SaltsUtils-owned parser/query/DataBind targets
+  -> SaltsBase (Core, XML Parser, QueryVM, CSerde)
+  -> CMeta (CFlow, Plugin, ACE)
+  -> SaltsUtils (DataBind), SaltsCNet (optional transport)
   -> standalone CHTTP only when an HTTP adapter is enabled
 ```
 
@@ -131,7 +134,10 @@ TurboSCXML does not own:
 | CMake target | Responsibility |
 | --- | --- |
 | `TurboSCXML::SCXML` | SCXML compiler/session/runtime facade over CFlow Statechart, including CMeta provider bridges |
-| `TurboSCXML::Plugin` | optional lease-safe Salts Plugin Function/Interface composition bridge |
+| `TurboSCXML::Plugin` | optional lease-safe CMeta Plugin Function/Interface composition bridge |
+| `TurboSCXML::Component` | ACE ServiceHost-scoped Provider composition |
+| `TurboSCXML::Host` | provider-neutral bounded session routing |
+| `TurboSCXML::CNetEventIO` | owner-driven CNet Event I/O |
 | `TurboSCXML::CCXML` | CCXML layer |
 | `TurboSCXML::VoiceXML` | bounded VoiceXML core profile |
 | `TurboSCXML::VoiceXMLDialogManager` | bounded CCXML dialogprepare/start/terminate bridge over the VoiceXML core |
@@ -168,89 +174,52 @@ The model is intentionally bounded and caller-driven:
 
 ## Build
 
-Requirements:
+CMake 3.25+ for presets, Ninja, Python 3.12 for SDK restoration and a matching
+Clang toolchain are required. Windows uses LLVM-MinGW; Android uses NDK API 26.
+Use the exact published SDK family pinned in [sdk-lock.json](cmake/ci/sdk-lock.json).
+CI restores the shared vcpkg-cache archive; it never builds ports or uses NuGet.
 
-- CMake 3.20+
-- Ninja
-- a C11-capable compiler
-- installed `Salts.Native` SDK
-- installed `SaltsUtils.Native` SDK
-- standalone CHTTP only when an optional CHTTP adapter is enabled
-- Visual Studio 2022 developer environment on Windows
+| SDK | Release | Environment root |
+| --- | --- | --- |
+| SaltsBase | 0.1.11 | `SALTS_BASE_ROOT` |
+| CMeta | 0.1.11 | `CMETA_ROOT` |
+| SaltsUtils | 0.1.10 | `SALTS_UTILS_ROOT` |
+| SaltsCNet | 0.1.20 | `SALTS_CNET_ROOT` |
+| CHttp | 0.1.6 | `CHTTP_ROOT` |
+| vcpkg-cache | 0.1.9 | `VCPKG_INSTALLED_DIR` |
 
-Set:
+Set the roots to extracted, architecture-matched SDK directories, and set
+`VCPKG_TARGET_TRIPLET` to the matching preinstalled cache triplet in the lock.
+Set the matching runtime DLL/shared-library paths before running native tests.
+Windows additionally sets `LLVM_MINGW_ROOT` and `LLVM_MINGW_TARGET`
+(`x86_64-w64-mingw32` or `aarch64-w64-mingw32`).
+Android sets `ANDROID_NDK_LATEST_HOME` to the selected NDK directory.
 
-```text
-PROJECT_ROOT
-VCPKG_ROOT
-SALTS_ROOT
-SALTS_UTILS_ROOT
-CHTTP_ROOT   # only for CHTTP-enabled profiles
-```
+The same checked-in presets drive local development and CI:
 
-`CHTTP_ROOT` names the installed standalone `CHttp.Native` SDK when an HTTP adapter is enabled.
-
-### Current SDK migration
-
-Resolve the latest published native SDKs, including prereleases (`dotnet add
-... package <name> --prerelease`). The dependency migration was tested locally
-with [Salts 2.3.0-rc.10](https://github.com/qigao/salts/releases/tag/v2.3.0-rc.10),
-[SaltsUtils 4.3.0-rc.8](https://github.com/qigao/salts-utils/releases/tag/v4.3.0-rc.8)
-and [CHttp 2.1.0-rc.3](https://github.com/qigao/chttp/releases/tag/v2.1.0-rc.3).
-CI pins this graph and its source manifests for reproducible qualification;
-update them together when adopting the next published graph.
-
-The current SDK exports `Salts::DataBind` as the public binding target and uses
-`cmeta_*` thread, clock, UUID, logging and Plugin names. The Plugin bridge now
-exposes `cmeta_plugin_*` types and its test DSO exports `cmeta_plugin_query`
-using the SDK's ABI version. Rebuild hosts, plugins and consumers together;
-older Plugin binaries are not interchangeable with this SDK generation.
-Lease ownership and reverse-order teardown remain unchanged.
-
-The CHTTP feature also restores the SDK's GmSSL dependency through the shared
-qigao vcpkg registry. Core and QuickJS-only profiles do not request it. See
-[CHTTP lifecycle migration](docs/scxml-chttp-event-io.md#生命周期) for the owner
-thread and startup error boundary.
-
-The migration follows the published SDK contracts instead of maintaining
-legacy aliases or duplicate DataBind targets. To roll back, restore the prior
-source revision and its matching SDK set together, then rebuild all profiles
-and DSOs. Mixing old headers, libraries or cached package exports is unsupported.
-
-### Platform qualification
-
-The `Native SDK CI` workflow consumes the published native SDK graph pinned in
-`cmake/ci/native-sdk-dependencies.csproj`, including prereleases.
-
-| Platform | Qualification |
+| Preset | Toolchain / configuration |
 | --- | --- |
-| Windows x64 | Release build, full CTest, install, and installed C/C++ consumers |
-| Linux x64 | Release build, full CTest, install, and installed C/C++ consumers |
-| Linux x64 sanitizers | Debug ASan + UBSan full CTest; LSan remains enabled except the W3C case isolated for upstream Salts #630 |
-| macOS (runner architecture) | Release build, full CTest, install, and installed C/C++ consumers |
-| Android arm64-v8a, API 26+ | Release cross-build, install, and installed C/C++ consumer build; target execution is not performed on the Linux host runner |
+| `native-release`, `native-debug` | Linux/macOS Clang |
+| `windows-release`, `windows-debug` | Windows LLVM-MinGW |
+| `android-x64`, `android-arm64` | Android cross-build, no host CTest |
 
-Other Android ABI presets remain available for local/experimental builds but are not CI-qualified.
+For example, Linux/macOS Release:
 
-### Windows Release
-
-```powershell
-cmake --fresh --preset win-release-user
-cmake --build --preset win-release-user
-ctest --preset win-release-user
-cmake --build --preset install-win-release-user
+```sh
+cmake --fresh --preset native-release
+cmake --build --preset native-release
+ctest --preset native-release
 ```
 
-### Linux Release
+For Windows use `windows-release` in the same three commands. Android uses
+configure and build only. Optional features can be disabled explicitly with
+`-DTURBOSCXML_ENABLE_...=OFF`; the full presets enable all public features.
 
-```bash
-cmake --fresh --preset linux-release-user
-cmake --build --preset linux-release-user
-ctest --preset linux-release-user
-cmake --build --preset install-linux-release-user
-```
-
-The repository's versioned `CMakeUserPresets.json` controls the install profile.
+The [Native SDK CI](.github/workflows/native-sdk-ci.yml) qualifies Linux and
+Windows x64/ARM64, macOS ARM64, Android x64/ARM64, Linux ASan+UBSan and Linux
+TSan, plus a reduced Linux core build. Android validation is cross-build only.
+Native executable tests include the W3C corpus and ACE DSO lifecycle tests;
+no installer or consumer test graph is used.
 
 ## CMake consumption
 
@@ -282,21 +251,7 @@ writeback ownership; JavaScript mutations are discarded. See the
 [expression adapter contract and example](docs/specs/ccxml-dynamic-string-expression-design.md#quickjs-ng-adapter)
 for bounds, lifetime rules and unsupported syntax.
 
-The existing C11 and C++17 CCXML installed consumers execute the same
-[QuickJS session cases](tests/install_consumer/ccxml_quickjs_cases.h) when
-`TURBOSCXML_INSTALL_CONSUMER_EXPECT_QUICKJS` is enabled. They cover current
-state/Event imports, conditions, dynamic send fields and cancel IDs, rollback,
-retry, and adapter shutdown. On Windows, after installing with
-`install-win-release-quickjs-user`, set `TURBOSCXML_ROOT` to that SDK and run
-configure/build/CTest with `win-release-quickjs-installed-user` from
-`tests/install_consumer`.
-
-VoiceXML's installed C11/C++17 consumers run with
-`win-release-voicexml-quickjs-installed-user` in the same directory against
-the same SDK. They execute static and computed script URIs through a local
-resource provider, verify committed-state isolation and exception rollback,
-and check exact lease settlement. CTest registers these consumers separately
-from the SCXML/CCXML profile.
+Native CCXML and VoiceXML QuickJS tests cover event import, rollback, resource leases and shutdown.
 
 For CCXML-hosted VoiceXML, pair the DocumentStore compiler with a Session
 factory and its bounded script callback. DialogManager then advances external
@@ -304,9 +259,7 @@ scripts across navigation and submit responses through its existing serialized
 progress loop. See the [profile-neutral script integration example](docs/specs/voicexml-dialog-manager.md#profile-neutral-script-progress).
 For asynchronous CMeta media, supply the factory's `run_ready`/`quiesce` pair:
 forward progress to `vxml_session_cmeta_run_ready`, and stop/join completion
-producers in the barrier before Session replacement or release. The installed
-CMeta C11/C++17 consumers use `win-release-voicexml-cmeta-installed-user` under
-`tests/install_consumer`, with qjs package discovery forbidden.
+producers in the barrier before Session replacement or release.
 
 VoiceXML typed QuickJS state accepts `cmeta_reflect_value` roots through
 CMeta's canonical fieldwise copy/move/cleanup operations. Reflection storage
@@ -340,7 +293,7 @@ Two optional adapters exist:
 
 They are adapter layers only. HTTP ownership belongs to the standalone CHTTP package.
 
-`TurboSCXML::CHttpResource` publicly depends on `CHttp::Client`. `TurboSCXML::CHttpEventIO` publicly depends on both `CHttp::Client` and `CHttp::Server`. The old `Salts::CHTTP` ownership assumption is not used.
+`TurboSCXML::CHttpResource` publicly depends on `CHttp::Client`. `TurboSCXML::CHttpEventIO` publicly depends on both `CHttp::Client` and `CHttp::App`. The old `Salts::CHTTP` ownership assumption is not used.
 
 ## VoiceXML core profile
 
@@ -384,34 +337,25 @@ This profile integrates VoiceXML data-model behavior with CMeta while preserving
 
 **Salts CFlow provides the Statechart machine. TurboSCXML provides W3C SCXML semantics on top of it.**
 
-## Component runtime candidate qualification
+## ACE provider qualification
 
-The `Component runtime conformance` workflow qualifies `main` and architecture
-integration changes against the exact published Salts/SaltsUtils graph in
-`cmake/ci/native-sdk-dependencies.csproj`. It verifies SDK source manifests on
-Linux, Windows and macOS. `Component upstream source TSan` rebuilds the same
-first-party sources with ThreadSanitizer on Linux.
+`TurboSCXML::Component` uses `CMeta::ACE` for ServiceHost generation and scope
+ownership. Configurator builds the Provider graph; dynamic Provider exports
+must publish the fully reflected borrowed native ABI. Session adapters borrow
+the scoped providers and must settle before the generation can be drained
+and its DSO unloaded.
 
-The DSO test executes real SCXML send effects in old/new sessions, checks generation capacity and closed admission, and verifies each provider closes once before scope retirement and module unload. A session borrows its adapter bridge; destroy the session before its provider bridge and scope. Installed consumers explicitly request `Component`, which requires `Salts::ComponentPlugin`; Plugin handles use the canonical `cmeta_plugin_*` SDK types.
+The full native CI runs the real DSO, typed interceptor, CNet Invoke/ACT and
+VoiceXML DialogManager lifecycle suites, including ASan+UBSan and TSan.
 
-With the workflow's installed dependency roots and shared vcpkg/re2c environment,
-run the complete configured build and CTest suites, then verify the installed
-consumer independently:
+See [split SDK CI](docs/specs/split-sdk-ci.md) and
+[Provider interfaces](docs/specs/scxml-cmeta-provider-interfaces.md).
 
-```sh
-cmake --preset ci-component-release-user
-cmake --build --preset ci-component-release-user -j2
-ctest --preset ci-component-release-user --no-tests=error --output-on-failure
-cmake --build --preset install-ci-component-release-user -j2
-cd tests/install_consumer
-cmake --preset ci-component-installed-user
-cmake --build --preset ci-component-installed-user -j2
-ctest --preset ci-component-installed-user --no-tests=error --output-on-failure
-```
+## SDK artifacts
 
-CI selects Component and adjacent business suites from the full configured graph
-and uploads consumer/dependency identities, JUnit results, and CTest logs as
-`component-acceptance-linux-x64`. The root CTest command above runs the broader
-suite. A green Linux Release run establishes only this profile's acceptance;
-sanitizer qualification and Windows/macOS downstream runs remain separate release
-gates. This workflow neither merges nor publishes a stable release.
+The native CI stages the seven Release SDKs only after the platform's build and
+applicable native tests pass. Each archive includes headers, static libraries,
+CMake package exports, notices, the SDK lock and producer provenance. These are
+SDKs, not standalone runtime bundles. They require the matching external SDK
+family. A release bundle is assembled only after the entire CI matrix passes;
+the manifest and SHA256SUMS bind its seven archives to the producer run.

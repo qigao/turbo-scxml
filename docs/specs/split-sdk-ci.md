@@ -34,8 +34,8 @@ ServiceHost migration remains subject to successful native tests and
 sanitizer runs; a green build of the earlier Component-disabled graph is not
 evidence for this stage.
 
-Historical local presets and language design docs may still describe the old
-SDK graph; the new CI uses the direct configure-native.sh entry point.
+Local builds and CI use the same root CMakePresets.json. Historical design notes
+may record earlier SDK contracts; current build and ABI instructions are in README.
 
 ## CHTTP 0.1.6 Application boundary
 

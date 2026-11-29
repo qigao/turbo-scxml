@@ -145,6 +145,17 @@ jobs:
             -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=OFF
           cmake --build build/core
           ctest --test-dir build/core --output-on-failure --no-tests=error --output-junit ctest.xml
+      - name: Stage Release SDK
+        if: matrix.sanitizer == 'none'
+        run: |
+          cmake --install build/native --prefix "stage/sdk/$CI_PROFILE"
+          python cmake/ci/package-sdk.py package build/native "stage/sdk/$CI_PROFILE" stage/packages "$CI_PROFILE"
+      - uses: actions/upload-artifact@v4
+        if: matrix.sanitizer == 'none'
+        with:
+          name: turbo-scxml-sdk-${{ matrix.profile }}-${{ github.run_attempt }}
+          path: stage/packages/
+          if-no-files-found: error
       - name: Compiler cache statistics
         if: always()
         run: ccache --show-stats
@@ -168,3 +179,24 @@ jobs:
       - env:
           RESULT: ${{ needs.native.result }}
         run: test "$RESULT" = success
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: turbo-scxml-sdk-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: stage/release
+      - name: Assemble qualified release bundle
+        run: python cmake/ci/package-sdk.py assemble stage/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turbo-scxml-release-bundle-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            stage/release/*.tar
+            stage/release/release-manifest.json
+            stage/release/SHA256SUMS
+          if-no-files-found: error

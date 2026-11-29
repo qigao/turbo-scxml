@@ -18,12 +18,3 @@ option(ENABLE_SANITIZER_ADDRESS "Enable AddressSanitizer" OFF)
 
 option(TURBOSCXML_ENABLE_FUZZ_TESTS
   "Build and register deterministic bounded VoiceXML fuzz tests" OFF)
-
-# Resolve optional native SDK dependencies before the vcpkg toolchain runs.
-set(VCPKG_MANIFEST_FEATURES "")
-if(TURBOSCXML_ENABLE_QUICKJS)
-  list(APPEND VCPKG_MANIFEST_FEATURES quickjs)
-endif()
-if(TURBOSCXML_ENABLE_CHTTP_RESOURCE OR TURBOSCXML_ENABLE_CHTTP_EVENT_IO)
-  list(APPEND VCPKG_MANIFEST_FEATURES chttp)
-endif()
