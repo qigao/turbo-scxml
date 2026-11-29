@@ -2,6 +2,7 @@
 #define TURBO_CCXML_H
 
 #include <scxml/scxml.h>
+#include <voicexml/voicexml.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -64,7 +65,10 @@ void ccxml_program_destroy(ccxml_program *program);
 
 /** Borrowed event fields valid only for one synchronous dispatch call.
  * Dialog identity is independent of connection and conference identity.
- * An absent optional ID has zero size; a nonempty ID is a NUL-free view. */
+ * An absent optional ID has zero size; a nonempty ID is a NUL-free view.
+ * Dialog exit results use the same borrowed typed view as VoiceXML. Copy all
+ * retained entry/name/string bytes before dispatch returns. Non-dialog.exit
+ * events must carry an EMPTY result. */
 typedef struct ccxml_event {
     const char *name;
     size_t name_size;
@@ -74,6 +78,7 @@ typedef struct ccxml_event {
     size_t conference_id_size;
     const char *dialog_id;
     size_t dialog_id_size;
+    vxml_exit_result_view result;
 } ccxml_event;
 
 typedef struct ccxml_string_view {

@@ -553,7 +553,7 @@ spec("CCXML QuickJS-NG expression adapter") {
 
     it("exposes absent event IDs as undefined and rejects invalid byte views") {
         static const char source[] =
-            "event$.connectionid === undefined && event$.conferenceid === undefined && event$.dialogid === undefined";
+            "event$.connectionid === undefined && event$.conferenceid === undefined && event$.dialogid === undefined && event$.values === undefined";
         ccxml_event current = {.name = "go", .name_size = 2u};
         bool value = false;
         check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
@@ -579,6 +579,45 @@ spec("CCXML QuickJS-NG expression adapter") {
         check_equal(adapter->evaluate_condition(&owner, &condition, &current,
             &value, &error), SCXML_ADAPTER_ACCEPTED);
         check_false(value);
+    }
+
+    it("projects typed dialog results without string coercion or unbounded properties") {
+        static const char source[] =
+            "event$.values.flag === true && event$.values.signed === -7 && "
+            "event$.values.unsigned === 9 && event$.values.number === 1.25 && "
+            "event$.values['dialog.label'] === 'ok' && "
+            "event$.values.missing === undefined";
+        vxml_cmeta_exit_entry entries[] = {
+            {.name = {"flag", 4u}, .value = {.kind = VXML_CMETA_VALUE_BOOL, .data.boolean = true}},
+            {.name = {"signed", 6u}, .value = {.kind = VXML_CMETA_VALUE_SINT, .data.sint = -7}},
+            {.name = {"unsigned", 8u}, .value = {.kind = VXML_CMETA_VALUE_UINT, .data.uint_value = 9u}},
+            {.name = {"number", 6u}, .value = {.kind = VXML_CMETA_VALUE_FLOAT, .data.number = 1.25}},
+            {.name = {"dialog.label", 12u}, .value = {.kind = VXML_CMETA_VALUE_STRING, .data.string = {"ok", 2u}}},
+            {.name = {"missing", 7u}, .value = {.kind = VXML_CMETA_VALUE_UNDEFINED}}
+        };
+        ccxml_event current = {.name = "dialog.exit", .name_size = 11u,
+            .result = {VXML_CMETA_EXIT_NAMELIST, entries, 6u}};
+        bool value = false;
+        /* Two application properties, six fixed event properties, six names. */
+        config.max_properties = 14u;
+        check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
+        check_equal(adapter->compile_condition(&owner, source, sizeof(source)-1u,
+            &condition, &error), SCXML_ADAPTER_ACCEPTED);
+        check_equal(adapter->evaluate_condition(&owner, &condition, &current,
+            &value, &error), SCXML_ADAPTER_ACCEPTED);
+        check(value);
+        entries[2].value.data.uint_value = UINT64_C(9007199254740992);
+        check_equal(adapter->evaluate_condition(&owner, &condition, &current,
+            &value, &error), SCXML_ADAPTER_ERROR_EXECUTION);
+        entries[2].value.data.uint_value = 9u;
+        current.result.count = config.max_properties;
+        check_equal(adapter->evaluate_condition(&owner, &condition, &current,
+            &value, &error), SCXML_ADAPTER_ERROR_EXECUTION);
+        current.result.count = 6u;
+        current.name = "go";
+        current.name_size = 2u;
+        check_equal(adapter->evaluate_condition(&owner, &condition, &current,
+            &value, &error), SCXML_ADAPTER_INVALID_CONTRACT);
     }
 
     it("rejects foreach instead of silently selecting the CMeta evaluator") {
