@@ -88,7 +88,7 @@ Runtime owns only bounded mutable resources:
 - owned/buffer byte budgets;
 - diagnostic snapshot.
 
-Runtime does not rebuild the destination descriptor graph for V4 programs.
+Runtime reuses the canonical V4 compiled destination plan when present. The old CSerde-returning acquisition ABI is removed; the Session V5 boundary consumes bounded raw bytes and explicit DataBind formats only.
 
 ## Ownership rules
 

@@ -2586,11 +2586,6 @@ static scxml_expr_status apply_external_data_initializer(
     const cmeta_data_desc *destination = NULL;
     const char *uri = NULL;
     size_t uri_size = 0u;
-    scxml_data_resource resource = {0};
-    DataBindNativeDiagnostic bind_diagnostic =
-        DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-    scxml_resource_status resource_status;
-    scxml_expr_status status;
     if (assignment == NULL || session == NULL || state == NULL ||
         !session->has_data_resources ||
         !scxml_assign_external_source(
@@ -2600,65 +2595,8 @@ static scxml_expr_status apply_external_data_initializer(
         session->data_decode_storage_size == 0u)
         return SCXML_EXPR_INVALID_ARGUMENT;
 
-    if (session->raw_data_resource_boundary) {
-        if (session->raw_data_resources.open == NULL ||
-            session->raw_data_resources.close == NULL ||
-            session->max_data_resource_bytes == 0u)
-            return SCXML_EXPR_INVALID_ARGUMENT;
-        return apply_raw_external_data_initializer(
-            assignment, session, uri, uri_size, state, diagnostic);
-    }
-
-    if (session->data_resources.open == NULL ||
-        session->data_resources.close == NULL)
-        return SCXML_EXPR_INVALID_ARGUMENT;
-    resource_status = session->data_resources.open(
-        session->data_resource_user, uri, uri_size, destination, &resource);
-    if (resource_status != SCXML_RESOURCE_OK) {
-        store_data_resource_diagnostic(
-            session, uri, uri_size,
-            SCXML_DATA_RESOURCE_DIAGNOSTIC_ACQUIRE,
-            resource_status, false, DATA_BIND_FORMAT_BINARY,
-            DATA_BIND_OK, CSERDE_OK, NULL,
-            "legacy SCXML data resource acquisition failed");
-        return data_resource_failure(resource_status);
-    }
-    if (resource.reader.state != CSERDE_READER_READY ||
-        resource.reader.ops == NULL) {
-        store_data_resource_diagnostic(
-            session, uri, uri_size,
-            SCXML_DATA_RESOURCE_DIAGNOSTIC_FORMAT_OPEN,
-            SCXML_RESOURCE_INVALID_DATA, false, DATA_BIND_FORMAT_BINARY,
-            DATA_BIND_ERR_PARSE, CSERDE_INVALID_STATE, NULL,
-            "legacy SCXML data resource returned an invalid CSerde reader");
-        session->data_resources.close(
-            session->data_resource_user, &resource);
-        return SCXML_EXPR_EVALUATION_ERROR;
-    }
-    status = scxml_assign_apply_external_diagnostic(
-        assignment, &resource.reader, &session->data_bind_options,
-        session->data_bind_max_buffer_bytes,
-        session->data_decode_storage, session->data_decode_storage_size,
-        state, diagnostic, &bind_diagnostic);
-    if (status != SCXML_EXPR_OK) {
-        DataBindStatus failure_status = bind_diagnostic.error.code;
-        if (failure_status == DATA_BIND_OK)
-            failure_status = status == SCXML_EXPR_LIMIT_EXCEEDED
-                ? DATA_BIND_ERR_LIMIT : DATA_BIND_ERR_RUNTIME;
-        store_data_resource_diagnostic(
-            session, uri, uri_size,
-            SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND,
-            SCXML_RESOURCE_INVALID_DATA, false, DATA_BIND_FORMAT_BINARY,
-            failure_status, bind_diagnostic.endpoint_status,
-            bind_diagnostic.error.message[0] != '\0'
-                ? &bind_diagnostic.error : NULL,
-            diagnostic != NULL && diagnostic->message[0] != '\0'
-                ? diagnostic->message
-                : "legacy DataBind native binding failed");
-    }
-    session->data_resources.close(
-        session->data_resource_user, &resource);
-    return status;
+    return apply_raw_external_data_initializer(
+        assignment, session, uri, uri_size, state, diagnostic);
 }
 
 static bool apply_data_initializers(

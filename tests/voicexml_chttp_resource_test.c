@@ -34,12 +34,11 @@ static scxml_resource_status voice_resolve(
     void *user, const char *uri, size_t uri_size,
     scxml_chttp_resource_kind kind,
     scxml_chttp_resolution_v1 *out_resolution,
-    const scxml_chttp_data_decoder_v1 **out_decoder,
-    void **out_decoder_user) {
+    DataBindFormat *out_format) {
     voice_chttp_probe *probe = (voice_chttp_probe *)user;
     static const char logical[] = "voice:main";
     if (probe == NULL || out_resolution == NULL ||
-        out_decoder == NULL || out_decoder_user == NULL ||
+        out_format == NULL ||
         uri == NULL || uri_size != sizeof(logical) - 1u ||
         memcmp(uri, logical, uri_size) != 0 ||
         kind != SCXML_CHTTP_RESOURCE_TEXT)
@@ -48,8 +47,7 @@ static scxml_resource_status voice_resolve(
     if (probe->resolve_status != SCXML_RESOURCE_OK)
         return probe->resolve_status;
     *out_resolution = probe->resolution;
-    *out_decoder = NULL;
-    *out_decoder_user = NULL;
+    *out_format = DATA_BIND_FORMAT_XML;
     return SCXML_RESOURCE_OK;
 }
 
@@ -120,13 +118,13 @@ static voice_chttp_probe default_probe(void) {
     return probe;
 }
 
-static scxml_chttp_resource_config_v1 base_config(
+static scxml_chttp_resource_config_v2 base_config(
     voice_chttp_probe *probe) {
     static chttp_client borrowed_client;
     borrowed_client.impl = &borrowed_client;
-    return (scxml_chttp_resource_config_v1){
-        .abi_version = SCXML_CHTTP_RESOURCE_CONFIG_ABI_V1,
-        .struct_size = sizeof(scxml_chttp_resource_config_v1),
+    return (scxml_chttp_resource_config_v2){
+        .abi_version = SCXML_CHTTP_RESOURCE_CONFIG_ABI_V2,
+        .struct_size = sizeof(scxml_chttp_resource_config_v2),
         .client = &borrowed_client,
         .resolve = voice_resolve,
         .resolver_user = probe,
@@ -142,14 +140,14 @@ static void init_bridge(
     scxml_chttp_resource *base,
     vxml_chttp_resource *voice,
     voice_chttp_probe *probe) {
-    const scxml_chttp_resource_config_v1 config =
+    const scxml_chttp_resource_config_v2 config =
         base_config(probe);
     const vxml_chttp_resource_config_v1 voice_config = {
         .abi_version = VXML_CHTTP_RESOURCE_CONFIG_ABI_V1,
         .struct_size = sizeof(vxml_chttp_resource_config_v1),
         .resource = base};
     check_equal(
-        scxml_chttp_resource_init(base, &config),
+        scxml_chttp_resource_init_v2(base, &config),
         SCXML_OK);
     check_equal(
         scxml_chttp_resource_set_transport_for_test(

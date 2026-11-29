@@ -234,61 +234,44 @@ typedef struct w3c_cmeta_fixture_options {
     size_t max_iterations;
     const scxml_cmeta_environment_override *environment_overrides;
     size_t environment_override_count;
-    const scxml_data_resource_adapter_v1 *data_resources;
+    const scxml_data_resource_adapter_v2 *data_resources;
     void *data_resource_user;
 } w3c_cmeta_fixture_options;
 
 typedef struct w3c_data_resource_probe {
-    int64_t value;
-    size_t next_calls;
     size_t open_calls;
     size_t close_calls;
 } w3c_data_resource_probe;
 
-static cserde_status w3c_data_resource_next(
-    void *user, cserde_token *out) {
-    w3c_data_resource_probe *probe = (w3c_data_resource_probe *)user;
-    if (probe == NULL || out == NULL) return CSERDE_INVALID_ARGUMENT;
-    if (probe->next_calls++ != 0u) return CSERDE_DONE;
-    *out = (cserde_token){
-        .kind = CSERDE_SINT, .value.sint = probe->value};
-    return CSERDE_OK;
-}
-
-static const cserde_reader_ops w3c_data_resource_reader_ops = {
-    .struct_size = sizeof(cserde_reader_ops),
-    .abi_version = CSERDE_READER_OPS_ABI_VERSION,
-    .next = w3c_data_resource_next};
-
 static scxml_resource_status w3c_data_resource_open(
     void *user, const char *uri, size_t uri_size,
-    const cmeta_data_desc *expected, scxml_data_resource *out) {
+    size_t max_bytes, scxml_data_resource_v2 *out) {
+    static const char payload[] = "7";
     w3c_data_resource_probe *probe = (w3c_data_resource_probe *)user;
-    if (probe == NULL || uri == NULL || expected != &cmeta_data_int ||
-        out == NULL || uri_size != sizeof("mem:test552") - 1u ||
+    if (probe == NULL || uri == NULL || out == NULL ||
+        uri_size != sizeof("mem:test552") - 1u ||
         memcmp(uri, "mem:test552", uri_size) != 0)
         return SCXML_RESOURCE_FAILED;
     ++probe->open_calls;
-    probe->next_calls = 0u;
-    memset(out, 0, sizeof(*out));
-    if (cserde_reader_init(
-            &out->reader, &w3c_data_resource_reader_ops, probe) != CSERDE_OK)
-        return SCXML_RESOURCE_FAILED;
-    out->lease = probe;
+    if (max_bytes < sizeof(payload) - 1u)
+        return SCXML_RESOURCE_LIMIT_EXCEEDED;
+    *out = (scxml_data_resource_v2){
+        .data = payload, .size = sizeof(payload) - 1u,
+        .format = DATA_BIND_FORMAT_JSON, .lease = probe};
     return SCXML_RESOURCE_OK;
 }
 
 static void w3c_data_resource_close(
-    void *user, scxml_data_resource *resource) {
+    void *user, scxml_data_resource_v2 *resource) {
     w3c_data_resource_probe *probe = (w3c_data_resource_probe *)user;
     if (probe != NULL && resource != NULL && resource->lease == probe)
         ++probe->close_calls;
     if (resource != NULL) memset(resource, 0, sizeof(*resource));
 }
 
-static const scxml_data_resource_adapter_v1 w3c_data_resource_adapter = {
-    .abi_version = SCXML_DATA_RESOURCE_ADAPTER_ABI_V1,
-    .struct_size = sizeof(scxml_data_resource_adapter_v1),
+static const scxml_data_resource_adapter_v2 w3c_data_resource_adapter = {
+    .abi_version = SCXML_DATA_RESOURCE_ADAPTER_ABI_V2,
+    .struct_size = sizeof(scxml_data_resource_adapter_v2),
     .open = w3c_data_resource_open,
     .close = w3c_data_resource_close};
 
@@ -3745,8 +3728,8 @@ static bool run_w3c_cmeta_fixture_with_schema(
             ? options->environment_overrides : NULL,
         .environment_override_count = options != NULL
             ? options->environment_override_count : 0u};
-    const scxml_cmeta_session_options_v4 resource_data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V4,
+    const scxml_cmeta_session_options_v5 resource_data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(resource_data),
         .initial_state = initial_state,
         .environment_overrides = options != NULL
@@ -3760,9 +3743,10 @@ static bool run_w3c_cmeta_fixture_with_schema(
         .max_data_depth = 8u,
         .max_data_items = 64u,
         .max_data_owned_bytes = 4096u,
-        .max_data_buffer_bytes = 1024u};
-    scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(root);
+        .max_data_buffer_bytes = 1024u,
+        .max_data_resource_bytes = 1024u};
+    scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(root);
     scxml_session_config config = {0};
     bool executor_initialized = false;
     bool session_initialized = false;
@@ -3782,7 +3766,7 @@ static bool run_w3c_cmeta_fixture_with_schema(
     if (source == NULL) goto cleanup;
     if (options != NULL && options->max_iterations != 0u)
         compile_options.max_iterations = options->max_iterations;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -3809,7 +3793,7 @@ static bool run_w3c_cmeta_fixture_with_schema(
     {
         cflow_statechart_instance_status init_status;
         if (options != NULL && options->data_resources != NULL)
-            init_status = scxml_session_init_cmeta_v4(
+            init_status = scxml_session_init_cmeta_v5(
                 &session, &config, &resource_data);
         else if (options != NULL &&
                  options->environment_override_count != 0u)
@@ -3956,7 +3940,7 @@ static bool run_w3c_cmeta_fixture(const char *fixture_name) {
 }
 
 static bool run_w3c_data_src_fixture(const char *fixture_name) {
-    w3c_data_resource_probe probe = {.value = 7};
+    w3c_data_resource_probe probe = {0};
     const w3c_cmeta_fixture_options options = {
         .data_resources = &w3c_data_resource_adapter,
         .data_resource_user = &probe};

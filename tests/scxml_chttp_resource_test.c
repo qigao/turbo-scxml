@@ -19,13 +19,9 @@
 typedef struct resource_probe {
     scxml_resource_status resolve_status;
     scxml_chttp_resolution_v1 resolution;
-    const scxml_chttp_data_decoder_v1 *decoder;
-    void *decoder_user;
     size_t resolve_calls;
     size_t get_calls;
     size_t response_destroy_calls;
-    size_t decoder_open_calls;
-    size_t decoder_close_calls;
     int transport_status;
     unsigned int response_status;
     const char *response_media_type;
@@ -37,97 +33,8 @@ typedef struct resource_probe {
     char authority[64];
     char target[64];
     uint32_t timeout_ms;
-    bool replace_decoder_after_resolve;
-    scxml_resource_status decoder_open_status;
-    bool publish_invalid_reader;
     DataBindFormat raw_format;
 } resource_probe;
-
-static cserde_status int_reader_next(void *context, cserde_token *out) {
-    bool *done = (bool *)context;
-    if (done == NULL || out == NULL) return CSERDE_INVALID_ARGUMENT;
-    if (*done) return CSERDE_DONE;
-    *done = true;
-    *out = (cserde_token){.kind = CSERDE_SINT, .value.sint = 7};
-    return CSERDE_OK;
-}
-
-static const cserde_reader_ops int_reader_ops = {
-    .struct_size = sizeof(cserde_reader_ops),
-    .abi_version = CSERDE_READER_OPS_ABI_VERSION,
-    .next = int_reader_next};
-
-static scxml_resource_status probe_decoder_open(
-    void *user, const void *body, size_t body_size,
-    const cmeta_data_desc *expected, scxml_data_resource *out) {
-    resource_probe *probe = (resource_probe *)user;
-    bool *done;
-    if (probe == NULL || expected == NULL || out == NULL ||
-        body != probe->response_body || body_size != probe->response_body_size)
-        return SCXML_RESOURCE_FAILED;
-    ++probe->decoder_open_calls;
-    if (probe->decoder_open_status != SCXML_RESOURCE_OK)
-        return probe->decoder_open_status;
-    if (probe->publish_invalid_reader) return SCXML_RESOURCE_OK;
-    done = (bool *)calloc(1u, sizeof(*done));
-    if (done == NULL) return SCXML_RESOURCE_FAILED;
-    if (cserde_reader_init(&out->reader, &int_reader_ops, done) != CSERDE_OK) {
-        free(done);
-        return SCXML_RESOURCE_FAILED;
-    }
-    out->lease = done;
-    return SCXML_RESOURCE_OK;
-}
-
-static void probe_decoder_close(
-    void *user, scxml_data_resource *resource) {
-    resource_probe *probe = (resource_probe *)user;
-    if (probe != NULL) ++probe->decoder_close_calls;
-    if (resource != NULL) {
-        free(resource->lease);
-        memset(resource, 0, sizeof(*resource));
-    }
-}
-
-static scxml_resource_status replaced_decoder_open(
-    void *user, const void *body, size_t body_size,
-    const cmeta_data_desc *expected, scxml_data_resource *out) {
-    (void)user;
-    (void)body;
-    (void)body_size;
-    (void)expected;
-    (void)out;
-    return SCXML_RESOURCE_FAILED;
-}
-
-static const scxml_chttp_data_decoder_v1 probe_decoder = {
-    .abi_version = SCXML_CHTTP_DATA_DECODER_ABI_V1,
-    .struct_size = sizeof(scxml_chttp_data_decoder_v1),
-    .open = probe_decoder_open,
-    .close = probe_decoder_close};
-
-static scxml_resource_status probe_resolve(
-    void *user, const char *uri, size_t uri_size,
-    scxml_chttp_resource_kind kind,
-    scxml_chttp_resolution_v1 *out_resolution,
-    const scxml_chttp_data_decoder_v1 **out_decoder,
-    void **out_decoder_user) {
-    resource_probe *probe = (resource_probe *)user;
-    (void)uri;
-    (void)uri_size;
-    if (probe == NULL || out_resolution == NULL || out_decoder == NULL ||
-        out_decoder_user == NULL ||
-        (kind != SCXML_CHTTP_RESOURCE_DATA &&
-         kind != SCXML_CHTTP_RESOURCE_TEXT))
-        return SCXML_RESOURCE_FAILED;
-    ++probe->resolve_calls;
-    if (probe->resolve_status != SCXML_RESOURCE_OK)
-        return probe->resolve_status;
-    *out_resolution = probe->resolution;
-    *out_decoder = probe->decoder;
-    *out_decoder_user = probe->decoder_user;
-    return SCXML_RESOURCE_OK;
-}
 
 static scxml_resource_status probe_resolve_v2(
     void *user, const char *uri, size_t uri_size,
@@ -165,11 +72,6 @@ static int probe_get(
     (void)strncpy(probe->target, options->target,
                   sizeof(probe->target) - 1u);
     probe->timeout_ms = options->timeout_ms;
-    if (probe->replace_decoder_after_resolve && probe->decoder != NULL) {
-        scxml_chttp_data_decoder_v1 *decoder =
-            (scxml_chttp_data_decoder_v1 *)probe->decoder;
-        decoder->open = replaced_decoder_open;
-    }
     if (probe->transport_status != SALTS_OK) {
         out_error->status = probe->transport_status;
         out_error->stage = "test";
@@ -201,7 +103,6 @@ static resource_probe default_probe(void) {
     static const char body[] = "7";
     resource_probe probe = {
         .resolve_status = SCXML_RESOURCE_OK,
-        .decoder = &probe_decoder,
         .transport_status = SALTS_OK,
         .response_status = 200u,
         .response_media_type = "application/json",
@@ -225,23 +126,6 @@ static resource_probe default_probe(void) {
     return probe;
 }
 
-static scxml_chttp_resource_config_v1 default_config(resource_probe *probe) {
-    static chttp_client borrowed_client;
-    borrowed_client.impl = &borrowed_client;
-    return (scxml_chttp_resource_config_v1){
-        .abi_version = SCXML_CHTTP_RESOURCE_CONFIG_ABI_V1,
-        .struct_size = sizeof(scxml_chttp_resource_config_v1),
-        .client = &borrowed_client,
-        .resolve = probe_resolve,
-        .resolver_user = probe,
-        .timeout_ms = 250u,
-        .max_connection_uri_bytes = 64u,
-        .max_authority_bytes = 64u,
-        .max_target_bytes = 128u,
-        .max_media_type_bytes = 64u,
-        .max_response_body_bytes = 32u};
-}
-
 static scxml_chttp_resource_config_v2 default_config_v2(
     resource_probe *probe) {
     static chttp_client borrowed_client;
@@ -258,15 +142,6 @@ static scxml_chttp_resource_config_v2 default_config_v2(
         .max_target_bytes = 128u,
         .max_media_type_bytes = 64u,
         .max_response_body_bytes = 32u};
-}
-
-static void init_with_probe(
-    scxml_chttp_resource *resource, resource_probe *probe) {
-    const scxml_chttp_resource_config_v1 config = default_config(probe);
-    check_equal(scxml_chttp_resource_init(resource, &config), SCXML_OK);
-    check_equal(scxml_chttp_resource_set_transport_for_test(
-                    resource, &probe_transport, probe),
-                SCXML_OK);
 }
 
 static void init_with_probe_v2(
@@ -407,11 +282,11 @@ spec("TurboSCXML optional CHTTP resource adapter") {
     it("rejects an uninitialized borrowed CHTTP client at init") {
         resource_probe probe = default_probe();
         chttp_client client = {0};
-        scxml_chttp_resource_config_v1 config = default_config(&probe);
+        scxml_chttp_resource_config_v2 config = default_config_v2(&probe);
         scxml_chttp_resource resource = {0};
         config.client = &client;
 
-        check_equal(scxml_chttp_resource_init(&resource, &config),
+        check_equal(scxml_chttp_resource_init_v2(&resource, &config),
                     SCXML_INVALID_ARGUMENT);
         check_null(resource.impl);
     }
@@ -421,7 +296,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         scxml_chttp_resource resource = {0};
         scxml_text_resource text = {0};
         const scxml_text_resource_adapter_v1 *adapter;
-        init_with_probe(&resource, &probe);
+        init_with_probe_v2(&resource, &probe);
         adapter = scxml_chttp_resource_text_adapter(&resource);
         check_not_null(adapter);
 
@@ -455,7 +330,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         scxml_chttp_resource resource = {0};
         scxml_text_resource text = {0};
         const scxml_text_resource_adapter_v1 *adapter;
-        init_with_probe(&resource, &probe);
+        init_with_probe_v2(&resource, &probe);
         adapter = scxml_chttp_resource_text_adapter(&resource);
 
         probe.response_status = 302u;
@@ -534,7 +409,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         scxml_chttp_resource resource = {0};
         scxml_text_resource text = {0};
         const scxml_text_resource_adapter_v1 *adapter;
-        init_with_probe(&resource, &probe);
+        init_with_probe_v2(&resource, &probe);
         adapter = scxml_chttp_resource_text_adapter(&resource);
 
         probe.resolution.target = "relative";
@@ -553,7 +428,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         scxml_text_resource text = {0};
         const scxml_text_resource_adapter_v1 *adapter;
         const scxml_chttp_resolution_v1 valid = probe.resolution;
-        init_with_probe(&resource, &probe);
+        init_with_probe_v2(&resource, &probe);
         adapter = scxml_chttp_resource_text_adapter(&resource);
 
         probe.resolution.connection_uri_size = 65u;
@@ -591,7 +466,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         probe.response_headers[1] = (chttp_header){
             .name = "content-type", .value = "text/plain"};
         probe.response_header_count = 2u;
-        init_with_probe(&resource, &probe);
+        init_with_probe_v2(&resource, &probe);
         adapter = scxml_chttp_resource_text_adapter(&resource);
 
         check_equal(adapter->open(
@@ -609,97 +484,6 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         check_equal(scxml_chttp_resource_destroy(&resource), SCXML_OK);
     }
 
-    it("retains the response and decoder until one data-resource close") {
-        resource_probe probe = default_probe();
-        scxml_chttp_resource resource = {0};
-        scxml_data_resource data = {0};
-        scxml_data_resource second = {0};
-        cserde_token token = {0};
-        const scxml_data_resource_adapter_v1 *adapter;
-        probe.decoder_user = &probe;
-        init_with_probe(&resource, &probe);
-        adapter = scxml_chttp_resource_data_adapter(&resource);
-        check_not_null(adapter);
-
-        check_equal(adapter->open(
-                        &resource, "tenant:data", sizeof("tenant:data") - 1u,
-                        &cmeta_data_int, &data),
-                    SCXML_RESOURCE_OK);
-        check_equal(probe.decoder_open_calls, 1u);
-        check_equal(probe.response_destroy_calls, 0u);
-        check_equal(adapter->open(
-                        &resource, "tenant:second",
-                        sizeof("tenant:second") - 1u,
-                        &cmeta_data_int, &second),
-                    SCXML_RESOURCE_FAILED);
-        check_equal(probe.get_calls, 1u);
-        check_equal(cserde_reader_next(&data.reader, &token), CSERDE_OK);
-        check_equal(token.kind, CSERDE_SINT);
-        check_equal(token.value.sint, 7);
-        check_equal(scxml_chttp_resource_destroy(&resource),
-                    SCXML_INVALID_ARGUMENT);
-
-        adapter->close(&resource, &data);
-        check_equal(probe.decoder_close_calls, 1u);
-        check_equal(probe.response_destroy_calls, 1u);
-        adapter->close(&resource, &data);
-        check_equal(probe.decoder_close_calls, 1u);
-        check_equal(probe.response_destroy_calls, 1u);
-        check_equal(scxml_chttp_resource_destroy(&resource), SCXML_OK);
-    }
-
-    it("cleans the response when a decoder fails or publishes no reader") {
-        resource_probe probe = default_probe();
-        scxml_chttp_resource resource = {0};
-        scxml_data_resource data = {0};
-        const scxml_data_resource_adapter_v1 *adapter;
-        probe.decoder_user = &probe;
-        init_with_probe(&resource, &probe);
-        adapter = scxml_chttp_resource_data_adapter(&resource);
-
-        probe.decoder_open_status = SCXML_RESOURCE_INVALID_DATA;
-        check_equal(adapter->open(
-                        &resource, "tenant:invalid",
-                        sizeof("tenant:invalid") - 1u,
-                        &cmeta_data_int, &data),
-                    SCXML_RESOURCE_INVALID_DATA);
-        check_equal(probe.decoder_close_calls, 0u);
-        check_equal(probe.response_destroy_calls, 1u);
-
-        probe.decoder_open_status = SCXML_RESOURCE_OK;
-        probe.publish_invalid_reader = true;
-        check_equal(adapter->open(
-                        &resource, "tenant:invalid",
-                        sizeof("tenant:invalid") - 1u,
-                        &cmeta_data_int, &data),
-                    SCXML_RESOURCE_INVALID_DATA);
-        check_equal(probe.decoder_close_calls, 1u);
-        check_equal(probe.response_destroy_calls, 2u);
-        check_equal(scxml_chttp_resource_destroy(&resource), SCXML_OK);
-    }
-
-    it("copies decoder operations before blocking transport progress") {
-        resource_probe probe = default_probe();
-        scxml_chttp_data_decoder_v1 transient_decoder = probe_decoder;
-        scxml_chttp_resource resource = {0};
-        scxml_data_resource data = {0};
-        const scxml_data_resource_adapter_v1 *adapter;
-        probe.decoder = &transient_decoder;
-        probe.decoder_user = &probe;
-        probe.replace_decoder_after_resolve = true;
-        init_with_probe(&resource, &probe);
-        adapter = scxml_chttp_resource_data_adapter(&resource);
-
-        check_equal(adapter->open(
-                        &resource, "tenant:data", sizeof("tenant:data") - 1u,
-                        &cmeta_data_int, &data),
-                    SCXML_RESOURCE_OK);
-        check_equal(probe.decoder_open_calls, 1u);
-        adapter->close(&resource, &data);
-        check_equal(probe.decoder_close_calls, 1u);
-        check_equal(scxml_chttp_resource_destroy(&resource), SCXML_OK);
-    }
-
     it("returns raw HTTP bytes with an explicit DataBind format") {
         resource_probe probe = default_probe();
         scxml_chttp_resource resource = {0};
@@ -707,7 +491,6 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         scxml_data_resource_v2 second = {0};
         const scxml_data_resource_adapter_v2 *adapter;
         init_with_probe_v2(&resource, &probe);
-        check_null(scxml_chttp_resource_data_adapter(&resource));
         adapter = scxml_chttp_resource_data_adapter_v2(&resource);
         check_not_null(adapter);
 
@@ -718,7 +501,6 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         check_equal(data.data, probe.response_body);
         check_equal(data.size, probe.response_body_size);
         check_equal(data.format, DATA_BIND_FORMAT_JSON);
-        check_equal(probe.decoder_open_calls, 0u);
         check_equal(probe.response_destroy_calls, 0u);
         check_equal(adapter->open(
                         &resource, "tenant:second",
@@ -729,7 +511,6 @@ spec("TurboSCXML optional CHTTP resource adapter") {
                     SCXML_INVALID_ARGUMENT);
 
         adapter->close(&resource, &data);
-        check_equal(probe.decoder_close_calls, 0u);
         check_equal(probe.response_destroy_calls, 1u);
         adapter->close(&resource, &data);
         check_equal(probe.response_destroy_calls, 1u);
@@ -779,8 +560,8 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         cflow_statechart_instance_stats stats = {0};
-        const scxml_cmeta_compile_options_v1 compile_options =
-            scxml_cmeta_default_compile_options(&chttp_session_data_desc);
+        const scxml_cmeta_compile_options_v4 compile_options =
+            scxml_cmeta_default_compile_options_v4(&chttp_session_data_desc);
         const chttp_session_data initial = {0};
         scxml_cmeta_session_options_v5 data_options = {
             .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
@@ -805,7 +586,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         data_options.data_resources =
             scxml_chttp_resource_data_adapter_v2(&resource);
         check_not_null(data_options.data_resources);
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &program, source, strlen(source), NULL,
                         &compile_options, &diagnostic),
                     SCXML_OK);
@@ -817,8 +598,6 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         check_true(scxml_session_get_stats(&session, &stats));
         check_true(stats.done);
         check_false(stats.errored);
-        check_equal(probe.decoder_open_calls, 0u);
-        check_equal(probe.decoder_close_calls, 0u);
         check_equal(probe.response_destroy_calls, 1u);
         check_equal(scxml_session_destroy(&session),
                     CFLOW_STATECHART_INSTANCE_OK);
@@ -833,7 +612,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         chttp_server_config server_config = loopback_server_config();
         chttp_client_config client_config = loopback_client_config();
         resource_probe probe = default_probe();
-        scxml_chttp_resource_config_v1 config;
+        scxml_chttp_resource_config_v2 config;
         scxml_chttp_resource resource = {0};
         scxml_text_resource text = {0};
         const scxml_text_resource_adapter_v1 *adapter;
@@ -862,10 +641,10 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         probe.resolution.authority_size = sizeof("127.0.0.1") - 1u;
         probe.resolution.target = "/ok";
         probe.resolution.target_size = sizeof("/ok") - 1u;
-        config = default_config(&probe);
+        config = default_config_v2(&probe);
         config.client = &client;
         config.max_response_body_bytes = 8u;
-        check_equal(scxml_chttp_resource_init(&resource, &config), SCXML_OK);
+        check_equal(scxml_chttp_resource_init_v2(&resource, &config), SCXML_OK);
         adapter = scxml_chttp_resource_text_adapter(&resource);
 
         check_equal(adapter->open(
@@ -888,7 +667,7 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         probe.resolution.target = "/slow";
         probe.resolution.target_size = sizeof("/slow") - 1u;
         config.timeout_ms = 5u;
-        check_equal(scxml_chttp_resource_init(&resource, &config), SCXML_OK);
+        check_equal(scxml_chttp_resource_init_v2(&resource, &config), SCXML_OK);
         adapter = scxml_chttp_resource_text_adapter(&resource);
         check_equal(adapter->open(
                         &resource, "tenant:slow",

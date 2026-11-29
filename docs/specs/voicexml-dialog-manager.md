@@ -105,11 +105,11 @@ source immediately before prepare; the manager copies that borrowed result
 under the same capacity and ownership limits as a literal source.
 
 With Component enabled, `voicexml_component_dialog_test` additionally dispatches
-real CCXML prepare, prepared start and terminate through an old DSO resource
+real CCXML prepare, prepared start and terminate through an old static resource
 generation after a new generation is published. It checks returned-ID writeback,
 matching Event IDs, no refetch on prepared start/terminate, BUSY controller
 destruction until upstream quiescence, and new-generation direct start after
-the old module unloads. The controller and manager are destroyed before their
+the old generation drains. The controller and manager are destroyed before their
 borrowed Component scope is released.
 
 ## Component document adapter

@@ -11,10 +11,8 @@
 extern "C" {
 #endif
 
-#define SCXML_CHTTP_RESOURCE_CONFIG_ABI_V1 1u
 #define SCXML_CHTTP_RESOURCE_CONFIG_ABI_V2 2u
 #define SCXML_CHTTP_RESOLUTION_ABI_V1 1u
-#define SCXML_CHTTP_DATA_DECODER_ABI_V1 1u
 
 typedef enum scxml_chttp_resource_kind {
     SCXML_CHTTP_RESOURCE_DATA = 1,
@@ -41,40 +39,6 @@ typedef struct scxml_chttp_resolution_v1 {
     const char *media_type;
     size_t media_type_size;
 } scxml_chttp_resolution_v1;
-
-/**
- * Compatibility-only decoder for the legacy V1 resource profile.
- *
- * New CHTTP resource providers should use config/resolver V2 so the provider
- * returns raw response bytes plus an explicit DataBindFormat and never owns a
- * CSerde reader or observes a CMeta destination descriptor.
- */
-typedef struct scxml_chttp_data_decoder_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    scxml_resource_status (*open)(
-        void *user, const void *body, size_t body_size,
-        const cmeta_data_desc *expected, scxml_data_resource *out);
-    void (*close)(void *user, scxml_data_resource *resource);
-} scxml_chttp_data_decoder_v1;
-
-/**
- * Authorize one logical URI and select its immutable transport mapping.
- *
- * Returning anything other than `SCXML_RESOURCE_OK` must leave both outputs
- * unused and prevents network admission. Data requests require one valid
- * decoder; text requests ignore the decoder outputs. Resolver output is
- * copied immediately after the callback returns. The returned byte views must
- * therefore remain valid until the enclosing generic resource `open` returns.
- * A returned decoder operation table is copied immediately; its user pointer
- * remains borrowed until the matching data-resource close.
- */
-typedef scxml_resource_status (*scxml_chttp_resolve_fn)(
-    void *user, const char *uri, size_t uri_size,
-    scxml_chttp_resource_kind kind,
-    scxml_chttp_resolution_v1 *out_resolution,
-    const scxml_chttp_data_decoder_v1 **out_decoder,
-    void **out_decoder_user);
 
 /**
  * Canonical resolver for CHTTP resource V2.
@@ -104,25 +68,6 @@ typedef scxml_resource_status (*scxml_chttp_resolve_v2_fn)(
  * introspection, so satisfying that transport precondition remains the
  * caller's responsibility.
  */
-typedef struct scxml_chttp_resource_config_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    chttp_client *client;
-    scxml_chttp_resolve_fn resolve;
-    void *resolver_user;
-    uint32_t timeout_ms;
-    size_t max_connection_uri_bytes;
-    size_t max_authority_bytes;
-    size_t max_target_bytes;
-    size_t max_media_type_bytes;
-    size_t max_response_body_bytes;
-} scxml_chttp_resource_config_v1;
-
-/**
- * Canonical V2 policy. Limits and client ownership match V1; only resolver
- * semantics change. DATA resolution selects DataBindFormat explicitly and the
- * returned generic adapter exposes response bytes without a decoder layer.
- */
 typedef struct scxml_chttp_resource_config_v2 {
     uint32_t abi_version;
     size_t struct_size;
@@ -143,24 +88,12 @@ typedef struct scxml_chttp_resource {
 } scxml_chttp_resource;
 
 /**
- * Initialize the legacy V1 decoder profile without taking ownership of the
- * configured CHTTP client.
- */
-scxml_status scxml_chttp_resource_init(
-    scxml_chttp_resource *resource,
-    const scxml_chttp_resource_config_v1 *config);
-
-/**
  * Initialize the canonical V2 raw-resource profile without taking ownership of
  * the configured CHTTP client.
  */
 scxml_status scxml_chttp_resource_init_v2(
     scxml_chttp_resource *resource,
     const scxml_chttp_resource_config_v2 *config);
-
-/** Return the compatibility V1 CSerde-returning data adapter. */
-const scxml_data_resource_adapter_v1 *
-scxml_chttp_resource_data_adapter(const scxml_chttp_resource *resource);
 
 /**
  * Return the canonical V2 raw-bytes + DataBindFormat data adapter.

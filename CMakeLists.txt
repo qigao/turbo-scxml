@@ -150,25 +150,6 @@ endif()
 target_link_libraries(turbo_scxml
   PRIVATE TurboSCXML::_QuickJSCMetaBridge)
 
-if(TURBOSCXML_ENABLE_PLUGIN)
-  add_library(turbo_scxml_plugin STATIC
-    src/scxml_plugin.c)
-  add_library(TurboSCXML::Plugin ALIAS turbo_scxml_plugin)
-  set_target_properties(turbo_scxml_plugin PROPERTIES
-    EXPORT_NAME Plugin
-    VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR})
-  target_compile_features(turbo_scxml_plugin PUBLIC c_std_11)
-  target_compile_options(turbo_scxml_plugin
-    PUBLIC
-      $<$<COMPILE_LANG_AND_ID:C,MSVC>:/experimental:c11atomics>)
-  target_include_directories(turbo_scxml_plugin
-    PUBLIC
-      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-  target_link_libraries(turbo_scxml_plugin
-    PUBLIC TurboSCXML::SCXML CMeta::Plugin)
-endif()
 
 if(TURBOSCXML_ENABLE_COMPONENT)
   add_library(turbo_scxml_component STATIC
@@ -569,14 +550,6 @@ install(TARGETS turbo_scxml
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-if(TURBOSCXML_ENABLE_PLUGIN)
-  install(TARGETS turbo_scxml_plugin
-    EXPORT TurboSCXMLTargets
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-endif()
 
 if(TURBOSCXML_ENABLE_COMPONENT)
   install(TARGETS turbo_scxml_component
@@ -683,11 +656,6 @@ install(
     include/scxml/scxml.h
     include/scxml/provider.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scxml)
-if(TURBOSCXML_ENABLE_PLUGIN)
-  install(
-    FILES include/scxml/plugin.h
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scxml)
-endif()
 
 if(TURBOSCXML_ENABLE_COMPONENT)
   install(
@@ -754,8 +722,6 @@ if(TURBOSCXML_ENABLE_CHTTP_EVENT_IO)
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scxml)
 endif()
 
-set(TURBOSCXML_PACKAGE_HAS_PLUGIN
-  ${TURBOSCXML_ENABLE_PLUGIN})
 set(TURBOSCXML_PACKAGE_HAS_COMPONENT
   ${TURBOSCXML_ENABLE_COMPONENT})
 set(TURBOSCXML_PACKAGE_HAS_HOST

@@ -16,16 +16,6 @@ witnesses. It is not a substitute for those tests; it is an index for them.
 The current CMeta VALUE callable policy is unary/binary. TurboSCXML does not
 invent a wider private callable ABI.
 
-## Plugin Function lifetime
-
-| Boundary | Executable witness |
-| --- | --- |
-| Plugin Function uses the ordinary FunctionDesc ActionPlan compiler | `scxml_plugin_test`: "holds the plugin lease through Program execution and releases it after Program destruction" |
-| live Program borrow keeps DSO lease active | same test checks `active_leases == 1` and unload returns BUSY |
-| stop / quiescence / unload complete only after Program destruction | same test releases Program then proves quiescence and unload |
-| incompatible export releases temporary lease | `scxml_plugin_test`: "releases its lease when export contract admission fails" |
-| stale ref/generation fails closed | `scxml_plugin_test`: "fails closed when a Plugin ref became stale before compilation" |
-
 ## Provider interfaces
 
 | Boundary | Executable witness |
@@ -33,8 +23,6 @@ invent a wider private callable ABI.
 | static Event I/O adapter ↔ CMeta Interface | `scxml_provider_test`: "projects a static Event I/O adapter through CMeta Interface and back" |
 | static Invoke adapter ↔ CMeta Interface | `scxml_provider_test`: "projects a static Invoke adapter through CMeta Interface and back" |
 | capability contradictions reject before publication | `scxml_provider_test`: "rejects capability contradictions before bridge publication" |
-| Plugin Event I/O Interface uses the same session-facing adapter with a retained lease | `scxml_plugin_test`: "bridges a Plugin Event I/O Interface export with a lease-safe adapter" |
-| Plugin Invoke Interface and capability mismatch fail closed | `scxml_plugin_test`: "bridges a Plugin Invoke Interface export and rejects capability mismatch" |
 | raw DataBind and text resources reuse the same CMeta provider model | `scxml_provider_test` resource bridge cases |
 
 Session ticket commit/discard, adapter close, quiescence and queue semantics stay
@@ -43,15 +31,14 @@ only describes and adapts the provider contract.
 
 ## Ownership and failure-atomic cleanup
 
-Three separate owners govern cleanup. Native CMeta value lifecycle balances
-COPY/MOVE/DESTROY for constructed values. Plugin leases retain module code and
-data. SCXML Session and provider protocols govern asynchronous completion,
-close and quiescence. Releasing a native value does not settle an outstanding
-request, and observing a Session terminal state does not authorize DSO unload.
+Native CMeta value lifecycle balances COPY/MOVE/DESTROY for constructed values.
+Component scopes retain static provider instances. SCXML Session and provider
+protocols govern asynchronous completion, close and quiescence. Releasing a
+native value does not settle an outstanding request or authorize generation
+retirement.
 
 | Boundary | Executable witness and assertions |
 | --- | --- |
-| provider wrappers retain leases outside a borrowed Session | [`scxml_plugin_test.c`](../../tests/scxml_plugin_test.c): "keeps Plugin provider leases outside a live SCXML Session" attaches both wrappers, observes two leases and BUSY unload after stop, destroys the Session first, then releases wrappers with lease counts 2 → 1 → 0 before successful quiescence/unload |
 | both attached providers must quiesce before Session storage is released | [`scxml_test.c`](../../tests/scxml_test.c): "closes combined Event I/O and Invoke providers exactly once across destroy retry" checks repeated WOULD_BLOCK, a live Session handle, one close per provider, and final success only after both providers report quiescence |
 | failed initialization releases staged managed roots without publishing a Session | [`scxml_cmeta_test.c`](../../tests/scxml_cmeta_test.c): "balances managed CMeta root lifecycle when Session init fails after staging" forces top-level data initialization, reaches the initial send adapter once, rejects its invalid ticket with ACTION_FAILED, leaves `session.impl == NULL`, and checks nonzero COPY+MOVE equals DESTROY |
 
@@ -63,9 +50,8 @@ These are the executable witnesses requested by
 They reuse canonical lifecycle callbacks and existing owners; they introduce
 no cleanup registry or lexical substitute for asynchronous teardown.
 
-The lease fixture uses an initially final Session and proves attachment and
-release ordering, not an in-flight DSO callback. The combined-close fixture
-uses controlled quiescence probes. The rollback fixture proves balanced
+The static Component fixture checks binding/scope ownership. The
+combined-close fixture uses controlled quiescence probes. The rollback fixture proves balanced
 lifecycle accounting for the startup-action failure path, not every allocation
 failure. Component/Actor concurrency evidence remains separately described in
 the [VoiceXML architecture](voicexml-architecture-design.md#independent-host-active-object).
@@ -101,31 +87,11 @@ dependencies leaking into `Salts::CFlow`.
 [`Native SDK CI`](../../.github/workflows/native-sdk-ci.yml) qualifies the
 released SDK consumer graph, including the ownership witnesses above.
 
-It covers:
-
-- Linux release;
-- Linux ASan + UBSan;
-- Windows release;
-- macOS release;
-- Android build/install consumer qualification;
-- installed C and C++ consumers;
-- Plugin-enabled `TurboSCXML::Plugin`;
-- Plugin-disabled core/package configure, build, tests, install and consumer
-  verification on Linux;
-- public `provider.h` C and C++ install consumers.
-
-[`Component runtime conformance`](../../.github/workflows/component-runtime-conformance.yml)
-separately covers Component/Host/CNet integration, real DSO generations,
-installed consumers and selected sanitizer gates.
-[`Component upstream source TSan`](../../.github/workflows/component-upstream-source-tsan.yml)
-instruments the first-party dependency graph and runs its selected concurrency
-tests. Neither selected suite replaces the native ownership or language tests.
-
-CI records coordinated release/source identities for reproducibility; public
-consumer package discovery does not impose a new `EXACT` version requirement.
-Android evidence is build/install-consumer qualification, not device execution.
-Workflow configuration describes intended coverage; actual pass/fail claims
-must identify the tested commit and completed run.
+It covers the seven ordinary platform configurations (Android cross-build
+only), Linux ASan+UBSan, reduced Linux core and applicable native language
+and static Component tests. Historical DSO/Plugin and consumer qualification
+no longer describe the build graph. Actual pass/fail claims identify the
+tested commit and completed run.
 
 ## Mainline workstream evidence
 
@@ -137,14 +103,14 @@ those issues describe their original snapshots.
 
 | Workstream | Mainline executable evidence | Scope / remaining boundary |
 | --- | --- | --- |
-| [#295](https://github.com/qigao/turbo-scxml/issues/295) Component selection and scopes | [`scxml_component_test.c`](../../tests/scxml_component_test.c), [`scxml_component_dso_test.c`](../../tests/scxml_component_dso_test.c) | Static and real DSO provider admission, borrowed scope lifetime and generation retirement; no live interpreter-state migration |
+| [#295](https://github.com/qigao/turbo-scxml/issues/295) Component selection and scopes | `scxml_component_test.c` | Static provider admission, scope lifetime and generation retirement |
 | [#287](https://github.com/qigao/turbo-scxml/issues/287), [#292](https://github.com/qigao/turbo-scxml/issues/292), [#294](https://github.com/qigao/turbo-scxml/issues/294) ownership | [Ownership witnesses above](#ownership-and-failure-atomic-cleanup) | Provider leases, combined close/quiescence and managed-root startup rollback; not exhaustive allocation-failure injection |
 | [#298](https://github.com/qigao/turbo-scxml/issues/298) Host routing | [`scxml_host_router_test.c`](../../tests/scxml_host_router_test.c), [`scxml_host_event_io_test.c`](../../tests/scxml_host_event_io_test.c), [`scxml_host_delay_test.c`](../../tests/scxml_host_delay_test.c) | Two Sessions, distinct Host/FIFO FULL, transaction tickets, slot generations and delayed-send cancellation; each Session retains one Statechart owner |
 | [#299](https://github.com/qigao/turbo-scxml/issues/299) optional CNet bridge | [`scxml_cnet_ingress_test.c`](../../tests/scxml_cnet_ingress_test.c), [`scxml_cnet_egress_test.c`](../../tests/scxml_cnet_egress_test.c), [`scxml_cnet_frame_ingress_test.c`](../../tests/scxml_cnet_frame_ingress_test.c) | Real loopback transport, bounded ownership and explicit owner progress; experimental framing is not a complete SCXML Event wire codec |
-| [#300](https://github.com/qigao/turbo-scxml/issues/300) ACT / Invoke terminal | [`scxml_component_cnet_invoke_test.c`](../../tests/scxml_component_cnet_invoke_test.c), [`scxml_cnet_request_generation_test.c`](../../tests/scxml_cnet_request_generation_test.c), [`scxml_host_delay_test.c`](../../tests/scxml_host_delay_test.c) | Actual DSO Invoke, NativeIO ACT, stale request generations and controlled cancel/terminal/slot-reuse overlap; not every possible concurrent interleaving |
-| [#301](https://github.com/qigao/turbo-scxml/issues/301) domain fencing | [`scxml_cnet_domain_fence_test.c`](../../tests/scxml_cnet_domain_fence_test.c), [`scxml_component_cnet_invoke_test.c`](../../tests/scxml_component_cnet_invoke_test.c) | One real listener, generation fencing, failed activation, native drain and restart; domain ownership stays distinct from code generation lifetime |
-| [#302](https://github.com/qigao/turbo-scxml/issues/302) Interceptor / Extension Interface | [`scxml_component_test.c`](../../tests/scxml_component_test.c), [`scxml_component_dso_test.c`](../../tests/scxml_component_dso_test.c), [`scxml_component_interceptor_benchmark.c`](../../tests/scxml_component_interceptor_benchmark.c) | Exact static/DSO admission, rejection cleanup and Session effect journal; benchmark output is observational, not a speedup guarantee |
-| [#303](https://github.com/qigao/turbo-scxml/issues/303) VoiceXML / CCXML and independent Host Actor | [`voicexml_component_dialog_test.c`](../../tests/voicexml_component_dialog_test.c), [`ccxml_session_test.c`](../../tests/ccxml_session_test.c) | Real controllers and DialogManager, DSO publication, rollback, terminal Event backpressure, bounded Actor FULL/STALE and teardown; fixture composition does not expose an installed Actor facade or qualify concurrent dispatch into one Session |
+| [#300](https://github.com/qigao/turbo-scxml/issues/300) ACT / Invoke terminal | `scxml_cnet_request_generation_test.c`, `scxml_host_delay_test.c`, `scxml_component_test.c` | NativeIO ACT, stale request generations and static Invoke bindings; dedicated combined static CNet Invoke overlap is open |
+| [#301](https://github.com/qigao/turbo-scxml/issues/301) domain fencing | `scxml_cnet_domain_fence_test.c` | One real listener, generation fencing, failed activation, native drain and restart |
+| [#302](https://github.com/qigao/turbo-scxml/issues/302) Interceptor / Extension Interface | `scxml_component_test.c`, `scxml_cmeta_test.c` | Static admission and rejection; dedicated static end-to-end interceptor overlap is open |
+| [#303](https://github.com/qigao/turbo-scxml/issues/303) VoiceXML / CCXML and independent Host Actor | [`voicexml_component_dialog_test.c`](../../tests/voicexml_component_dialog_test.c), [`ccxml_session_test.c`](../../tests/ccxml_session_test.c) | Real controllers and DialogManager, static Provider publication, rollback, terminal Event backpressure, bounded Actor FULL/STALE and teardown; fixture composition does not expose an installed Actor facade or qualify concurrent dispatch into one Session |
 | [#51](https://github.com/qigao/turbo-scxml/issues/51), [#276](https://github.com/qigao/turbo-scxml/issues/276), [#286](https://github.com/qigao/turbo-scxml/issues/286) VoiceXML hardening | [Support matrix](voicexml-support-matrix.md), [bounded fuzz targets](../../tests/fuzz/README.md), [security policy](voicexml-security-policy.md), Native SDK profile tests | All four scoped smoke targets are present; local evidence and explicit profile limits do not imply full VoiceXML conformance |
 
 The public `scxml_component_text_resource_provider` binding is an
@@ -157,8 +123,10 @@ borrowers before destroying the binding. Media and fetch-policy admission
 remain in the caller's VoiceXML adapter, not the generic Component binding.
 The focused public-binding test in `voicexml_component_dialog_test.c` exercises
 capability rejection, admission limits, one open/close pair, BUSY teardown
-and subsequent real DialogManager progress. Qualification is pending CI for
-the implementing commit; the earlier DSO/Actor witnesses are unchanged.
+and subsequent real DialogManager progress. The Actor and CCXML generation
+tests use distinct static provider instances, not DSO loading. The historical
+dynamic-only suites have been removed, so their old evidence is not a claim
+of current coverage.
 
 The distinct Statechart Actor adoption study
 [#304](https://github.com/qigao/turbo-scxml/issues/304) remains deferred. It
