@@ -1940,6 +1940,7 @@ static vxml_status cmeta_prompt_media_prepare(
         request->field.size >= sizeof(probe->field))
         return VXML_INVALID_CONTRACT;
     ++probe->prepare_calls;
+    probe->batch_segment_count = request->segment_count;
     *out_ticket = (vxml_cmeta_prompt_media_ticket_v1){0};
     if (probe->prepare_status != VXML_OK)
         return probe->prepare_status;
@@ -1979,7 +1980,6 @@ static vxml_status cmeta_prompt_media_prepare(
     probe->generation = request->generation;
     probe->prompt_count = request->prompt_count;
     probe->selected_count = request->selected_count;
-    probe->batch_segment_count = request->segment_count;
     memcpy(probe->field, request->field.data, request->field.size);
     probe->field[request->field.size] = '\0';
     probe->reserved = true;
