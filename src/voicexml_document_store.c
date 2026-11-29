@@ -556,19 +556,10 @@ vxml_document_store_status vxml_document_store_init(
     vxml_document_store_impl *impl;
     char *normalized;
     size_t normalized_size = 0u;
-    const size_t config_prefix =
-        offsetof(vxml_document_store_config_v1, document_user) +
-        sizeof(config->document_user);
-    const size_t fetch_audio_tail =
-        offsetof(vxml_document_store_config_v1, fetch_audio_user) +
-        sizeof(config->fetch_audio_user);
-    const size_t compiler_tail =
-        offsetof(vxml_document_store_config_v1, compiler_user) +
-        sizeof(config->compiler_user);
     if (store == NULL || store->impl != NULL ||
         config == NULL ||
         config->abi_version != VXML_DOCUMENT_STORE_CONFIG_ABI_V1 ||
-        config->struct_size < config_prefix ||
+        config->struct_size != sizeof(*config) ||
         config->capacity == 0u ||
         config->capacity > UINT32_MAX ||
         config->max_uri_bytes == 0u ||
@@ -581,28 +572,20 @@ vxml_document_store_status vxml_document_store_init(
         config->documents == NULL ||
         config->documents->abi_version !=
             VXML_DIALOG_DOCUMENT_ADAPTER_ABI_V1 ||
-        config->documents->struct_size <
-            offsetof(vxml_dialog_document_adapter_v1, close) +
-            sizeof(config->documents->close) ||
+        config->documents->struct_size != sizeof(*config->documents) ||
         config->documents->open == NULL ||
         config->documents->close == NULL)
         return VXML_DOCUMENT_STORE_INVALID_ARGUMENT;
-    if (config->struct_size >= fetch_audio_tail &&
-        config->fetch_audio != NULL &&
+    if (config->fetch_audio != NULL &&
         (config->fetch_audio->abi_version !=
              VXML_FETCH_AUDIO_ADAPTER_ABI_V1 ||
-         config->fetch_audio->struct_size <
-             offsetof(vxml_fetch_audio_adapter_v1, begin) +
-             sizeof(config->fetch_audio->begin) ||
+         config->fetch_audio->struct_size != sizeof(*config->fetch_audio) ||
          config->fetch_audio->begin == NULL))
         return VXML_DOCUMENT_STORE_INVALID_ARGUMENT;
-    if (config->struct_size >= compiler_tail &&
-        config->compiler != NULL &&
+    if (config->compiler != NULL &&
         (config->compiler->abi_version !=
              VXML_DOCUMENT_COMPILE_ADAPTER_ABI_V1 ||
-         config->compiler->struct_size <
-             offsetof(vxml_document_compile_adapter_v1, compile) +
-             sizeof(config->compiler->compile) ||
+         config->compiler->struct_size != sizeof(*config->compiler) ||
          config->compiler->compile == NULL))
         return VXML_DOCUMENT_STORE_INVALID_ARGUMENT;
 
@@ -641,32 +624,15 @@ vxml_document_store_status vxml_document_store_init(
     impl->max_document_bytes = config->max_document_bytes;
     impl->max_cache_bytes = config->max_cache_bytes;
     impl->voice_limits = config->voice_limits;
-    memset(&impl->documents, 0, sizeof(impl->documents));
-    memcpy(
-        &impl->documents, config->documents,
-        config->documents->struct_size < sizeof(impl->documents)
-            ? config->documents->struct_size
-            : sizeof(impl->documents));
+    impl->documents = *config->documents;
     impl->document_user = config->document_user;
-    if (config->struct_size >= fetch_audio_tail &&
-        config->fetch_audio != NULL) {
-        memset(&impl->fetch_audio, 0, sizeof(impl->fetch_audio));
-        memcpy(
-            &impl->fetch_audio, config->fetch_audio,
-            config->fetch_audio->struct_size < sizeof(impl->fetch_audio)
-                ? config->fetch_audio->struct_size
-                : sizeof(impl->fetch_audio));
+    if (config->fetch_audio != NULL) {
+        impl->fetch_audio = *config->fetch_audio;
         impl->fetch_audio_user = config->fetch_audio_user;
         impl->fetch_audio_enabled = true;
     }
-    if (config->struct_size >= compiler_tail &&
-        config->compiler != NULL) {
-        memset(&impl->compiler, 0, sizeof(impl->compiler));
-        memcpy(
-            &impl->compiler, config->compiler,
-            config->compiler->struct_size < sizeof(impl->compiler)
-                ? config->compiler->struct_size
-                : sizeof(impl->compiler));
+    if (config->compiler != NULL) {
+        impl->compiler = *config->compiler;
         impl->compiler_user = config->compiler_user;
         impl->compiler_enabled = true;
     }
@@ -741,7 +707,7 @@ vxml_document_store_status vxml_document_store_fetch_audio_begin(
     if (impl == NULL || request == NULL ||
         out_result == NULL || out_ticket == NULL ||
         request->abi_version != VXML_FETCH_AUDIO_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->uri == NULL || request->uri_size == 0u ||
         request->uri_size > impl->max_uri_bytes ||
         !uri_bytes_valid(request->uri, request->uri_size) ||
@@ -805,7 +771,7 @@ vxml_document_store_status vxml_document_store_resolve(
     }
     if (impl == NULL || out == NULL ||
         out->abi_version != 1u ||
-        out->struct_size < sizeof(*out) ||
+        out->struct_size != sizeof(*out) ||
         out->document_uri == NULL ||
         out->document_uri_capacity == 0u ||
         (out->fragment_capacity != 0u && out->fragment == NULL) ||
@@ -905,16 +871,8 @@ vxml_document_store_status vxml_document_store_acquire_with_policy(
     size_t slot_index;
     vxml_fetch_audio_ticket_v1 fetch_audio_ticket = {0};
     bool fetch_audio_started = false;
-    bool has_fetchaudio = false;
-    const size_t policy_prefix =
-        offsetof(vxml_document_fetch_policy_v1, timeout_us) +
-        sizeof(((vxml_document_fetch_policy_v1 *)0)->timeout_us);
-    const size_t fetchaudio_flag_tail =
-        offsetof(vxml_document_fetch_policy_v1, has_fetchaudio) +
-        sizeof(((vxml_document_fetch_policy_v1 *)0)->has_fetchaudio);
-    const size_t fetchaudio_tail =
-        offsetof(vxml_document_fetch_policy_v1, fetchaudio_minimum_us) +
-        sizeof(((vxml_document_fetch_policy_v1 *)0)->fetchaudio_minimum_us);
+    const bool has_fetchaudio = policy != NULL &&
+        policy->struct_size == sizeof(*policy) && policy->has_fetchaudio;
 
     if (out_ref != NULL) *out_ref = (vxml_document_ref){0};
     error_clear(out_error);
@@ -923,14 +881,10 @@ vxml_document_store_status vxml_document_store_acquire_with_policy(
         document_uri_size > impl->max_uri_bytes ||
         (policy != NULL &&
          (policy->abi_version != VXML_DOCUMENT_FETCH_POLICY_ABI_V1 ||
-          policy->struct_size < policy_prefix)))
+          policy->struct_size != sizeof(*policy))))
         return VXML_DOCUMENT_STORE_INVALID_ARGUMENT;
-    if (policy != NULL &&
-        policy->struct_size >= fetchaudio_flag_tail)
-        has_fetchaudio = policy->has_fetchaudio;
     if (has_fetchaudio &&
-        (policy->struct_size < fetchaudio_tail ||
-         policy->fetchaudio_uri == NULL ||
+        (policy->fetchaudio_uri == NULL ||
          policy->fetchaudio_uri_size == 0u ||
          policy->fetchaudio_uri_size > impl->max_uri_bytes ||
          !uri_bytes_valid(
@@ -998,11 +952,7 @@ vxml_document_store_status vxml_document_store_acquire_with_policy(
     }
 
     if (policy != NULL && policy->has_timeout) {
-        const size_t policy_tail =
-            offsetof(vxml_dialog_document_adapter_v1, open_with_policy) +
-            sizeof(impl->documents.open_with_policy);
-        if (impl->documents.struct_size < policy_tail ||
-            impl->documents.open_with_policy == NULL) {
+        if (impl->documents.open_with_policy == NULL) {
             free(canonical);
             error_set(out_error, VXML_DOCUMENT_STORE_RESOURCE_ERROR,
                       VXML_DIALOG_MANAGER_DOCUMENT_ERROR, VXML_OK);
@@ -1038,16 +988,6 @@ vxml_document_store_status vxml_document_store_acquire_with_policy(
     }
 
     if (policy != NULL && policy->has_timeout) {
-        const size_t policy_tail =
-            offsetof(vxml_dialog_document_adapter_v1, open_with_policy) +
-            sizeof(impl->documents.open_with_policy);
-        if (impl->documents.struct_size < policy_tail ||
-            impl->documents.open_with_policy == NULL) {
-            free(canonical);
-            error_set(out_error, VXML_DOCUMENT_STORE_RESOURCE_ERROR,
-                      VXML_DIALOG_MANAGER_DOCUMENT_ERROR, VXML_OK);
-            return VXML_DOCUMENT_STORE_RESOURCE_ERROR;
-        }
         resource_status = impl->documents.open_with_policy(
             impl->document_user,
             canonical, canonical_size,
