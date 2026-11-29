@@ -2379,7 +2379,6 @@ spec("VoiceXML CMeta session execution") {
                 .release = cmeta_recording_release,
                 .release_user = &probe}
         };
-        vxml_submit_target_v3 v3 = {0};
         vxml_submit_target_v4 submit = {0};
         bool progressed = false;
         uint64_t generation;
@@ -2419,9 +2418,6 @@ spec("VoiceXML CMeta session execution") {
             VXML_SESSION_SUBMITTING);
         check_equal(probe.release_calls, (size_t)0u);
 
-        check_equal(
-            vxml_session_submit_v3(&session, &v3),
-            VXML_UNSUPPORTED_FEATURE);
         check_equal(
             vxml_session_submit_v4(&session, &submit),
             VXML_OK);
@@ -2620,7 +2616,7 @@ spec("VoiceXML CMeta session execution") {
         check_null(program.impl);
     }
 
-    it("publishes ordered typed POST submit fields through generic V2 and stops later actions") {
+    it("publishes ordered typed POST submit fields through V4 and stops later actions") {
         char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><block>"
@@ -2637,8 +2633,7 @@ spec("VoiceXML CMeta session execution") {
             session_options(&root);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_submit_target_v1 legacy = {0};
-        vxml_submit_target_v2 submit = {0};
+        vxml_submit_target_v4 submit = {0};
         const vxml_cmeta_session_data *runtime;
         const vxml_cmeta_session_root *committed;
 
@@ -2658,15 +2653,12 @@ spec("VoiceXML CMeta session execution") {
             VXML_SESSION_SUBMITTING);
 
         check_equal(
-            vxml_session_submit(&session, &legacy),
-            VXML_UNSUPPORTED_FEATURE);
-        check_equal(
-            vxml_session_submit_v2(&session, &submit),
+            vxml_session_submit_v4(&session, &submit),
             VXML_OK);
         check_equal(
-            submit.abi_version, VXML_SUBMIT_TARGET_ABI_V2);
+            submit.abi_version, VXML_SUBMIT_TARGET_ABI_V4);
         check_equal(
-            submit.struct_size, sizeof(vxml_submit_target_v2));
+            submit.struct_size, sizeof(vxml_submit_target_v4));
         check_equal(
             submit.method, VXML_SUBMIT_METHOD_POST);
         check_equal(
@@ -2738,8 +2730,7 @@ spec("VoiceXML CMeta session execution") {
             session_options(&root);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_submit_target_v1 legacy = {0};
-        vxml_submit_target_v2 submit = {0};
+        vxml_submit_target_v4 submit = {0};
 
         check_equal(
             vxml_compile_cmeta(
@@ -2752,7 +2743,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
-            vxml_session_submit_v2(&session, &submit),
+            vxml_session_submit_v4(&session, &submit),
             VXML_OK);
         check_equal(
             submit.method, VXML_SUBMIT_METHOD_GET);
@@ -2760,12 +2751,10 @@ spec("VoiceXML CMeta session execution") {
             submit.enctype, VXML_SUBMIT_ENCTYPE_URLENCODED);
         check_null(submit.fields);
         check_equal(submit.field_count, (size_t)0u);
-        check_equal(
-            vxml_session_submit(&session, &legacy),
-            VXML_OK);
-        check_equal(legacy.uri_size, submit.uri_size);
-        check_equal(
-            memcmp(legacy.uri, submit.uri, submit.uri_size), 0);
+        check_equal(submit.uri_size, sizeof("query.vxml") - 1u);
+        check_equal(memcmp(submit.uri, "query.vxml", submit.uri_size), 0);
+        check_equal(submit.recording_count, (size_t)0u);
+        check_equal(submit.part_count, (size_t)0u);
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
@@ -2832,7 +2821,7 @@ spec("VoiceXML CMeta session execution") {
             session_options(&root);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_submit_target_v2 submit = {0};
+        vxml_submit_target_v4 submit = {0};
 
         check_equal(
             vxml_compile_cmeta(
@@ -2850,7 +2839,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_get_state(&session),
             VXML_SESSION_FAILED);
         check_equal(
-            vxml_session_submit_v2(&session, &submit),
+            vxml_session_submit_v4(&session, &submit),
             VXML_INVALID_STATE);
 
         vxml_session_destroy(&session);

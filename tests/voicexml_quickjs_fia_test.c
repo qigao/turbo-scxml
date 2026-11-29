@@ -2551,6 +2551,10 @@ spec("External scripts inside the QuickJS FIA transaction") {
         check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_INVALID_CONTRACT);
         check_null(session.impl);
         adapter = script_adapter;
+        adapter.struct_size = sizeof(adapter) + 1u;
+        check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_INVALID_CONTRACT);
+        check_null(session.impl);
+        adapter = script_adapter;
         scripts.max_uri_bytes = SIZE_MAX;
         check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_INVALID_CONTRACT);
         check_null(session.impl);

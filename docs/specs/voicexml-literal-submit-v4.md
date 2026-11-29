@@ -23,13 +23,13 @@ a later #148 slice.
 
 The target URI is copied into immutable Program storage. Executing the action
 moves the literal Session to `VXML_SESSION_SUBMITTING` and exposes one
-borrowed `vxml_submit_target_v1`.
+borrowed `vxml_submit_target_v4` with empty field/recording/part views.
 
 ## DialogManager V4
 
-V4 extends the V3 store-backed ownership model with:
+The sole V4 configuration combines the store-backed ownership model with:
 
-- one borrowed `vxml_submit_resource_adapter_v1` + user;
+- one borrowed `vxml_submit_resource_adapter_v2` + user;
 - one hard submit-response byte limit;
 - explicit VoiceXML compile limits;
 - one shared `max_navigation_hops` budget for external goto and submit.
@@ -76,6 +76,6 @@ a fake cache entry or repeating the POST.
 - malformed response compilation closes the provider lease once;
 - effective-URI resolution failure closes the lease once;
 - submit and goto both consume the same navigation-hop budget;
-- V1/V2/V3 manager configs remain unchanged.
+- the old V1/V2/V3 manager configurations and submit handoff projections are removed.
 
 Core VoiceXML and DialogManager remain free of CHTTP.

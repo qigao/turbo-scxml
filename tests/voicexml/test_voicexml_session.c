@@ -349,10 +349,7 @@ spec("VoiceXML session") {
                 {VXML_SUBMIT_MULTIPART_PART_TEXT, 1u}};
             vxml_program program = {0};
             vxml_session session = {0};
-            vxml_submit_target_v1 submit = {0};
-            vxml_submit_target_v2 submit_v2 = {0};
-            vxml_submit_target_v3 submit_v3 = {0};
-            vxml_submit_target_v4 submit_v4 = {0};
+            vxml_submit_target_v4 submit = {0};
 
             check_equal(compile_program(source, &program), VXML_OK);
             check_equal(vxml_session_init(&session, &program), VXML_OK);
@@ -361,41 +358,23 @@ spec("VoiceXML session") {
                 vxml_session_get_state(&session),
                 VXML_SESSION_SUBMITTING);
             check_equal(
-                vxml_session_submit(&session, &submit), VXML_OK);
-            check_equal(
-                submit.abi_version, VXML_SUBMIT_TARGET_ABI_V1);
-            check_equal(
-                submit.struct_size, sizeof(vxml_submit_target_v1));
+                vxml_session_submit_v4(&session, &submit), VXML_OK);
+            check_equal(submit.abi_version, VXML_SUBMIT_TARGET_ABI_V4);
+            check_equal(submit.struct_size, sizeof(submit));
             check_equal(submit.uri, expected);
             check_equal(submit.uri_size, sizeof(expected) - 1u);
-            check_equal(
-                submit.method, VXML_SUBMIT_METHOD_POST);
-            check_equal(
-                submit.enctype, VXML_SUBMIT_ENCTYPE_URLENCODED);
-            check_equal(
-                vxml_session_submit_v2(&session, &submit_v2),
-                VXML_OK);
-            check_equal(
-                submit_v2.abi_version, VXML_SUBMIT_TARGET_ABI_V2);
-            check_equal(
-                submit_v2.struct_size, sizeof(vxml_submit_target_v2));
-            check_equal(submit_v2.uri, expected);
-            check_equal(submit_v2.uri_size, sizeof(expected) - 1u);
-            check_equal(
-                submit_v2.method, VXML_SUBMIT_METHOD_POST);
-            check_equal(
-                submit_v2.enctype, VXML_SUBMIT_ENCTYPE_URLENCODED);
-            check_null(submit_v2.fields);
-            check_equal(submit_v2.field_count, (size_t)0u);
-            check_equal(
-                vxml_session_submit_v3(&session, &submit_v3),
-                VXML_OK);
-            check_equal(
-                submit_v3.abi_version, VXML_SUBMIT_TARGET_ABI_V3);
-            check_false(submit_v3.has_timeout);
-            check_equal(submit_v3.timeout_us, UINT64_C(0));
-            check_null(submit_v3.fetchaudio_uri);
-            check_equal(submit_v3.fetchaudio_uri_size, (size_t)0u);
+            check_equal(submit.method, VXML_SUBMIT_METHOD_POST);
+            check_equal(submit.enctype, VXML_SUBMIT_ENCTYPE_URLENCODED);
+            check_null(submit.fields);
+            check_equal(submit.field_count, (size_t)0u);
+            check_false(submit.has_timeout);
+            check_equal(submit.timeout_us, UINT64_C(0));
+            check_null(submit.fetchaudio_uri);
+            check_equal(submit.fetchaudio_uri_size, (size_t)0u);
+            check_null(submit.recordings);
+            check_equal(submit.recording_count, (size_t)0u);
+            check_null(submit.parts);
+            check_equal(submit.part_count, (size_t)0u);
             {
                 vxml_session_impl *impl =
                     (vxml_session_impl *)session.impl;
@@ -403,13 +382,9 @@ spec("VoiceXML session") {
                 impl->submit_fields = fields;
                 impl->submit_field_count = 1u;
                 check_equal(
-                    vxml_session_submit(&session, &submit),
-                    VXML_UNSUPPORTED_FEATURE);
-                check_equal(
-                    vxml_session_submit_v2(&session, &submit_v2),
-                    VXML_OK);
-                check_true(submit_v2.fields == fields);
-                check_equal(submit_v2.field_count, (size_t)1u);
+                    vxml_session_submit_v4(&session, &submit), VXML_OK);
+                check_true(submit.fields == fields);
+                check_equal(submit.field_count, (size_t)1u);
 
                 impl->submit_has_timeout = true;
                 impl->submit_timeout_us = UINT64_C(2500000);
@@ -420,39 +395,32 @@ spec("VoiceXML session") {
                 impl->submit_fetchaudio_delay_us =
                     UINT64_C(100000);
                 check_equal(
-                    vxml_session_submit_v2(&session, &submit_v2),
-                    VXML_UNSUPPORTED_FEATURE);
+                    vxml_session_submit_v4(&session, &submit), VXML_OK);
+                check_true(submit.has_timeout);
                 check_equal(
-                    vxml_session_submit(&session, &submit),
-                    VXML_UNSUPPORTED_FEATURE);
+                    submit.timeout_us, UINT64_C(2500000));
                 check_equal(
-                    vxml_session_submit_v3(&session, &submit_v3),
-                    VXML_OK);
-                check_true(submit_v3.has_timeout);
-                check_equal(
-                    submit_v3.timeout_us, UINT64_C(2500000));
-                check_equal(
-                    submit_v3.fetchaudio_uri_size,
+                    submit.fetchaudio_uri_size,
                     sizeof("wait.wav") - 1u);
                 check_equal(
                     memcmp(
-                        submit_v3.fetchaudio_uri, "wait.wav",
-                        submit_v3.fetchaudio_uri_size),
+                        submit.fetchaudio_uri, "wait.wav",
+                        submit.fetchaudio_uri_size),
                     0);
-                check_true(submit_v3.has_fetchaudio_delay);
+                check_true(submit.has_fetchaudio_delay);
                 check_equal(
-                    submit_v3.fetchaudio_delay_us,
+                    submit.fetchaudio_delay_us,
                     UINT64_C(100000));
 
                 impl->submit_has_timeout = false;
                 check_equal(
-                    vxml_session_submit_v3(&session, &submit_v3),
+                    vxml_session_submit_v4(&session, &submit),
                     VXML_INVALID_CONTRACT);
                 impl->submit_has_timeout = true;
 
                 impl->submit_has_fetchaudio_delay = false;
                 check_equal(
-                    vxml_session_submit_v3(&session, &submit_v3),
+                    vxml_session_submit_v4(&session, &submit),
                     VXML_INVALID_CONTRACT);
                 impl->submit_has_fetchaudio_delay = true;
 
@@ -469,38 +437,29 @@ spec("VoiceXML session") {
                     sizeof(parts) / sizeof(parts[0]);
 
                 check_equal(
-                    vxml_session_submit_v3(&session, &submit_v3),
-                    VXML_UNSUPPORTED_FEATURE);
-                check_equal(
-                    vxml_session_submit_v2(&session, &submit_v2),
-                    VXML_UNSUPPORTED_FEATURE);
-                check_equal(
-                    vxml_session_submit(&session, &submit),
-                    VXML_UNSUPPORTED_FEATURE);
-                check_equal(
-                    vxml_session_submit_v4(&session, &submit_v4),
+                    vxml_session_submit_v4(&session, &submit),
                     VXML_OK);
                 check_equal(
-                    submit_v4.abi_version,
+                    submit.abi_version,
                     VXML_SUBMIT_TARGET_ABI_V4);
                 check_true(
-                    submit_v4.recordings == recordings);
+                    submit.recordings == recordings);
                 check_equal(
-                    submit_v4.recording_count, (size_t)1u);
-                check_true(submit_v4.parts == parts);
+                    submit.recording_count, (size_t)1u);
+                check_true(submit.parts == parts);
                 check_equal(
-                    submit_v4.part_count, (size_t)3u);
+                    submit.part_count, (size_t)3u);
                 check_true(
-                    submit_v4.recordings[0].data ==
+                    submit.recordings[0].data ==
                     recording_bytes);
                 check_equal(
-                    submit_v4.parts[0].kind,
+                    submit.parts[0].kind,
                     VXML_SUBMIT_MULTIPART_PART_TEXT);
                 check_equal(
-                    submit_v4.parts[1].kind,
+                    submit.parts[1].kind,
                     VXML_SUBMIT_MULTIPART_PART_RECORDING);
                 check_equal(
-                    submit_v4.parts[2].kind,
+                    submit.parts[2].kind,
                     VXML_SUBMIT_MULTIPART_PART_TEXT);
 
                 {
@@ -512,7 +471,7 @@ spec("VoiceXML session") {
                     impl->submit_parts = bad_parts;
                     check_equal(
                         vxml_session_submit_v4(
-                            &session, &submit_v4),
+                            &session, &submit),
                         VXML_INVALID_CONTRACT);
                     impl->submit_parts = parts;
                 }
@@ -523,15 +482,7 @@ spec("VoiceXML session") {
                 VXML_INVALID_STATE);
             check_equal(vxml_session_close(&session), VXML_OK);
             check_equal(
-                vxml_session_submit(&session, &submit), VXML_CLOSED);
-            check_equal(
-                vxml_session_submit_v2(&session, &submit_v2),
-                VXML_CLOSED);
-            check_equal(
-                vxml_session_submit_v3(&session, &submit_v3),
-                VXML_CLOSED);
-            check_equal(
-                vxml_session_submit_v4(&session, &submit_v4),
+                vxml_session_submit_v4(&session, &submit),
                 VXML_CLOSED);
 
             vxml_session_destroy(&session);
