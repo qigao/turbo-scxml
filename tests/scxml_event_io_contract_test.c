@@ -1119,8 +1119,8 @@ static bool host_run_w3c_route_fixture(
     const char *expected_last_event = invoked_event_io
         ? "success" : "eventReceived";
     const host_cmeta_state initial_data = {0};
-    const scxml_cmeta_session_options_v1 cmeta_data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 cmeta_data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(cmeta_data),
         .initial_state = &initial_data};
     host_router router;
@@ -1203,7 +1203,7 @@ static bool host_run_w3c_route_fixture(
             &router, parent_endpoint, alias, child_endpoint))
         goto cleanup;
     init_status = invoked_event_io
-        ? scxml_session_init_cmeta(&parent, &parent_config, &cmeta_data)
+        ? scxml_session_init_cmeta_v5(&parent, &parent_config, &cmeta_data)
         : scxml_session_init(&parent, &parent_config);
     if (init_status != CFLOW_STATECHART_INSTANCE_OK) goto cleanup;
     parent_initialized = true;
@@ -1217,7 +1217,7 @@ static bool host_run_w3c_route_fixture(
          invoke_probe.start_discards != 0u || invoke_probe.token == 0u))
         goto cleanup;
     init_status = invoked_event_io
-        ? scxml_session_init_cmeta(&child, &child_config, &cmeta_data)
+        ? scxml_session_init_cmeta_v5(&child, &child_config, &cmeta_data)
         : scxml_session_init(&child, &child_config);
     if (init_status != CFLOW_STATECHART_INSTANCE_OK) goto cleanup;
     child_initialized = true;
@@ -1403,8 +1403,8 @@ spec("SCXML host Event I/O adapter contract") {
         const scxml_cmeta_compile_options_v1 compile_options =
             scxml_cmeta_default_compile_options(&HOST_CMETA_STATE_DESC);
         const host_cmeta_state initial_data = {0};
-        const scxml_cmeta_session_options_v1 cmeta_data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 cmeta_data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(cmeta_data),
             .initial_state = &initial_data};
         host_router router;
@@ -1436,7 +1436,7 @@ spec("SCXML host Event I/O adapter contract") {
         check_true(cflow_executor_serial_init(&receiver_executor));
         receiver_config = host_session_config(
             &receiver_program, &receiver_executor);
-        check_equal(scxml_session_init_cmeta(
+        check_equal(scxml_session_init_cmeta_v5(
                         &receiver, &receiver_config, &cmeta_data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(scxml_session_copy_location(

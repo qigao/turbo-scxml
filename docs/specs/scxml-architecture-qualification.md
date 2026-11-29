@@ -10,7 +10,6 @@ witnesses. It is not a substitute for those tests; it is an index for them.
 | admitted FunctionDesc actions execute from immutable ActionPlan state | `scxml_cmeta_test`: "executes admitted binary FunctionDesc actions from measured session scratch" |
 | current CMeta VALUE callable universe is enforced before Program publication | `scxml_cmeta_test`: "rejects FunctionDesc arity outside the current CMeta VALUE callable universe before publication" |
 | semantic / ABI / callable mismatch rejects before publication | `scxml_cmeta_test`: "rejects FunctionDesc-first semantic or ABI mismatch before publication" |
-| static guard against reintroducing selected control-plane lookups | `scxml_architecture_runtime_contract` scans `scxml_runtime.c`; this is a source-layout guard, not executable proof of runtime lookup behavior |
 | direct CFlow execution and owning Session execution use the same compiled action | the binary FunctionDesc test executes both `run_to_idle()` and `run_direct_to_idle()` |
 
 The current CMeta VALUE callable policy is unary/binary. TurboSCXML does not

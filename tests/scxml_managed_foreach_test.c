@@ -260,9 +260,9 @@ static cflow_statechart_instance_stats run_managed_foreach(
         .microstep_limit = 32u,
         .max_storage_bytes = MANAGED_FOREACH_MAX_STORAGE_BYTES
     };
-    scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-        .struct_size = sizeof(scxml_cmeta_session_options_v1),
+    scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+        .struct_size = sizeof(scxml_cmeta_session_options_v5),
         .initial_state = &initial
     };
     size_t index;
@@ -277,7 +277,7 @@ static cflow_statechart_instance_stats run_managed_foreach(
         managed_foreach_destroy(&value);
     }
     check_true(cflow_executor_serial_init(&executor));
-    check_equal(scxml_session_init_cmeta(&session, &config, &data),
+    check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                 CFLOW_STATECHART_INSTANCE_OK);
     check_true(cflow_executor_wait_idle(&executor));
     check_true(scxml_session_get_stats(&session, &stats));

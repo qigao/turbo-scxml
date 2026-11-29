@@ -27,8 +27,6 @@ extern "C" {
 #define SCXML_CMETA_COMPILE_OPTIONS_ABI_V2 2u
 #define SCXML_CMETA_COMPILE_OPTIONS_ABI_V3 3u
 #define SCXML_CMETA_COMPILE_OPTIONS_ABI_V4 4u
-#define SCXML_CMETA_SESSION_OPTIONS_ABI_V1 1u
-#define SCXML_CMETA_SESSION_OPTIONS_ABI_V2 2u
 #define SCXML_CMETA_SESSION_OPTIONS_ABI_V5 5u
 #define SCXML_DATA_RESOURCE_ADAPTER_ABI_V2 2u
 #define SCXML_DATA_RESOURCE_DIAGNOSTIC_ABI_V1 1u
@@ -215,17 +213,6 @@ typedef struct scxml_cmeta_compile_options_v4 {
 } scxml_cmeta_compile_options_v4;
 
 /**
- * Versioned per-session state provider for a CMeta-compiled program.
- * `initial_state` is borrowed only until initialization returns; the native
- * Statechart copies it using the program root descriptor's storage type.
- */
-typedef struct scxml_cmeta_session_options_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const void *initial_state;
-} scxml_cmeta_session_options_v1;
-
-/**
  * Borrowed name of one top-level `<data>` value supplied by the environment.
  * The location is a byte-exact CMeta path view valid until session
  * initialization returns.
@@ -234,22 +221,6 @@ typedef struct scxml_cmeta_environment_override {
     const char *location;
     size_t location_size;
 } scxml_cmeta_environment_override;
-
-/**
- * Versioned CMeta session provider with explicit environment presence.
- *
- * `initial_state` owns all values. Override rows only suppress the matching
- * top-level document initializer and are borrowed until initialization
- * returns. Rows must be unique, writable, and match declared root `<data>`
- * locations exactly.
- */
-typedef struct scxml_cmeta_session_options_v2 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const void *initial_state;
-    const scxml_cmeta_environment_override *environment_overrides;
-    size_t environment_override_count;
-} scxml_cmeta_session_options_v2;
 
 typedef enum scxml_resource_status {
     SCXML_RESOURCE_OK = 0,
@@ -325,7 +296,12 @@ typedef struct scxml_data_resource_diagnostic {
 } scxml_data_resource_diagnostic;
 
 /**
- * Canonical raw-resource + DataBind CMeta session provider.
+ * Single CMeta Session configuration. The native Statechart copies
+ * initial_state during initialization. Environment override rows identify
+ * unique writable root data declarations whose initializers are suppressed;
+ * their names and the initial object are borrowed only for initialization.
+ * Adapter operations are copied, and adapter user storage must outlive the
+ * Session. Supply data-resource bounds when a resource adapter is configured.
  *
  * Resource acquisition is bounded separately from decoded native ownership.
  * Providers return bytes and an explicit DataBindFormat; TurboSCXML selects
@@ -931,7 +907,7 @@ bool scxml_program_requirements(
  * program-level bindings. Use an owning CMeta session for the complete
  * read-only `_event` envelope and its run-to-completion lifetime.
  * CMeta expressions that read `_sessionid` require the owning session adapters
- * installed by `scxml_session_init_cmeta()` and fail through these
+ * installed by `scxml_session_init_cmeta_v5()` and fail through these
  * program-level rows.
  * Invalid arguments return false without modifying either output.
  */
@@ -952,7 +928,7 @@ bool scxml_program_instance_bindings(
  * program-level guards. Use an owning CMeta session for the complete read-only
  * `_event` envelope and its run-to-completion lifetime.
  * CMeta guards that read `_sessionid` require the owning session adapters
- * installed by `scxml_session_init_cmeta()`.
+ * installed by `scxml_session_init_cmeta_v5()`.
  */
 bool scxml_program_guard_bindings(
     const scxml_program *program,
@@ -968,29 +944,6 @@ bool scxml_program_guard_bindings(
 cflow_statechart_instance_status scxml_session_init(
     scxml_session *session,
     const scxml_session_config *config);
-
-/**
- * Initialize a CMeta program session from one call-scoped initial object.
- * The session copies the document name and generates an immutable UUID string
- * for `_sessionid` before attaching the native Statechart instance.
- */
-cflow_statechart_instance_status scxml_session_init_cmeta(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v1 *options);
-
-/**
- * Initialize a CMeta session and preserve explicitly supplied top-level data.
- *
- * Returns `CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT` for an invalid V2
- * contract, unknown/non-root location, or duplicate row, and
- * `CFLOW_STATECHART_INSTANCE_ALLOCATION_FAILED` when retained index storage
- * cannot be allocated. On failure, `session` remains empty.
- */
-cflow_statechart_instance_status scxml_session_init_cmeta_v2(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v2 *options);
 
 /**
  * Initialize the canonical raw-resource + explicit-DataBind-format profile.

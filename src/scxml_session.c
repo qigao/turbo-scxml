@@ -156,7 +156,7 @@ static bool data_resource_adapter_v2_valid(
     const scxml_data_resource_adapter_v2 *adapter) {
     return adapter != NULL &&
            adapter->abi_version == SCXML_DATA_RESOURCE_ADAPTER_ABI_V2 &&
-           adapter->struct_size >= sizeof(*adapter) &&
+           adapter->struct_size == sizeof(*adapter) &&
            adapter->open != NULL && adapter->close != NULL;
 }
 
@@ -237,7 +237,7 @@ static cflow_statechart_instance_status retain_supplemental_scope(
 
 static cflow_statechart_instance_status retain_data_resource_options(
     scxml_session_impl *session,
-    const scxml_data_resource_session_options *options) {
+    const scxml_cmeta_session_options_v5 *options) {
     size_t assignment;
     size_t max_size = 0u;
     size_t max_align = 0u;
@@ -268,15 +268,9 @@ static cflow_statechart_instance_status retain_data_resource_options(
         if (type->align > max_align) max_align = type->align;
     }
     if (max_size == 0u) return CFLOW_STATECHART_INSTANCE_OK;
-    if (options == NULL ||
-        !data_resource_adapter_v2_valid(options->raw) ||
-        options->data_bind_workspace_bytes == 0u ||
-        options->max_data_depth == 0u ||
-        options->max_data_items == 0u ||
-        options->max_data_owned_bytes == 0u ||
-        options->max_data_buffer_bytes == 0u ||
-        options->max_data_resource_bytes == 0u ||
-        max_size > SIZE_MAX - (max_align - 1u))
+    /* Supplied resource configuration was admitted at the public entry.
+       Here require it only if a compiled external initializer needs it. */
+    if (options == NULL || max_size > SIZE_MAX - (max_align - 1u))
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
     allocation_size = max_size + max_align - 1u;
     session->data_decode_allocation = calloc(1u, allocation_size);
@@ -292,9 +286,9 @@ static cflow_statechart_instance_status retain_data_resource_options(
               ~((uintptr_t)max_align - 1u);
     session->data_decode_storage = (void *)aligned;
     session->data_decode_storage_size = max_size;
-    session->raw_data_resources = *options->raw;
+    session->raw_data_resources = *options->data_resources;
     session->max_data_resource_bytes = options->max_data_resource_bytes;
-    session->data_resource_user = options->user;
+    session->data_resource_user = options->data_resource_user;
     session->data_bind_options.size = sizeof(session->data_bind_options);
     session->data_bind_options.abi_version = DATA_BIND_NATIVE_ABI_VERSION;
     session->data_bind_options.workspace = session->data_bind_workspace;
@@ -683,7 +677,7 @@ static cflow_statechart_instance_status scxml_session_init_model(
     scxml_data_model data_model, const void *cmeta_initial_state,
     const scxml_cmeta_environment_override *environment_overrides,
     size_t environment_override_count,
-    const scxml_data_resource_session_options *resource_options,
+    const scxml_cmeta_session_options_v5 *resource_options,
     bool quickjs_profile) {
     scxml_session_impl *impl;
     const scxml_program_impl *program;
@@ -1108,50 +1102,13 @@ cflow_statechart_instance_status scxml_session_init(
         session, config, SCXML_DATA_MODEL_NULL, NULL, NULL, 0u, NULL, false);
 }
 
-cflow_statechart_instance_status scxml_session_init_cmeta(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v1 *options) {
-    if (options == NULL ||
-        options->abi_version !=
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1 ||
-        options->struct_size < sizeof(*options) ||
-        options->initial_state == NULL) {
-        return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-    }
-    return scxml_session_init_model(
-        session, config, SCXML_DATA_MODEL_CMETA,
-        options->initial_state, NULL, 0u, NULL, false);
-}
-
-cflow_statechart_instance_status scxml_session_init_cmeta_v2(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v2 *options) {
-    if (options == NULL ||
-        options->abi_version != SCXML_CMETA_SESSION_OPTIONS_ABI_V2 ||
-        options->struct_size < sizeof(*options) ||
-        options->initial_state == NULL ||
-        (options->environment_override_count != 0u &&
-         options->environment_overrides == NULL))
-        return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-    return scxml_session_init_model(
-        session, config, SCXML_DATA_MODEL_CMETA,
-        options->initial_state, options->environment_overrides,
-        options->environment_override_count, NULL, false);
-}
-
 cflow_statechart_instance_status scxml_session_init_cmeta_v5(
     scxml_session *session,
     const scxml_session_config *config,
     const scxml_cmeta_session_options_v5 *options) {
-    scxml_data_resource_session_options resource = {0};
     if (options == NULL ||
         options->abi_version != SCXML_CMETA_SESSION_OPTIONS_ABI_V5 ||
-        options->struct_size < sizeof(*options) ||
-        options->initial_state == NULL ||
-        (options->environment_override_count != 0u &&
-         options->environment_overrides == NULL) ||
+        options->struct_size != sizeof(*options) ||
         (options->data_resources != NULL &&
          (!data_resource_adapter_v2_valid(options->data_resources) ||
           options->data_bind_workspace_bytes == 0u ||
@@ -1161,22 +1118,11 @@ cflow_statechart_instance_status scxml_session_init_cmeta_v5(
           options->max_data_buffer_bytes == 0u ||
           options->max_data_resource_bytes == 0u)))
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-    if (options->data_resources != NULL) {
-        resource.raw = options->data_resources;
-        resource.user = options->data_resource_user;
-        resource.data_bind_workspace_bytes =
-            options->data_bind_workspace_bytes;
-        resource.max_data_depth = options->max_data_depth;
-        resource.max_data_items = options->max_data_items;
-        resource.max_data_owned_bytes = options->max_data_owned_bytes;
-        resource.max_data_buffer_bytes = options->max_data_buffer_bytes;
-        resource.max_data_resource_bytes = options->max_data_resource_bytes;
-    }
     return scxml_session_init_model(
         session, config, SCXML_DATA_MODEL_CMETA,
         options->initial_state, options->environment_overrides,
         options->environment_override_count,
-        options->data_resources != NULL ? &resource : NULL, false);
+        options->data_resources != NULL ? options : NULL, false);
 }
 
 cflow_statechart_instance_status scxml_session_init_quickjs_model(

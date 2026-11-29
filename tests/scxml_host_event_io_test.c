@@ -265,8 +265,8 @@ spec("Staged Host Session and canonical SCXML SEND composition") {
         scxml_host_session_ref refs[2] = {{0}, {0}};
         cflow_statechart_instance_stats machine = {0};
         const host_content_test_root initial = {0};
-        const scxml_cmeta_session_options_v1 session_options = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 session_options = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(session_options),
             .initial_state = &initial
         };
@@ -297,7 +297,7 @@ spec("Staged Host Session and canonical SCXML SEND composition") {
         {
             scxml_session_config config =
                 make_config(&programs[0], &executors[0], &bindings[0]);
-            check_equal(scxml_session_init_cmeta(
+            check_equal(scxml_session_init_cmeta_v5(
                 &sessions[0], &config, &session_options),
                 CFLOW_STATECHART_INSTANCE_OK);
         }
@@ -306,7 +306,7 @@ spec("Staged Host Session and canonical SCXML SEND composition") {
         {
             scxml_session_config config =
                 make_config(&programs[1], &executors[1], &bindings[1]);
-            check_equal(scxml_session_init_cmeta(
+            check_equal(scxml_session_init_cmeta_v5(
                 &sessions[1], &config, &session_options),
                 CFLOW_STATECHART_INSTANCE_OK);
         }

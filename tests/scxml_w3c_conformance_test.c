@@ -2320,11 +2320,11 @@ static bool run_w3c_copy_fixture(const char *fixture_name) {
     const w3c_copy_state sender_initial = {
         .payload = {.first = 1, .second = 2}};
     const w3c_copy_payload receiver_initial = {0};
-    const scxml_cmeta_session_options_v1 sender_data = {
-        SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 sender_data = {
+        SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         sizeof(sender_data), &sender_initial};
-    const scxml_cmeta_session_options_v1 receiver_data = {
-        SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 receiver_data = {
+        SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         sizeof(receiver_data), &receiver_initial};
     const scxml_cmeta_compile_options_v1 sender_compile_options =
         scxml_cmeta_default_compile_options(&w3c_copy_state_desc);
@@ -2375,14 +2375,14 @@ static bool run_w3c_copy_fixture(const char *fixture_name) {
     receiver_config.executor = &receiver_executor;
     receiver_config.effect_capacity = 0u;
     receiver_config.adapter_internal_event_capacity = 0u;
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &receiver, &receiver_config, &receiver_data) !=
             CFLOW_STATECHART_INSTANCE_OK)
         goto cleanup;
     receiver_initialized = true;
     sender_config.event_io = &event_io;
     sender_config.adapter_user = &probe;
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &sender, &sender_config, &sender_data) !=
             CFLOW_STATECHART_INSTANCE_OK)
         goto cleanup;
@@ -2467,8 +2467,8 @@ static bool run_w3c_invoke_idlocation_fixture(
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {0};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -2518,7 +2518,7 @@ static bool run_w3c_invoke_idlocation_fixture(
         .invoke_user = &probe};
     {
         const cflow_statechart_instance_status init_status =
-            scxml_session_init_cmeta(&session, &config, &data);
+            scxml_session_init_cmeta_v5(&session, &config, &data);
         if (init_status != CFLOW_STATECHART_INSTANCE_OK) {
             info("fixture=%s session init status=%d error=%s", fixture_name,
                  (int)init_status, scxml_session_error(&session));
@@ -2679,8 +2679,8 @@ static bool run_w3c_invoke_completion_fixture(
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {0};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -2759,7 +2759,7 @@ static bool run_w3c_invoke_completion_fixture(
         .adapter_user = &result,
         .invoke = &invoke,
         .invoke_user = &probe};
-    if (scxml_session_init_cmeta(&session, &config, &data) !=
+    if (scxml_session_init_cmeta_v5(&session, &config, &data) !=
         CFLOW_STATECHART_INSTANCE_OK) {
         info("fixture=%s session init error=%s", fixture_name,
              scxml_session_error(&session));
@@ -3323,8 +3323,8 @@ static bool run_w3c_invoke_finalize_fixture(
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {0};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -3380,7 +3380,7 @@ static bool run_w3c_invoke_finalize_fixture(
         .adapter_user = &result,
         .invoke = &invoke,
         .invoke_user = &probe};
-    if (scxml_session_init_cmeta(&session, &config, &data) !=
+    if (scxml_session_init_cmeta_v5(&session, &config, &data) !=
         CFLOW_STATECHART_INSTANCE_OK) {
         info("fixture=%s session init error=%s", fixture_name,
              scxml_session_error(&session));
@@ -3464,8 +3464,8 @@ static bool run_w3c_invoke_materialization_fixture(
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {0};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -3505,7 +3505,7 @@ static bool run_w3c_invoke_materialization_fixture(
         .adapter_user = &result};
     config.invoke = &invoke;
     config.invoke_user = &probe;
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &session, &config, &data) !=
         CFLOW_STATECHART_INSTANCE_OK) {
         info("fixture=%s session init error=%s", fixture_name,
@@ -3585,8 +3585,8 @@ static bool run_w3c_macrostep_invoke_fixture(const char *fixture_name) {
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {0};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -3629,7 +3629,7 @@ static bool run_w3c_macrostep_invoke_fixture(const char *fixture_name) {
         .invoke_user = &probe};
     {
         const cflow_statechart_instance_status init_status =
-            scxml_session_init_cmeta(&session, &config, &data);
+            scxml_session_init_cmeta_v5(&session, &config, &data);
         if (init_status != CFLOW_STATECHART_INSTANCE_OK) {
             info("fixture=%s session init status=%d error=%s", fixture_name,
                  (int)init_status, scxml_session_error(&session));
@@ -3716,18 +3716,6 @@ static bool run_w3c_cmeta_fixture_with_schema(
         .prepare_send = w3c_capture_cmeta_send,
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-        .struct_size = sizeof(data),
-        .initial_state = initial_state};
-    const scxml_cmeta_session_options_v2 environment_data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
-        .struct_size = sizeof(environment_data),
-        .initial_state = initial_state,
-        .environment_overrides = options != NULL
-            ? options->environment_overrides : NULL,
-        .environment_override_count = options != NULL
-            ? options->environment_override_count : 0u};
     const scxml_cmeta_session_options_v5 resource_data = {
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(resource_data),
@@ -3791,17 +3779,8 @@ static bool run_w3c_cmeta_fixture_with_schema(
         .event_io = &event_io,
         .adapter_user = &probe};
     {
-        cflow_statechart_instance_status init_status;
-        if (options != NULL && options->data_resources != NULL)
-            init_status = scxml_session_init_cmeta_v5(
-                &session, &config, &resource_data);
-        else if (options != NULL &&
-                 options->environment_override_count != 0u)
-            init_status = scxml_session_init_cmeta_v2(
-                &session, &config, &environment_data);
-        else
-            init_status = scxml_session_init_cmeta(
-                &session, &config, &data);
+        const cflow_statechart_instance_status init_status =
+            scxml_session_init_cmeta_v5(&session, &config, &resource_data);
         if (init_status != CFLOW_STATECHART_INSTANCE_OK) {
             info("fixture=%s session init status=%d error=%s", fixture_name,
                  (int)init_status, scxml_session_error(&session));
@@ -4392,8 +4371,8 @@ static bool run_w3c_delayed_fixture(
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {0};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -4445,7 +4424,7 @@ static bool run_w3c_delayed_fixture(
     {
         const cflow_statechart_instance_status init_status =
             (kind == W3C_DYNAMIC_CANCEL || kind == W3C_DYNAMIC_DELAY)
-                ? scxml_session_init_cmeta(&session, &config, &data)
+                ? scxml_session_init_cmeta_v5(&session, &config, &data)
                 : scxml_session_init(&session, &config);
         if (init_status != CFLOW_STATECHART_INSTANCE_OK) {
             info("fixture=%s session init status=%d", fixture_name,
@@ -4548,12 +4527,12 @@ static bool run_w3c_cancel_isolation_fixture(const char *fixture_name) {
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state victim_initial = {.sequence = 1};
     const w3c_cmeta_state attacker_initial = {0};
-    const scxml_cmeta_session_options_v1 victim_data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 victim_data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(victim_data),
         .initial_state = &victim_initial};
-    const scxml_cmeta_session_options_v1 attacker_data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 attacker_data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(attacker_data),
         .initial_state = &attacker_initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -4599,7 +4578,7 @@ static bool run_w3c_cancel_isolation_fixture(const char *fixture_name) {
     attacker_config = victim_config;
     attacker_config.executor = &attacker_executor;
     attacker_config.adapter_user = &attacker_probe;
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &victim, &victim_config, &victim_data) !=
         CFLOW_STATECHART_INSTANCE_OK)
         goto cleanup;
@@ -4612,7 +4591,7 @@ static bool run_w3c_cancel_isolation_fixture(const char *fixture_name) {
             &victim_probe.delayed.messages[0], "event1", delayed_id,
             UINT64_C(1000)))
         goto cleanup;
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &attacker, &attacker_config, &attacker_data) !=
         CFLOW_STATECHART_INSTANCE_OK)
         goto cleanup;
@@ -4680,8 +4659,8 @@ static bool run_w3c_frozen_payload_fixture(const char *fixture_name) {
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {.sequence = 1};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -4722,7 +4701,7 @@ static bool run_w3c_frozen_payload_fixture(const char *fixture_name) {
         .delayed_send_capacity = 1u};
     config.event_io = &event_io;
     config.adapter_user = &probe;
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &session, &config, &data) !=
         CFLOW_STATECHART_INSTANCE_OK)
         goto cleanup;
@@ -4776,8 +4755,8 @@ static bool run_w3c_named_payload_fixture(
         .close = w3c_adapter_close,
         .is_quiescent = w3c_adapter_is_quiescent};
     const w3c_cmeta_state initial = {.sequence = 1};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     const scxml_cmeta_compile_options_v1 compile_options =
@@ -4815,7 +4794,7 @@ static bool run_w3c_named_payload_fixture(
         .adapter_internal_event_capacity = 1u};
     config.event_io = &event_io;
     config.adapter_user = &probe;
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &session, &config, &data) !=
         CFLOW_STATECHART_INSTANCE_OK)
         goto cleanup;
@@ -5234,8 +5213,8 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
     scxml_session_config session_config = {0};
     const scxml_cmeta_compile_options_v1 compile_options =
         scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
-    const scxml_cmeta_session_options_v1 session_options = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 session_options = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(session_options),
         .initial_state = &probe.decoded_data};
     cflow_statechart_instance_stats session_stats = {0};
@@ -5319,7 +5298,7 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
         .event_io = scxml_chttp_binding_event_io_adapter(&probe.binding),
         .adapter_user = scxml_chttp_binding_adapter_user(&probe.binding),
         .ioprocessors = &probe.descriptor, .ioprocessor_count = 1u};
-    if (scxml_session_init_cmeta(
+    if (scxml_session_init_cmeta_v5(
             &probe.session, &session_config, &session_options) !=
         CFLOW_STATECHART_INSTANCE_OK)
         goto cleanup;
