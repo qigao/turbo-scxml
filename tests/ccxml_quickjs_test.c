@@ -111,10 +111,14 @@ static const cmeta_field_desc state_layout_fields[] = {
 static const cmeta_struct_desc state_layout = {
     .name = "test_state", .size = sizeof(test_state), .align = _Alignof(test_state),
     .fields = state_layout_fields, .field_count = 2u};
-static const cmeta_data_struct_shape state_shape = {
-    .layout = &state_layout, .fields = state_fields, .field_count = 2u};
+static const cmeta_data_reflection_shape state_shape = {
+    .structure = {
+        .layout = &state_layout, .fields = state_fields, .field_count = 2u},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 static const cmeta_data_desc state_desc = {
-    .struct_size = sizeof(cmeta_data_desc), .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .struct_size = sizeof(cmeta_data_desc),
+    .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "ccxml.quickjs.state", .display_name = "CCXML QuickJS test state",
     .kind = CMETA_DATA_STRUCT, .storage_type = &state_type, .shape = &state_shape};
 
