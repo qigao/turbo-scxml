@@ -20,7 +20,7 @@ typedef struct vxml_cmeta_prompt_media_fallback_v1 {
 } vxml_cmeta_prompt_media_fallback_v1;
 ```
 
-The batch request appends a borrowed `fallbacks` pointer plus
+The exact batch request includes a borrowed `fallbacks` pointer plus
 `fallback_count`. Requests carrying this metadata require
 `VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO_FALLBACK`.
 
@@ -51,7 +51,7 @@ For an AUDIO segment with a fallback row:
 - if AUDIO is playable, play it and skip its fallback range;
 - if AUDIO cannot be played, play the fallback range and continue after it;
 - a provider that does not advertise `CAP_AUDIO_FALLBACK` is rejected before
-  `prepare_batch`;
+  `prepare`;
 - no fallback row preserves the historical AUDIO behavior.
 
 The whole batch still has one prepare/commit/discard ticket, so no partial

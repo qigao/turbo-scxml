@@ -39,10 +39,9 @@ INITIAL prompt conditions evaluate in form/document lexical scope.
 
 ## Public projection
 
-The existing public APIs are unchanged:
+The canonical public APIs are:
 
 - `vxml_session_cmeta_prompt()`
-- `vxml_session_cmeta_prompt_media_request()`
 - `vxml_session_cmeta_prompt_media_batch_request()`
 - prompt prepare/commit/discard/completion
 - barge-in and MARK progress

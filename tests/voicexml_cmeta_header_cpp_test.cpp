@@ -11,10 +11,10 @@ static_assert(
     std::is_standard_layout<vxml_cmeta_prompt_media_ticket_v1>::value,
     "prompt media ticket must remain C-compatible");
 static_assert(
-    std::is_standard_layout<vxml_cmeta_prompt_media_request_v1>::value,
+    std::is_standard_layout<vxml_cmeta_prompt_media_batch_request_v1>::value,
     "prompt media request must remain C-compatible");
 static_assert(
-    std::is_standard_layout<vxml_cmeta_prompt_media_adapter_v1>::value,
+    std::is_standard_layout<vxml_cmeta_prompt_media_adapter_v2>::value,
     "prompt media adapter must remain C-compatible");
 static_assert(
     std::is_standard_layout<vxml_cmeta_prompt_mark_view_v1>::value,
