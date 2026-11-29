@@ -175,17 +175,14 @@ static bool session_options_valid(
         options->struct_size == sizeof(*options);
 }
 
-static bool data_resource_adapter_v3_valid(
+static bool data_resource_adapter_valid(
     const vxml_cmeta_data_resource_adapter_v1 *adapter) {
-    const size_t prefix =
-        offsetof(vxml_cmeta_data_resource_adapter_v1, open_v3) +
-        sizeof(adapter->open_v3);
     return adapter != NULL &&
         adapter->abi_version ==
             VXML_CMETA_DATA_RESOURCE_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= prefix &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->close != NULL &&
-        adapter->open_v3 != NULL;
+        adapter->open != NULL;
 }
 
 static bool fetch_audio_adapter_valid(
@@ -976,9 +973,7 @@ static vxml_status quickjs_execute_data_row(
         session->profile_data == NULL)
         return VXML_INVALID_ARGUMENT;
     data = (vxml_quickjs_session_data *)session->profile_data;
-    if (!data->has_data_resources ||
-        !data_resource_adapter_v3_valid(
-            &data->data_resources))
+    if (!data->has_data_resources)
         return session_fail(
             session, VXML_INVALID_CONTRACT,
             semantic_event, sizeof(semantic_event) - 1u);
@@ -1072,7 +1067,7 @@ static vxml_status quickjs_execute_data_row(
     request.fields = fields;
     request.field_count = field_count;
 
-    status = data->data_resources.open_v3(
+    status = data->data_resources.open(
         data->data_resource_user,
         &request, &resource);
     if (status != VXML_OK) {
@@ -1544,7 +1539,7 @@ static vxml_status quickjs_profile_session_init(
     if (has_data) {
         if (!compile_options_data_enabled(&program_data->options) ||
             session->program->data_rows == NULL ||
-            !data_resource_adapter_v3_valid(options->data_resources) ||
+            !data_resource_adapter_valid(options->data_resources) ||
             options->max_data_bytes == 0u ||
             options->max_data_bytes == SIZE_MAX ||
             options->max_data_request_value_bytes == 0u ||

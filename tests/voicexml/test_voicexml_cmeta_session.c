@@ -786,7 +786,7 @@ static vxml_status cmeta_record_prepare(
     if (out_error != NULL) *out_error = NULL;
     if (probe == NULL || request == NULL || out_ticket == NULL ||
         request->abi_version != VXML_CMETA_RECORD_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->generation == UINT64_C(0) ||
         request->name.data == NULL || request->name.size == 0u ||
         request->name.size >= sizeof(probe->name) ||
@@ -1264,88 +1264,17 @@ typedef struct cmeta_data_resource_probe {
     vxml_cmeta_data_format format;
     bool ignore_max_bytes;
     size_t open_calls;
-    size_t open_v2_calls;
-    size_t open_v3_calls;
     size_t close_calls;
-    vxml_cmeta_data_request_v2 last_request;
-    vxml_cmeta_data_request_v3 last_request_v3;
+    vxml_cmeta_data_request_v3 last_request;
     vxml_cmeta_data_field_v1 last_fields[8];
     char last_values[8][128];
 } cmeta_data_resource_probe;
 
 static vxml_status cmeta_data_resource_open(
     void *user,
-    const char *uri, size_t uri_size,
-    size_t max_bytes,
-    vxml_cmeta_data_resource_v1 *out) {
-    static const char default_uri[] = "config.json";
-    cmeta_data_resource_probe *probe =
-        (cmeta_data_resource_probe *)user;
-    const char *expected_uri;
-    size_t expected_uri_size;
-    if (probe == NULL || out == NULL || uri == NULL)
-        return VXML_INVALID_ARGUMENT;
-    expected_uri = probe->expected_uri != NULL
-        ? probe->expected_uri : default_uri;
-    expected_uri_size = probe->expected_uri != NULL
-        ? probe->expected_uri_size : sizeof(default_uri) - 1u;
-    if (uri_size != expected_uri_size ||
-        memcmp(uri, expected_uri, uri_size) != 0)
-        return VXML_INVALID_ARGUMENT;
-    ++probe->open_calls;
-    memset(out, 0, sizeof(*out));
-    if (probe->open_status != VXML_OK)
-        return probe->open_status;
-    if (!probe->ignore_max_bytes &&
-        probe->payload_size > max_bytes)
-        return VXML_LIMIT_EXCEEDED;
-    out->data = probe->payload;
-    out->size = probe->payload_size;
-    out->format = probe->format;
-    out->lease = probe;
-    return VXML_OK;
-}
-
-static vxml_status cmeta_data_resource_open_v2(
-    void *user,
-    const vxml_cmeta_data_request_v2 *request,
-    vxml_cmeta_data_resource_v1 *out) {
-    static const char default_uri[] = "config.json";
-    cmeta_data_resource_probe *probe =
-        (cmeta_data_resource_probe *)user;
-    const char *expected_uri;
-    size_t expected_uri_size;
-    if (probe == NULL || request == NULL || out == NULL ||
-        request->abi_version != VXML_CMETA_DATA_REQUEST_ABI_V2 ||
-        request->struct_size < sizeof(*request) ||
-        request->uri == NULL || request->max_bytes == 0u)
-        return VXML_INVALID_ARGUMENT;
-    expected_uri = probe->expected_uri != NULL
-        ? probe->expected_uri : default_uri;
-    expected_uri_size = probe->expected_uri != NULL
-        ? probe->expected_uri_size : sizeof(default_uri) - 1u;
-    if (request->uri_size != expected_uri_size ||
-        memcmp(request->uri, expected_uri, request->uri_size) != 0)
-        return VXML_INVALID_ARGUMENT;
-    ++probe->open_v2_calls;
-    probe->last_request = *request;
-    memset(out, 0, sizeof(*out));
-    if (probe->open_status != VXML_OK)
-        return probe->open_status;
-    if (!probe->ignore_max_bytes &&
-        probe->payload_size > request->max_bytes)
-        return VXML_LIMIT_EXCEEDED;
-    out->data = probe->payload;
-    out->size = probe->payload_size;
-    out->format = probe->format;
-    out->lease = probe;
-    return VXML_OK;
-}
-
-static vxml_status cmeta_data_resource_open_v3(
-    void *user,
     const vxml_cmeta_data_request_v3 *request,
     vxml_cmeta_data_resource_v1 *out) {
+    static const char default_uri[] = "config.json";
     cmeta_data_resource_probe *probe =
         (cmeta_data_resource_probe *)user;
     size_t index;
@@ -1357,14 +1286,15 @@ static vxml_status cmeta_data_resource_open_v3(
         request->field_count > 8u ||
         (request->field_count != 0u && request->fields == NULL))
         return VXML_INVALID_ARGUMENT;
-    if (probe->expected_uri != NULL &&
-        (request->uri_size != probe->expected_uri_size ||
-         memcmp(
-             request->uri, probe->expected_uri,
-             request->uri_size) != 0))
+    const char *expected_uri = probe->expected_uri != NULL
+        ? probe->expected_uri : default_uri;
+    const size_t expected_uri_size = probe->expected_uri != NULL
+        ? probe->expected_uri_size : sizeof(default_uri) - 1u;
+    if (request->uri_size != expected_uri_size ||
+        memcmp(request->uri, expected_uri, request->uri_size) != 0)
         return VXML_INVALID_ARGUMENT;
-    ++probe->open_v3_calls;
-    probe->last_request_v3 = *request;
+    ++probe->open_calls;
+    probe->last_request = *request;
     for (index = 0u; index < request->field_count; ++index) {
         const vxml_cmeta_data_field_v1 *field =
             &request->fields[index];
@@ -1382,7 +1312,7 @@ static vxml_status cmeta_data_resource_open_v3(
         probe->last_fields[index].value =
             probe->last_values[index];
     }
-    probe->last_request_v3.fields =
+    probe->last_request.fields =
         request->field_count != 0u
             ? probe->last_fields : NULL;
     memset(out, 0, sizeof(*out));
@@ -1414,9 +1344,7 @@ cmeta_data_resource_adapter = {
     .abi_version = VXML_CMETA_DATA_RESOURCE_ADAPTER_ABI_V1,
     .struct_size = sizeof(vxml_cmeta_data_resource_adapter_v1),
     .open = cmeta_data_resource_open,
-    .close = cmeta_data_resource_close,
-    .open_v2 = cmeta_data_resource_open_v2,
-    .open_v3 = cmeta_data_resource_open_v3};
+    .close = cmeta_data_resource_close};
 
 typedef struct cmeta_data_fetch_audio_probe {
     bool skip;
@@ -9874,7 +9802,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("evaluates document data srcexpr at activation and snapshots ordered V3 namelist") {
+    it("evaluates document data srcexpr at activation and snapshots ordered namelist") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -9919,52 +9847,48 @@ spec("VoiceXML CMeta session execution") {
                 &session, &program, &options),
             VXML_OK);
         check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_v3_calls, (size_t)0u);
 
         memset(root.text.bytes, 'x', root.text.size);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_v3_calls, (size_t)1u);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(
-            probe.last_request_v3.method,
+            probe.last_request.method,
             VXML_SUBMIT_METHOD_POST);
         check_equal(
-            probe.last_request_v3.enctype,
+            probe.last_request.enctype,
             VXML_SUBMIT_ENCTYPE_URLENCODED);
-        check_equal(probe.last_request_v3.field_count, (size_t)2u);
+        check_equal(probe.last_request.field_count, (size_t)2u);
         check_equal(
-            probe.last_request_v3.fields[0].name_size,
+            probe.last_request.fields[0].name_size,
             sizeof("flag") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[0].name,
+                probe.last_request.fields[0].name,
                 "flag", sizeof("flag") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[0].value_size,
+            probe.last_request.fields[0].value_size,
             sizeof("true") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[0].value,
+                probe.last_request.fields[0].value,
                 "true", sizeof("true") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[1].name_size,
+            probe.last_request.fields[1].name_size,
             sizeof("other") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[1].name,
+                probe.last_request.fields[1].name,
                 "other", sizeof("other") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[1].value_size,
+            probe.last_request.fields[1].value_size,
             sizeof("5") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[1].value,
+                probe.last_request.fields[1].value,
                 "5", sizeof("5") - 1u),
             0);
 
@@ -9980,7 +9904,7 @@ spec("VoiceXML CMeta session execution") {
         session_text_destroy(&root.text);
     }
 
-    it("routes explicit data method get through V3 without legacy fallback") {
+    it("routes explicit data method GET through the canonical request") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -10012,17 +9936,13 @@ spec("VoiceXML CMeta session execution") {
                 &session, &program, &options),
             VXML_OK);
         check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_v3_calls, (size_t)0u);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_v3_calls, (size_t)1u);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(
-            probe.last_request_v3.method,
+            probe.last_request.method,
             VXML_SUBMIT_METHOD_GET);
-        check_equal(probe.last_request_v3.field_count, (size_t)0u);
+        check_equal(probe.last_request.field_count, (size_t)0u);
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
@@ -10126,8 +10046,6 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_start(&session),
             VXML_CLOSED);
         check_equal(probe.open_calls, (size_t)1u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_v3_calls, (size_t)0u);
         check_equal(probe.close_calls, (size_t)0u);
         committed =
             (const vxml_cmeta_session_root *)
@@ -10139,7 +10057,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("applies effective data fetch policy through V2 and brackets fetchaudio") {
+    it("applies effective data fetch policy and brackets fetchaudio") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -10181,8 +10099,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_init_cmeta(
                 &session, &program, &options),
             VXML_OK);
-        check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)1u);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_true(probe.last_request.has_timeout);
         check_equal(
@@ -10216,7 +10133,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("fails closed when effective data policy has no V2 provider entry") {
+    it("rejects a truncated data provider table before any acquisition") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -10238,10 +10155,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {(void *)(uintptr_t)1u};
 
-        legacy.struct_size =
-            offsetof(vxml_cmeta_data_resource_adapter_v1, close) +
-            sizeof(legacy.close);
-        legacy.open_v2 = NULL;
+        legacy.struct_size = sizeof(legacy) - 1u;
         options.data_resources = &legacy;
 
         check_equal(
@@ -10252,10 +10166,9 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             vxml_session_init_cmeta(
                 &session, &program, &options),
-            VXML_UNSUPPORTED_FEATURE);
+            VXML_INVALID_CONTRACT);
         check_null(session.impl);
         check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
         check_equal(probe.close_calls, (size_t)0u);
         check_equal(root.value, 3);
 
@@ -10302,72 +10215,68 @@ spec("VoiceXML CMeta session execution") {
                 &session, &program, &options),
             VXML_OK);
         check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_v3_calls, (size_t)0u);
 
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
             vxml_session_get_state(&session),
             VXML_SESSION_EXITED);
-        check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_v3_calls, (size_t)1u);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(
-            probe.last_request_v3.method,
+            probe.last_request.method,
             VXML_SUBMIT_METHOD_POST);
         check_equal(
-            probe.last_request_v3.enctype,
+            probe.last_request.enctype,
             VXML_SUBMIT_ENCTYPE_URLENCODED);
         check_equal(
-            probe.last_request_v3.field_count,
+            probe.last_request.field_count,
             (size_t)3u);
         check_equal(
-            probe.last_request_v3.fields[0].name_size,
+            probe.last_request.fields[0].name_size,
             sizeof("value") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[0].name,
+                probe.last_request.fields[0].name,
                 "value", sizeof("value") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[0].value_size,
+            probe.last_request.fields[0].value_size,
             sizeof("7") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[0].value,
+                probe.last_request.fields[0].value,
                 "7", sizeof("7") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[1].name_size,
+            probe.last_request.fields[1].name_size,
             sizeof("flag") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[1].name,
+                probe.last_request.fields[1].name,
                 "flag", sizeof("flag") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[1].value_size,
+            probe.last_request.fields[1].value_size,
             sizeof("true") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[1].value,
+                probe.last_request.fields[1].value,
                 "true", sizeof("true") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[2].name_size,
+            probe.last_request.fields[2].name_size,
             sizeof("text") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[2].name,
+                probe.last_request.fields[2].name,
                 "text", sizeof("text") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[2].value_size,
+            probe.last_request.fields[2].value_size,
             sizeof("dynamic.json") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[2].value,
+                probe.last_request.fields[2].value,
                 "dynamic.json",
                 sizeof("dynamic.json") - 1u),
             0);
@@ -10418,11 +10327,9 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_init_cmeta(
                 &session, &program, &options),
             VXML_OK);
-        check_equal(probe.open_v3_calls, (size_t)0u);
-        check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(probe.open_v3_calls, (size_t)1u);
         check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(
             vxml_session_cmeta_exit_at(
@@ -10474,27 +10381,25 @@ spec("VoiceXML CMeta session execution") {
                 &session, &program, &options),
             VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(probe.open_v3_calls, (size_t)1u);
-        check_equal(probe.open_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(
-            probe.last_request_v3.field_count,
+            probe.last_request.field_count,
             (size_t)1u);
         check_equal(
-            probe.last_request_v3.fields[0].name_size,
+            probe.last_request.fields[0].name_size,
             sizeof("value") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[0].name,
+                probe.last_request.fields[0].name,
                 "value", sizeof("value") - 1u),
             0);
         check_equal(
-            probe.last_request_v3.fields[0].value_size,
+            probe.last_request.fields[0].value_size,
             sizeof("4") - 1u);
         check_equal(
             memcmp(
-                probe.last_request_v3.fields[0].value,
+                probe.last_request.fields[0].value,
                 "4", sizeof("4") - 1u),
             0);
         check_equal(
@@ -10546,9 +10451,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             vxml_session_get_state(&session),
             VXML_SESSION_FAILED);
-        check_equal(probe.open_v3_calls, (size_t)1u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
-        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)0u);
         runtime = session_data(&session);
         committed = (const vxml_cmeta_session_root *)
@@ -10559,13 +10462,13 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             vxml_session_start(&session),
             VXML_INVALID_STATE);
-        check_equal(probe.open_v3_calls, (size_t)1u);
+        check_equal(probe.open_calls, (size_t)1u);
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
     }
 
-    it("fails dynamic data before provider admission when V3 is unavailable") {
+    it("rejects a missing required data open callback at session admission") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -10585,12 +10488,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
 
-        legacy.struct_size =
-            offsetof(
-                vxml_cmeta_data_resource_adapter_v1,
-                open_v2) +
-            sizeof(legacy.open_v2);
-        legacy.open_v3 = NULL;
+        legacy.open = NULL;
         options.data_resources = &legacy;
 
         check_equal(
@@ -10601,12 +10499,8 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             vxml_session_init_cmeta(
                 &session, &program, &options),
-            VXML_OK);
-        check_equal(
-            vxml_session_start(&session),
-            VXML_UNSUPPORTED_FEATURE);
-        check_equal(probe.open_v3_calls, (size_t)0u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
+            VXML_INVALID_CONTRACT);
+        check_null(session.impl);
         check_equal(probe.open_calls, (size_t)0u);
         check_equal(probe.close_calls, (size_t)0u);
 
@@ -10614,7 +10508,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("keeps explicit GET data requests on the V3 provider surface") {
+    it("projects explicit GET data requests without namelist fields") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -10643,16 +10537,14 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_init_cmeta(
                 &session, &program, &options),
             VXML_OK);
-        check_equal(probe.open_v3_calls, (size_t)0u);
-        check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(probe.open_v3_calls, (size_t)1u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
         check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(probe.open_calls, (size_t)1u);
         check_equal(
-            probe.last_request_v3.method,
+            probe.last_request.method,
             VXML_SUBMIT_METHOD_GET);
         check_equal(
-            probe.last_request_v3.field_count,
+            probe.last_request.field_count,
             (size_t)0u);
         check_equal(probe.close_calls, (size_t)1u);
 
@@ -10706,7 +10598,7 @@ spec("VoiceXML CMeta session execution") {
         }
     }
 
-    it("keeps fetchaudio SKIPPED independent from legacy V1 data fetch") {
+    it("keeps fetchaudio SKIPPED independent from ordinary data fetch") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -10722,18 +10614,11 @@ spec("VoiceXML CMeta session execution") {
             .payload_size = sizeof(payload) - 1u,
             .format = VXML_CMETA_DATA_JSON};
         cmeta_data_fetch_audio_probe audio = {.skip = true};
-        vxml_cmeta_data_resource_adapter_v1 legacy =
-            cmeta_data_resource_adapter;
         vxml_cmeta_session_options_v1 options =
             data_session_options(&root, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
 
-        legacy.struct_size =
-            offsetof(vxml_cmeta_data_resource_adapter_v1, close) +
-            sizeof(legacy.close);
-        legacy.open_v2 = NULL;
-        options.data_resources = &legacy;
         options.data_fetch_audio =
             &cmeta_data_fetch_audio_adapter;
         options.data_fetch_audio_user = &audio;
@@ -10750,7 +10635,6 @@ spec("VoiceXML CMeta session execution") {
         check_equal(audio.begin_calls, (size_t)1u);
         check_equal(audio.finish_calls, (size_t)0u);
         check_equal(probe.open_calls, (size_t)1u);
-        check_equal(probe.open_v2_calls, (size_t)0u);
         check_equal(probe.close_calls, (size_t)1u);
 
         vxml_session_destroy(&session);

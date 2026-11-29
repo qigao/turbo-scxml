@@ -53,9 +53,6 @@ static bool session_data_options_valid(
     const size_t tail_size =
         offsetof(vxml_cmeta_session_options_v1, max_data_owned_bytes) +
         sizeof(options->max_data_owned_bytes);
-    const size_t adapter_prefix_size =
-        offsetof(vxml_cmeta_data_resource_adapter_v1, close) +
-        sizeof(((vxml_cmeta_data_resource_adapter_v1 *)0)->close);
     const vxml_cmeta_data_resource_adapter_v1 *adapter;
     if (options == NULL || options->struct_size < tail_size ||
         options->max_data_bytes == 0u ||
@@ -64,7 +61,7 @@ static bool session_data_options_valid(
     adapter = options->data_resources;
     return adapter != NULL &&
         adapter->abi_version == VXML_CMETA_DATA_RESOURCE_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= adapter_prefix_size &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->open != NULL && adapter->close != NULL;
 }
 
@@ -4507,41 +4504,6 @@ static bool measure_external_data_scratch(
     return true;
 }
 
-static bool data_fetch_policy_requires_v2(
-    const vxml_cmeta_data_fetch_policy *policy) {
-    return policy != NULL &&
-        (policy->has_timeout ||
-         policy->fetch_hint !=
-             VXML_CMETA_DATA_FETCH_HINT_UNSPECIFIED ||
-         policy->has_max_age ||
-         policy->has_max_stale);
-}
-
-static bool data_adapter_has_open_v2(
-    const vxml_cmeta_data_resource_adapter_v1 *adapter) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_data_resource_adapter_v1, open_v2) +
-        sizeof(((vxml_cmeta_data_resource_adapter_v1 *)0)->open_v2);
-    return adapter != NULL &&
-        adapter->struct_size >= tail_size &&
-        adapter->open_v2 != NULL;
-}
-
-static bool data_adapter_has_open_v3(
-    const vxml_cmeta_data_resource_adapter_v1 *adapter) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_data_resource_adapter_v1, open_v3) +
-        sizeof(((vxml_cmeta_data_resource_adapter_v1 *)0)->open_v3);
-    return adapter != NULL &&
-        adapter->struct_size >= tail_size &&
-        adapter->open_v3 != NULL;
-}
-
-static bool data_row_requires_v3(
-    const vxml_cmeta_external_data_row *row) {
-    return row != NULL && row->request_v3;
-}
-
 static bool data_fetch_audio_adapter_valid(
     const vxml_cmeta_session_data *session) {
     const vxml_fetch_audio_adapter_v1 *adapter =
@@ -4836,9 +4798,7 @@ static vxml_status execute_external_data_row(
     const vxml_cmeta_data_field_v1 *fields = NULL;
     size_t field_count = 0u;
     vxml_cmeta_data_resource_v1 resource = {0};
-    vxml_cmeta_data_request_v2 request_v2 =
-        VXML_CMETA_DATA_REQUEST_V2_INIT;
-    vxml_cmeta_data_request_v3 request_v3 =
+    vxml_cmeta_data_request_v3 request =
         VXML_CMETA_DATA_REQUEST_V3_INIT;
     vxml_fetch_audio_ticket_v1 fetch_audio_ticket = {0};
     DataBindFormatReader format_reader =
@@ -4855,8 +4815,6 @@ static vxml_status execute_external_data_row(
     bool resource_open = false;
     bool reader_open = false;
     bool fetch_audio_started = false;
-    const bool requires_v3 =
-        data_row_requires_v3(row);
 
     if (session == NULL || program == NULL || row == NULL ||
         session->data_resources == NULL ||
@@ -4914,69 +4872,30 @@ static vxml_status execute_external_data_row(
         }
     }
 
-    if (requires_v3) {
-        if (!data_adapter_has_open_v3(
-                session->data_resources)) {
-            status = VXML_UNSUPPORTED_FEATURE;
-            goto settle;
-        }
-        request_v3.uri = uri;
-        request_v3.uri_size = uri_size;
-        request_v3.max_bytes = session->max_data_bytes;
-        request_v3.has_timeout =
-            row->fetch_policy.has_timeout;
-        request_v3.timeout_us =
-            row->fetch_policy.timeout_us;
-        request_v3.fetch_hint =
-            row->fetch_policy.fetch_hint;
-        request_v3.has_max_age =
-            row->fetch_policy.has_max_age;
-        request_v3.max_age_seconds =
-            row->fetch_policy.max_age_seconds;
-        request_v3.has_max_stale =
-            row->fetch_policy.has_max_stale;
-        request_v3.max_stale_seconds =
-            row->fetch_policy.max_stale_seconds;
-        request_v3.method = row->method;
-        request_v3.enctype = row->enctype;
-        request_v3.fields = fields;
-        request_v3.field_count = field_count;
-        status = session->data_resources->open_v3(
-            session->data_resource_user,
-            &request_v3, &resource);
-    } else if (data_fetch_policy_requires_v2(
-                   &row->fetch_policy)) {
-        if (!data_adapter_has_open_v2(
-                session->data_resources)) {
-            status = VXML_UNSUPPORTED_FEATURE;
-            goto settle;
-        }
-        request_v2.uri = uri;
-        request_v2.uri_size = uri_size;
-        request_v2.max_bytes = session->max_data_bytes;
-        request_v2.has_timeout =
-            row->fetch_policy.has_timeout;
-        request_v2.timeout_us =
-            row->fetch_policy.timeout_us;
-        request_v2.fetch_hint =
-            row->fetch_policy.fetch_hint;
-        request_v2.has_max_age =
-            row->fetch_policy.has_max_age;
-        request_v2.max_age_seconds =
-            row->fetch_policy.max_age_seconds;
-        request_v2.has_max_stale =
-            row->fetch_policy.has_max_stale;
-        request_v2.max_stale_seconds =
-            row->fetch_policy.max_stale_seconds;
-        status = session->data_resources->open_v2(
-            session->data_resource_user,
-            &request_v2, &resource);
-    } else {
-        status = session->data_resources->open(
-            session->data_resource_user,
-            uri, uri_size,
-            session->max_data_bytes, &resource);
-    }
+    request.uri = uri;
+    request.uri_size = uri_size;
+    request.max_bytes = session->max_data_bytes;
+    request.has_timeout =
+        row->fetch_policy.has_timeout;
+    request.timeout_us =
+        row->fetch_policy.timeout_us;
+    request.fetch_hint =
+        row->fetch_policy.fetch_hint;
+    request.has_max_age =
+        row->fetch_policy.has_max_age;
+    request.max_age_seconds =
+        row->fetch_policy.max_age_seconds;
+    request.has_max_stale =
+        row->fetch_policy.has_max_stale;
+    request.max_stale_seconds =
+        row->fetch_policy.max_stale_seconds;
+    request.method = row->method;
+    request.enctype = row->enctype;
+    request.fields = fields;
+    request.field_count = field_count;
+    status = session->data_resources->open(
+        session->data_resource_user,
+        &request, &resource);
     if (status != VXML_OK)
         goto settle;
     resource_open = true;

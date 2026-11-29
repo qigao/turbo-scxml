@@ -81,7 +81,7 @@ typedef struct vxml_quickjs_compile_options_v1 {
  * Runtime options for one VoiceXML QuickJS session.
  *
  * External-script execution remains an explicit handoff API. The optional
- * no-DOM <data> profile supplies only the neutral V3 resource provider and hard
+ * no-DOM <data> profile supplies only the neutral data resource provider and hard
  * request bounds; response bytes are discarded after exact settlement.
  */
 typedef struct vxml_quickjs_session_options_v1 {
