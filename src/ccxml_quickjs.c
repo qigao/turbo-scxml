@@ -1,13 +1,14 @@
 #include <ccxml/quickjs.h>
 
+#include "ccxml_internal.h"
 #include "quickjs_sandbox.h"
 #include "quickjs_cmeta_bridge.h"
 #include <core/tstr.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* One global event$ binding plus name and three optional identity fields. */
-enum { CCXML_EVENT_PROPERTY_COUNT = 5u };
+/* event$ binding, name, three optional identity fields and values. */
+enum { CCXML_EVENT_PROPERTY_COUNT = 6u };
 
 typedef struct ccxml_quickjs_impl {
     ccxml_cmeta_datamodel state;
@@ -99,6 +100,77 @@ static bool set_event_field(JSContext *context, JSValueConst object,
     return JS_SetPropertyStr(context, object, key, value) >= 0;
 }
 
+/* Like the CMeta bridge, expose integers as exact ECMAScript Numbers or
+ * reject them, never round or stringify a typed result. */
+static JSValue import_result_value(JSContext *context,
+    const vxml_cmeta_value_view *value, size_t string_limit) {
+    switch (value->kind) {
+    case VXML_CMETA_VALUE_UNDEFINED:
+        return JS_UNDEFINED;
+    case VXML_CMETA_VALUE_BOOL:
+        return JS_NewBool(context, value->data.boolean);
+    case VXML_CMETA_VALUE_SINT:
+        if (value->data.sint >= -INT64_C(9007199254740991) &&
+            value->data.sint <= INT64_C(9007199254740991))
+            return JS_NewFloat64(context, (double)value->data.sint);
+        break;
+    case VXML_CMETA_VALUE_UINT:
+        if (value->data.uint_value <= UINT64_C(9007199254740991))
+            return JS_NewFloat64(context, (double)value->data.uint_value);
+        break;
+    case VXML_CMETA_VALUE_FLOAT:
+        return JS_NewFloat64(context, value->data.number);
+    case VXML_CMETA_VALUE_STRING:
+        if (value->data.string.size <= string_limit &&
+            (value->data.string.size == 0u || value->data.string.data != NULL))
+            return JS_NewStringLen(context,
+                value->data.string.size != 0u ? value->data.string.data : "",
+                value->data.string.size);
+        break;
+    default:
+        break;
+    }
+    return JS_ThrowTypeError(context, "invalid or unrepresentable dialog result");
+}
+
+static JSValue import_event_result(JSContext *context,
+    const vxml_exit_result_view *result, size_t string_limit) {
+    if (result->kind == VXML_CMETA_EXIT_EMPTY) return JS_UNDEFINED;
+    if (result->kind == VXML_CMETA_EXIT_EXPRESSION)
+        return import_result_value(context, &result->entries[0].value, string_limit);
+    JSValue object = JS_NewObjectProto(context, JS_NULL);
+    if (JS_IsException(object)) return object;
+    for (size_t index = 0u; index < result->count; ++index) {
+        const vxml_cmeta_exit_entry *entry = &result->entries[index];
+        JSAtom key;
+        JSValue value;
+        if (entry->name.size == 0u ||
+            !event_view_valid(entry->name.data, entry->name.size, string_limit)) {
+            JS_FreeValue(context, object);
+            return JS_ThrowTypeError(context, "invalid dialog result name");
+        }
+        key = JS_NewAtomLen(context, entry->name.data, entry->name.size);
+        if (key == JS_ATOM_NULL) {
+            JS_FreeValue(context, object);
+            return JS_EXCEPTION;
+        }
+        value = import_result_value(context, &entry->value, string_limit);
+        if (JS_IsException(value)) {
+            JS_FreeAtom(context, key);
+            JS_FreeValue(context, object);
+            return value;
+        }
+        const int status = JS_DefinePropertyValue(context, object, key, value,
+            JS_PROP_ENUMERABLE | JS_PROP_THROW);
+        JS_FreeAtom(context, key);
+        if (status < 0) {
+            JS_FreeValue(context, object);
+            return JS_EXCEPTION;
+        }
+    }
+    return object;
+}
+
 static quickjs_sandbox_status prepare_context(
     ccxml_quickjs_impl *impl, const ccxml_event *event) {
     quickjs_cmeta_bridge bridge = {0};
@@ -110,7 +182,8 @@ static quickjs_sandbox_status prepare_context(
     if (status != QUICKJS_SANDBOX_OK) return status;
     if (!quickjs_cmeta_bridge_init(&bridge, &impl->runtime, impl->root,
         &impl->conversion)) return QUICKJS_SANDBOX_INVALID_ARGUMENT;
-    bridge.properties = CCXML_EVENT_PROPERTY_COUNT;
+    bridge.properties = CCXML_EVENT_PROPERTY_COUNT +
+        (event->result.kind == VXML_CMETA_EXIT_NAMELIST ? event->result.count : 0u);
     if (!quickjs_cmeta_import_root(&bridge, impl->object))
         return quickjs_sandbox_exception(&impl->runtime, NULL, 0u);
     context = impl->runtime.context;
@@ -124,6 +197,13 @@ static quickjs_sandbox_status prepare_context(
             event->conference_id_size) &&
         set_event_field(context, current, "dialogid", event->dialog_id,
             event->dialog_id_size);
+    if (ok) {
+        JSValue values = import_event_result(context, &event->result,
+            impl->conversion.max_string_bytes);
+        ok = !JS_IsException(values) &&
+            JS_DefinePropertyValueStr(context, current, "values", values,
+                JS_PROP_ENUMERABLE) >= 0;
+    }
     if (ok) {
         ok = JS_DefinePropertyValueStr(context, global, "event$", current,
             JS_PROP_ENUMERABLE) >= 0;
@@ -153,7 +233,15 @@ static scxml_adapter_status evaluate_expression(
         !event_view_valid(event->conference_id, event->conference_id_size,
             impl->conversion.max_string_bytes) ||
         !event_view_valid(event->dialog_id, event->dialog_id_size,
-            impl->conversion.max_string_bytes)) return SCXML_ADAPTER_INVALID_CONTRACT;
+            impl->conversion.max_string_bytes) ||
+        !ccxml_event_result_shape_valid(event)) return SCXML_ADAPTER_INVALID_CONTRACT;
+    if (event->result.kind == VXML_CMETA_EXIT_NAMELIST &&
+        (event->result.count > impl->conversion.max_properties - CCXML_EVENT_PROPERTY_COUNT ||
+         impl->conversion.max_conversion_depth < 3u))
+        return map_status(QUICKJS_SANDBOX_LIMIT_EXCEEDED, error);
+    if (event->result.kind == VXML_CMETA_EXIT_EXPRESSION &&
+        impl->conversion.max_conversion_depth < 2u)
+        return map_status(QUICKJS_SANDBOX_LIMIT_EXCEEDED, error);
     owns_deadline = quickjs_sandbox_deadline_begin(&impl->runtime,
         impl->runtime.options.max_eval_milliseconds);
     status = prepare_context(impl, event);

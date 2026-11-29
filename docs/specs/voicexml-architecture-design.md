@@ -759,12 +759,19 @@ expression profile admits the CCXML-only identity fields `event$.dialogid`,
 `event$.connectionid` and `event$.conferenceid` without extending SCXML's
 `_event` surface. QuickJS represents absent IDs as undefined; native typed
 string reads of absent IDs fail explicitly. The bounded owner-local inbox
-copies manager event identity before returning and dispatches after manager
-progress. The two-dialog test uses the same connection and completes the
-dialogs in reverse order. See [CCXML 1.0 §7.3](https://www.w3.org/TR/ccxml/#Events)
-and #353. VoiceXML exit data still remains at its Session owner; typed
-`dialog.exit` values and the standard named exit-variable handoff are not
-implemented by this identity slice.
+copies manager event identity and the bounded typed result before returning
+and dispatches after manager progress. The two-dialog test uses the same
+connection, completes the dialogs in reverse order, and requires different
+numeric values in the actual CCXML transition conditions. A normal hangup
+test consumes a named result after repeated FULL publication. See
+[CCXML 1.0 §7.3](https://www.w3.org/TR/ccxml/#Events), Appendix D.7 and #353.
+QuickJS now projects scalar exit expressions as `event$.values` and namelists
+as a null-prototype object at `event$.values`. Named entries preserve their
+exact key bytes (including qualified names accessible through brackets).
+Absent results and explicit undefined project to undefined. All result
+properties share the existing conversion budget; integers outside the exact
+ECMAScript Number range fail rather than round. Native CMeta typed result
+expression admission remains a separate slice.
 
 Rejected alternatives are a second JavaScript FIA, which would duplicate the
 state machine and media ownership, and an unconditional QuickJS dependency in

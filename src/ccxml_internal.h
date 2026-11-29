@@ -213,6 +213,9 @@ struct ccxml_transition_binding {
 
 extern const cmeta_type_desc ccxml_event_cmeta_type;
 
+/* Common envelope admission, before profile-specific bounded conversion. */
+bool ccxml_event_result_shape_valid(const ccxml_event *event);
+
 bool ccxml_send_event_name_valid(const char *name, size_t name_size);
 
 scxml_adapter_status ccxml_cmeta_compile_foreach_scope(

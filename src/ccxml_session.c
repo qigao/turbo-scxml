@@ -2348,6 +2348,21 @@ static ccxml_status map_mailbox_status(cflow_mailbox_status status) {
     }
 }
 
+bool ccxml_event_result_shape_valid(const ccxml_event *event) {
+    const vxml_exit_result_view *result = &event->result;
+    if (result->kind == VXML_CMETA_EXIT_EMPTY) return result->count == 0u;
+    if (event->name == NULL ||
+        event->name_size != sizeof("dialog.exit") - 1u ||
+        memcmp(event->name, "dialog.exit", sizeof("dialog.exit") - 1u) != 0 ||
+        result->entries == NULL)
+        return false;
+    if (result->kind == VXML_CMETA_EXIT_EXPRESSION)
+        return result->count == 1u &&
+            result->entries[0].name.data == NULL &&
+            result->entries[0].name.size == 0u;
+    return result->kind == VXML_CMETA_EXIT_NAMELIST && result->count != 0u;
+}
+
 ccxml_status ccxml_session_dispatch(
     ccxml_session *session, const ccxml_event *event) {
     ccxml_session_impl *impl = session != NULL
@@ -2361,7 +2376,8 @@ ccxml_status ccxml_session_dispatch(
         (event->connection_id == NULL && event->connection_id_size != 0u) ||
         (event->dialog_id_size != 0u &&
          (event->dialog_id == NULL ||
-          memchr(event->dialog_id, '\0', event->dialog_id_size) != NULL))) {
+          memchr(event->dialog_id, '\0', event->dialog_id_size) != NULL)) ||
+        !ccxml_event_result_shape_valid(event)) {
         return CCXML_INVALID_ARGUMENT;
     }
     if (impl->closed || impl->terminated) return CCXML_CLOSED;

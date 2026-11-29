@@ -317,10 +317,13 @@ unnamed typed value (including explicit undefined); NAMELIST contains named
 typed entries. Name and string bytes are borrowed, not NUL-terminated by
 contract. The sink copies any retained data before ACCEPTED. FULL does not
 advance the Session or invalidate the snapshot; close releases the pending
-row. Non-exit and failed events have no result. CCXML expression projection
-is the next stage: CCXML 1.0 Appendix D.7 specifies `event$.values` for expr
-and `event$.values.<name>` for namelist. Immediate termination remains
-unsupported.
+row. Non-exit and failed events have no result. The canonical `ccxml_event`
+uses this same borrowed result view. CCXML QuickJS follows CCXML 1.0 Appendix
+D.7: `event$.values` for expr and `event$.values.<name>` for namelist.
+The synchronous dispatch does not retain result bytes; an owner-local inbox
+must copy them before accepting the manager Event. No second event transport
+or result allocation is introduced by the CCXML adapter. Native typed CMeta
+result expression admission remains the next slice.
 
 Immediate termination is not part of the current manager contract. Normal
 termination quiesces external producers before dispatching hangup and closing

@@ -346,8 +346,7 @@ static void tick(dialog_probe *probe) {
     check_equal(vxml_dialog_manager_run_ready(&probe->manager, 1u, &processed), VXML_DIALOG_MANAGER_OK);
     check_equal(processed, (size_t)1u);
 }
-static void complete(collect_probe *probe) {
-    static const int value = 7;
+static void complete(collect_probe *probe, int value) {
     vxml_cmeta_collect_result_slot_v1 completion_slot = {
         .name = {"value", sizeof("value") - 1u},
         .data = &cmeta_data_int,
@@ -362,11 +361,17 @@ static void complete(collect_probe *probe) {
 }
 
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
-typedef struct language_state { tstr id; tstr second_id; int count; } language_state;
+typedef struct language_state {
+    tstr id; tstr second_id; int count;
+    int expected_first, expected_second, named_result;
+} language_state;
 cmeta_reflect_value(language_state, "test.dialog.language",
     cmeta_data_field(tstr, id, CMETA_TSTR_DATA_REF, CMETA_TSTR_TYPE_REF)
     cmeta_data_field(tstr, second_id, CMETA_TSTR_DATA_REF, CMETA_TSTR_TYPE_REF)
     cmeta_field(int, count)
+    cmeta_field(int, expected_first)
+    cmeta_field(int, expected_second)
+    cmeta_field(int, named_result)
 );
 typedef struct language_probe {
     dialog_probe *owner;
@@ -375,6 +380,9 @@ typedef struct language_probe {
     ccxml_program program;
     ccxml_session session;
     tstr name, dialog_id, connection_id;
+    vxml_cmeta_exit_entry result_entry;
+    char result_name[32];
+    vxml_exit_result_view result;
     vxml_status voice_status;
     size_t published, received;
     bool pending, full;
@@ -385,9 +393,11 @@ static void language_release_event(language_probe *probe) {
     tstr_free(probe->dialog_id);
     tstr_free(probe->connection_id);
     probe->name = probe->dialog_id = probe->connection_id = NULL;
+    probe->result = (vxml_exit_result_view){0};
+    probe->result_entry = (vxml_cmeta_exit_entry){0};
     probe->pending = false;
 }
-/* Test-local single-owner inbox, one event with three bounded owned strings.
+/* Test-local single-owner inbox: identity strings and one owned typed result.
  * FULL publishes nothing. Dispatch occurs only after run_ready returns, never
  * by reentering the manager from its sink. Teardown releases an unconsumed row. */
 static vxml_dialog_event_sink_status language_publish(void *user, const vxml_dialog_event_v1 *event) {
@@ -403,6 +413,22 @@ static vxml_dialog_event_sink_status language_publish(void *user, const vxml_dia
     if (probe->name == NULL || probe->dialog_id == NULL || probe->connection_id == NULL) {
         language_release_event(probe);
         return VXML_DIALOG_EVENT_CLOSED;
+    }
+    if (event->result.kind != VXML_CMETA_EXIT_EMPTY) {
+        /* These witnesses return one integer, including a named integer on
+           hangup. Copy the name and value before the manager releases Session. */
+        check_equal(event->result.count, (size_t)1u);
+        const vxml_cmeta_exit_entry *entry = &event->result.entries[0];
+        check_equal(entry->value.kind, VXML_CMETA_VALUE_SINT);
+        probe->result_entry.value = entry->value;
+        if (event->result.kind == VXML_CMETA_EXIT_NAMELIST) {
+            check_less(entry->name.size, sizeof(probe->result_name));
+            memcpy(probe->result_name, entry->name.data, entry->name.size);
+            probe->result_entry.name = (vxml_cmeta_name_view){
+                probe->result_name, entry->name.size};
+        }
+        probe->result = (vxml_exit_result_view){
+            event->result.kind, &probe->result_entry, 1u};
     }
     probe->voice_status = event->voice_status;
     probe->pending = true;
@@ -440,7 +466,10 @@ static void language_init(language_probe *language, dialog_probe *probe,
         "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
         "<transition event='dialog.exit' cond=\"event$.name === 'dialog.exit' "
         "&amp;&amp; event$.connectionid === 'call' "
-        "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
+        "&amp;&amp; ((event$.dialogid === id &amp;&amp; "
+        "(named_result ? event$.values.value === expected_first : event$.values === expected_first)) "
+        "|| (event$.dialogid === second_id &amp;&amp; event$.values === expected_second))\">"
+        "<accept/></transition>"
         "<transition event='error.dialog.start' cond=\"event$.name === 'error.dialog.start' "
         "&amp;&amp; event$.connectionid === 'call' "
         "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
@@ -451,6 +480,8 @@ static void language_init(language_probe *language, dialog_probe *probe,
     config->upstream_user = language;
     check_equal(vxml_dialog_manager_init_v4(&probe->manager, config), VXML_DIALOG_MANAGER_OK);
     language->state.count = 7;
+    language->state.expected_first = 49;
+    language->state.expected_second = 81;
     ccxml_quickjs_datamodel_config_v1 datamodel = ccxml_quickjs_default_datamodel_config();
     datamodel.state_config.root = cmeta_reflected_data(language_state);
     datamodel.state_config.state = &language->state;
@@ -478,7 +509,8 @@ static void language_receive(language_probe *probe, const char *name,
     check_equal(probe->voice_status, status);
     const ccxml_event event = {.name = probe->name, .name_size = tstr_len(probe->name),
         .connection_id = probe->connection_id, .connection_id_size = tstr_len(probe->connection_id),
-        .dialog_id = probe->dialog_id, .dialog_id_size = tstr_len(probe->dialog_id)};
+        .dialog_id = probe->dialog_id, .dialog_id_size = tstr_len(probe->dialog_id),
+        .result = probe->result};
     const size_t received = probe->received;
     check_equal(ccxml_session_dispatch(&probe->session, &event), CCXML_OK);
     check_equal(probe->received, received + 1u);
@@ -547,7 +579,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         tick(&probe);
         check_equal(language.published, (size_t)1u);
         check_equal(probe.script_opens, (size_t)0u);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         language.full = true;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
         const size_t progress_calls = probe.collect[0].progress_calls;
@@ -574,8 +606,9 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
             "<catch event='error.badfetch'><script>value = 13;</script><exit expr='value'/></catch>"
             "</field></form></vxml>";
         probe.script_status = VXML_SCRIPT_RESOURCE_PROVIDER_ERROR;
+        language.state.expected_first = 13;
         language_collect(&language, &probe);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         tick(&probe);
         language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
         check_equal(probe.last_exit_value, (int64_t)13);
@@ -586,7 +619,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
     it("routes an unhandled JavaScript failure to the CCXML error transition") {
         probe.script = "throw new Error('failed');";
         language_collect(&language, &probe);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         tick(&probe);
         language_receive(&language, "error.dialog.start", VXML_SEMANTIC_ERROR, language.state.id);
         check_equal(probe.script_opens, (size_t)1u);
@@ -598,6 +631,8 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
             "<form><field name='value'><grammar type='application/srgs+xml' src='a'/></field>"
             "<catch event='connection.disconnect.hangup'><assign name='value' expr='23'/>"
             "<exit namelist='value'/></catch></form></vxml>";
+        language.state.named_result = 1;
+        language.state.expected_first = 23;
         language_collect(&language, &probe);
         language_dispatch(&language, "stop");
         check_equal(probe.collect[0].barriers, (size_t)0u);
@@ -623,7 +658,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         tick(&probe);
         check_true(language.pending);
         tick(&probe);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         size_t processed = 0u;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
         check_equal(language.published, (size_t)1u);
@@ -657,15 +692,17 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         check_equal(ccxml_session_dispatch(&language.session, &foreign), CCXML_OK);
         check_equal(language.received, (size_t)2u);
 
-        complete(&probe.collect[1]);
+        complete(&probe.collect[1], 9);
         tick(&probe); /* first dialog still awaits its own terminal */
         tick(&probe);
         language_receive(&language, "dialog.exit", VXML_OK, language.state.second_id);
+        check_equal(probe.last_exit_value, (int64_t)81);
         check_equal(probe.collect[0].barriers, (size_t)0u);
         check_equal(probe.collect[1].barriers, (size_t)1u);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         tick(&probe);
         language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
+        check_equal(probe.last_exit_value, (int64_t)49);
         check_equal(language.published, (size_t)4u);
         check_equal(language.received, (size_t)4u);
         check_equal(probe.script_opens, (size_t)2u);
@@ -723,7 +760,7 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].commits, (size_t)1u);
         tick(&probe);
         check_equal(probe.event_count, (size_t)1u);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         probe.full = true;
         size_t processed = 0u;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
@@ -750,7 +787,7 @@ spec("DialogManager asynchronous CMeta ownership") {
         start_dialog(&probe); tick(&probe);
         check_equal(probe.inits, (size_t)2u);
         tick(&probe); tick(&probe);
-        complete(&probe.collect[1]);
+        complete(&probe.collect[1], 7);
         tick(&probe); tick(&probe);
         check_equal(probe.events[2], "dialog.exit");
         check_equal(probe.collect[0].barriers, (size_t)0u);
@@ -787,7 +824,7 @@ spec("DialogManager asynchronous CMeta ownership") {
             "<form><block><exit/></block></form></vxml>";
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         tick(&probe);
         check_equal(probe.inits, (size_t)2u);
         check_equal(probe.event_count, (size_t)2u);
@@ -834,7 +871,7 @@ spec("DialogManager asynchronous CMeta ownership") {
             "</field></form></vxml>";
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         probe.full = true;
         size_t processed = 0u;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
@@ -859,7 +896,7 @@ spec("DialogManager asynchronous CMeta ownership") {
             "<filled><script src='scripts/filled.js'/><exit expr='value'/></filled></field></form></vxml>";
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         probe.full = true;
         size_t processed = 0u;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
@@ -884,7 +921,7 @@ spec("DialogManager asynchronous CMeta ownership") {
             "<form><script src='scripts/second.js'/><block><exit expr='value'/></block></form></vxml>";
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
-        complete(&probe.collect[0]);
+        complete(&probe.collect[0], 7);
         tick(&probe);
         check_equal(probe.inits, (size_t)2u);
         check_equal(probe.script_opens, (size_t)2u);
@@ -930,7 +967,7 @@ spec("DialogManager asynchronous CMeta ownership") {
         submit.submit_user = &probe;
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &submit), VXML_DIALOG_MANAGER_OK);
         start_dialog(&probe); tick(&probe); tick(&probe);
-        complete(&probe.collect[0]); tick(&probe);
+        complete(&probe.collect[0], 7); tick(&probe);
         check_equal(probe.event_count, (size_t)2u);
         check_equal(probe.statuses[1], VXML_OK);
         check_equal(probe.inits, (size_t)2u);
