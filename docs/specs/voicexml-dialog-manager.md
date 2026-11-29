@@ -153,16 +153,25 @@ and its configured limits remain with the existing language runtime.
 `vxml_data_resource_provider` Interface with one exact V3 request `open` and
 `close`. Bind the selected provider with
 `vxml_component_data_resource_provider_bind()`, then pass its adapter/user
-to the existing VoiceXML CMeta or QuickJS data-resource options. Each call
-uses precisely its requested version: explicit zero timeout, fetch hint,
-max age/stale, method, enctype and ordered fields are preserved. Unsupported
-policy is a provider error, never a retry with a weaker version.
+to the existing VoiceXML CMeta or QuickJS data-resource options. The one
+exact request preserves explicit zero timeout, fetch hint, max age/stale,
+method, enctype and ordered fields. Unsupported policy is a provider error,
+never a retry with a weaker request.
 
 The binding holds one scope pin and at most one upstream resource lease.
 The existing language runtime retains ownership of parsing, native state,
 fetch-audio, execution and request budgets. No extra cache or transport is
 introduced. Retire borrowers and close accepted leases before binding
 destruction and scope release.
+
+The static Component regression exercises a real CMeta Session initialized
+before generation publication but activated afterward. Each generation has
+its own provider instance and observes only its own POST namelist and policy;
+a held old-generation resource prevents binding destruction and scope drain.
+After its Session and lease retire, the old generation drains while the
+new generation continues to serve a policy-aware preloaded GET. The owner
+keeps borrowed bindings alive; a Session does not create a second scope pin.
+No module loader or alternate resource API is involved.
 
 ## Progress
 

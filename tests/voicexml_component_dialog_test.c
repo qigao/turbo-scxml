@@ -2,9 +2,17 @@
 #include <voicexml/dialog_manager.h>
 #include <voicexml/document_store.h>
 #include <voicexml/component_resource.h>
+#ifdef VXML_COMPONENT_TEST_CMETA
+#include <voicexml/cmeta.h>
+#endif
 #ifdef VXML_COMPONENT_TEST_QUICKJS
 #include <voicexml/quickjs.h>
+#endif
+#ifdef VXML_COMPONENT_TEST_QUICKJS
 #include <cmeta/data_reflect.h>
+#endif
+#ifdef VXML_COMPONENT_TEST_CMETA
+#include <stddef.h>
 #endif
 #include <cflow/actor.h>
 #include <core/clock.h>
@@ -203,6 +211,57 @@ cmeta_reflect_value(voice_component_data_state,
     "test.voicexml.component.request-state",
     cmeta_field(int, value)
 );
+#endif
+
+#ifdef VXML_COMPONENT_TEST_CMETA
+/* The native CMeta transaction profile requires explicit native copy/destroy
+ * traits. QuickJS's fieldwise reflected value above is a different contract. */
+typedef struct voice_component_native_data_state {
+    int value;
+} voice_component_native_data_state;
+
+static const cmeta_type_identity voice_native_data_identity =
+    CMETA_TYPE_ID_ATOM_INIT("test.voicexml.component.native-data.state");
+static const cmeta_type_traits voice_native_data_traits = {
+    .flags = CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY
+};
+static const cmeta_type_desc voice_native_data_type = {
+    .name = "voice_component_native_data_state",
+    .size = sizeof(voice_component_native_data_state),
+    .align = _Alignof(voice_component_native_data_state),
+    .kind = CMETA_T_OBJECT,
+    .traits = &voice_native_data_traits,
+    .identity = &voice_native_data_identity
+};
+static const cmeta_field_desc voice_native_data_layout_fields[] = {
+    {"value", "int", offsetof(voice_component_native_data_state, value),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
+};
+static const cmeta_struct_desc voice_native_data_layout = {
+    .name = "voice_component_native_data_state",
+    .size = sizeof(voice_component_native_data_state),
+    .align = _Alignof(voice_component_native_data_state),
+    .fields = voice_native_data_layout_fields,
+    .field_count = 1u
+};
+static const cmeta_data_field_desc voice_native_data_fields[] = {
+    {"test.voicexml.component.native-data.value", "value",
+     offsetof(voice_component_native_data_state, value), &cmeta_data_int}
+};
+static const cmeta_data_struct_shape voice_native_data_shape = {
+    .layout = &voice_native_data_layout,
+    .fields = voice_native_data_fields,
+    .field_count = 1u
+};
+static const cmeta_data_desc voice_native_data_desc = {
+    .struct_size = sizeof(cmeta_data_desc),
+    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .stable_id = "test.voicexml.component.native-data",
+    .display_name = "VoiceXML static Component native data state",
+    .kind = CMETA_DATA_STRUCT,
+    .storage_type = &voice_native_data_type,
+    .shape = &voice_native_data_shape
+};
 #endif
 
 static cmeta_status voice_component_project(
@@ -1568,6 +1627,202 @@ spec("VoiceXML/CCXML Component resource generation") {
                     SALTS_SERVICE_HOST_OK);
         check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
     }
+
+#ifdef VXML_COMPONENT_TEST_CMETA
+    it("keeps real CMeta data Sessions and leases on their static Provider generation") {
+        static const char post_document[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<data name='value' src='component.json' method='post' namelist='value' "
+            "enctype='application/x-www-form-urlencoded' fetchtimeout='1s' "
+            "fetchhint='safe' maxage='3' maxstale='9'/>"
+            "<form><block><exit expr='value'/></block></form></vxml>";
+        static const char policy_document[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<data name='value' src='component.json' fetchtimeout='1s' "
+            "fetchhint='safe' maxage='3' maxstale='9'/>"
+            "<form><block><exit expr='value'/></block></form></vxml>";
+        static const char uri[] = "component.json";
+        const char *bodies[] = {"100", "200"};
+        const voice_component_native_data_state initial[] = {{7}, {8}};
+        voice_resource_state states[2] = {{0}, {0}};
+        voice_generation generations[2] = {{0}, {0}};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_component_scope scopes[2] = {{0}, {0}};
+        vxml_component_data_resource_provider bindings[2] = {{0}, {0}};
+        vxml_program program = {0}, policy_program = {0};
+        vxml_session sessions[2] = {{0}, {0}}, policy_session = {0};
+        vxml_cmeta_value_view value = {0};
+        vxml_cmeta_data_resource_v1 held = {0};
+        vxml_cmeta_data_request_v3 request = VXML_CMETA_DATA_REQUEST_V3_INIT;
+        const vxml_cmeta_data_resource_adapter_v1 *old_adapter;
+        const vxml_cmeta_compile_options_v1 compile = {
+            .abi_version = VXML_CMETA_COMPILE_OPTIONS_ABI_V1,
+            .struct_size = sizeof(vxml_cmeta_compile_options_v1),
+            .root = &voice_native_data_desc,
+            .max_expression_bytes = 1024u,
+            .max_expression_instructions = 256u,
+            .max_expression_operands = 32u,
+            .max_expression_depth = 16u,
+            .max_path_depth = 8u,
+            .max_literal_bytes = 1024u,
+            .max_string_bytes = 1024u,
+            .max_scope_slots = 32u,
+            .max_scope_storage_bytes = 4096u,
+            .max_conditional_depth = 8u,
+            .max_external_data_resources = 4u,
+            .max_data_uri_bytes = 128u,
+            .max_data_bind_depth = 16u,
+            .max_data_bind_items = 128u,
+            .max_data_namelist_fields = 8u,
+            .max_data_request_value_bytes = 512u
+        };
+        vxml_cmeta_session_options_v1 options = {
+            .abi_version = VXML_CMETA_SESSION_OPTIONS_ABI_V1,
+            .struct_size = sizeof(vxml_cmeta_session_options_v1),
+            .max_transaction_bytes = 4096u,
+            .max_execution_steps = 32u,
+            .max_data_bytes = 1024u,
+            .max_data_owned_bytes = 1024u
+        };
+
+        for (size_t i = 0u; i < 2u; ++i) {
+            voice_resource_init(&states[i], (int)i, uri);
+            states[i].body = bodies[i];
+            states[i].body_size = 3u;
+            check_equal(voice_generation_build(
+                &generations[i], &states[i], UINT64_C(81) + (uint64_t)i),
+                SALTS_SERVICE_HOST_OK);
+        }
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &generations[0].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(scxml_component_scope_acquire(&scopes[0], &runtime), SCXML_COMPONENT_OK);
+        check_equal(vxml_component_data_resource_provider_bind(
+            &bindings[0], &scopes[0], VOICE_STATIC_COMPONENT, UINT64_C(0)), SCXML_COMPONENT_OK);
+
+        /* POST is evaluated at activation. The owner keeps the original
+           binding alive until this Session has been destroyed. */
+        check_equal(vxml_compile_cmeta(post_document, sizeof(post_document) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        options.initial_root = &initial[0];
+        options.data_resources = vxml_component_data_resource_provider_adapter(&bindings[0]);
+        options.data_resource_user = vxml_component_data_resource_provider_user(&bindings[0]);
+        check_equal(vxml_session_init_cmeta(&sessions[0], &program, &options), VXML_OK);
+        check_equal(states[0].data_calls, (size_t)0u);
+
+        request.uri = uri;
+        request.uri_size = sizeof(uri) - 1u;
+        request.max_bytes = 3u;
+        request.has_timeout = true;
+        request.timeout_us = UINT64_C(1000000);
+        request.fetch_hint = VXML_CMETA_DATA_FETCH_HINT_SAFE;
+        request.has_max_age = true;
+        request.max_age_seconds = UINT64_C(3);
+        request.has_max_stale = true;
+        request.max_stale_seconds = UINT64_C(9);
+        old_adapter = options.data_resources;
+        check_equal(old_adapter->open(&bindings[0], &request, &held), VXML_OK);
+        check_equal(held.size, (size_t)3u);
+        check_true(memcmp(held.data, "100", 3u) == 0);
+        check_equal(states[0].outstanding, (size_t)1u);
+
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &generations[1].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_true(previous == &generations[0].generation);
+        check_equal(salts_service_host_generation_drain(&runtime, &generations[0].generation),
+                    SALTS_SERVICE_HOST_BUSY);
+        check_equal(vxml_component_data_resource_provider_destroy(&bindings[0]),
+                    SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_scope_release(&scopes[0]), SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_scope_acquire(&scopes[1], &runtime), SCXML_COMPONENT_OK);
+        check_equal(vxml_component_data_resource_provider_bind(
+            &bindings[1], &scopes[1], VOICE_STATIC_COMPONENT, UINT64_C(0)), SCXML_COMPONENT_OK);
+
+        options.initial_root = &initial[1];
+        options.data_resources = vxml_component_data_resource_provider_adapter(&bindings[1]);
+        options.data_resource_user = vxml_component_data_resource_provider_user(&bindings[1]);
+        check_equal(vxml_session_init_cmeta(&sessions[1], &program, &options), VXML_OK);
+        check_equal(states[1].data_calls, (size_t)0u);
+        check_equal(vxml_session_start(&sessions[1]), VXML_OK);
+        check_equal(vxml_session_cmeta_read(&sessions[1], "value", 5u, &value), VXML_OK);
+        check_equal(value.kind, VXML_CMETA_VALUE_SINT);
+        check_equal(value.data.sint, INT64_C(200));
+        check_equal(states[1].data_calls, (size_t)1u);
+        check_equal(states[1].close_count, (size_t)1u);
+        check_equal(states[0].data_calls, (size_t)1u);
+        check_equal(states[0].close_count, (size_t)0u);
+        check_true(memcmp(held.data, "100", 3u) == 0);
+
+        old_adapter->close(&bindings[0], &held);
+        check_null(held.lease);
+        check_equal(states[0].close_count, (size_t)1u);
+        check_equal(vxml_session_start(&sessions[0]), VXML_OK);
+        check_equal(vxml_session_cmeta_read(&sessions[0], "value", 5u, &value), VXML_OK);
+        check_equal(value.kind, VXML_CMETA_VALUE_SINT);
+        check_equal(value.data.sint, INT64_C(100));
+        check_equal(states[0].data_calls, (size_t)2u);
+        check_equal(states[0].close_count, (size_t)2u);
+        check_equal(states[1].data_calls, (size_t)1u);
+        for (size_t i = 0u; i < 2u; ++i) {
+            check_equal(states[i].method, VXML_SUBMIT_METHOD_POST);
+            check_equal(states[i].enctype, VXML_SUBMIT_ENCTYPE_URLENCODED);
+            check_equal(states[i].field_count, (size_t)1u);
+            check_equal(states[i].names[0], "value");
+            check_equal(states[i].values[0], i == 0u ? "7" : "8");
+            check_true(states[i].has_timeout);
+            check_equal(states[i].timeout_us, UINT64_C(1000000));
+            check_equal(states[i].fetch_hint, VXML_CMETA_DATA_FETCH_HINT_SAFE);
+            check_true(states[i].has_max_age);
+            check_equal(states[i].max_age, UINT64_C(3));
+            check_true(states[i].has_max_stale);
+            check_equal(states[i].max_stale, UINT64_C(9));
+            check_equal(states[i].outstanding, (size_t)0u);
+        }
+        vxml_session_destroy(&sessions[0]);
+        check_equal(vxml_component_data_resource_provider_destroy(&bindings[0]), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&scopes[0]), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generations[0].generation),
+                    SALTS_SERVICE_HOST_OK);
+
+        /* The new static generation continues to execute a real preloaded
+           GET, including policy fields, after the old generation drains. */
+        vxml_session_destroy(&sessions[1]);
+        check_equal(vxml_compile_cmeta(policy_document, sizeof(policy_document) - 1u,
+            NULL, &compile, &policy_program, NULL), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&policy_session, &policy_program, &options), VXML_OK);
+        check_equal(states[1].data_calls, (size_t)2u);
+        check_equal(states[1].method, VXML_SUBMIT_METHOD_GET);
+        check_equal(states[1].field_count, (size_t)0u);
+        check_true(states[1].has_timeout);
+        check_equal(states[1].timeout_us, UINT64_C(1000000));
+        check_equal(states[1].fetch_hint, VXML_CMETA_DATA_FETCH_HINT_SAFE);
+        check_true(states[1].has_max_age);
+        check_equal(states[1].max_age, UINT64_C(3));
+        check_true(states[1].has_max_stale);
+        check_equal(states[1].max_stale, UINT64_C(9));
+        check_equal(vxml_session_start(&policy_session), VXML_OK);
+        check_equal(vxml_session_cmeta_read(&policy_session, "value", 5u, &value), VXML_OK);
+        check_equal(value.kind, VXML_CMETA_VALUE_SINT);
+        check_equal(value.data.sint, INT64_C(200));
+        check_equal(states[1].data_calls, (size_t)2u);
+        check_equal(states[1].close_count, (size_t)2u);
+        check_equal(states[1].outstanding, (size_t)0u);
+        check_equal(states[0].data_calls, (size_t)2u);
+        vxml_session_destroy(&policy_session);
+        vxml_program_destroy(&policy_program);
+        vxml_program_destroy(&program);
+
+        check_equal(vxml_component_data_resource_provider_destroy(&bindings[1]), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&scopes[1]), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_runtime_close(&runtime, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generations[1].generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(runtime.attached_generations, (size_t)0u);
+        check_equal(runtime.active_scopes, (size_t)0u);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
+    }
+#endif
 
     it("uses one independent bounded Host Actor for owner-affine DialogManager progress") {
         static const char source[] = "mem:/voice-actor";

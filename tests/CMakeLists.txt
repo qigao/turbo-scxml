@@ -222,6 +222,10 @@ if(TURBOSCXML_ENABLE_COMPONENT)
     voicexml_component_dialog_test.c
     LIBS TurboSCXML::Component TurboSCXML::VoiceXMLDialogManager
       TurboSCXML::VoiceXMLScriptResource)
+  if(TURBOSCXML_ENABLE_VOICEXML_CMETA)
+    target_link_libraries(voicexml_component_dialog_test PRIVATE TurboSCXML::VoiceXMLCMeta)
+    target_compile_definitions(voicexml_component_dialog_test PRIVATE VXML_COMPONENT_TEST_CMETA=1)
+  endif()
   if(TURBOSCXML_ENABLE_QUICKJS)
     target_link_libraries(voicexml_component_dialog_test PRIVATE TurboSCXML::VoiceXMLQuickJS)
     target_compile_definitions(voicexml_component_dialog_test PRIVATE VXML_COMPONENT_TEST_QUICKJS=1)
