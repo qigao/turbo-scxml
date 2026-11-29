@@ -72,74 +72,14 @@ static void quickjs_profile_session_destroy(
 static void quickjs_profile_program_destroy(
     vxml_program_impl *program);
 
-static size_t compile_options_v1_prefix_size(void) {
-    return offsetof(vxml_quickjs_compile_options_v1, root);
-}
-
-static size_t compile_options_state_tail_size(void) {
-    return offsetof(
-        vxml_quickjs_compile_options_v1,
-        max_script_source_bytes) + sizeof(size_t);
-}
-
-static size_t compile_options_data_tail_size(void) {
-    return offsetof(
-        vxml_quickjs_compile_options_v1,
-        max_data_namelist_fields) + sizeof(size_t);
-}
-
-static size_t session_options_v1_prefix_size(void) {
-    return offsetof(vxml_quickjs_session_options_v1, initial_state);
-}
-
-static size_t session_options_state_tail_size(void) {
-    return offsetof(
-        vxml_quickjs_session_options_v1,
-        initial_state) + sizeof(const void *);
-}
-
-static size_t session_options_data_tail_size(void) {
-    return offsetof(
-        vxml_quickjs_session_options_v1,
-        data_fetch_audio_user) + sizeof(void *);
-}
-
-static bool compile_options_has_state_tail(
-    const vxml_quickjs_compile_options_v1 *options) {
-    return options != NULL &&
-        options->struct_size >= compile_options_state_tail_size();
-}
-
-static bool compile_options_has_data_tail(
-    const vxml_quickjs_compile_options_v1 *options) {
-    return options != NULL &&
-        options->struct_size >= compile_options_data_tail_size();
-}
-
 static bool compile_options_data_enabled(
     const vxml_quickjs_compile_options_v1 *options) {
-    return compile_options_has_data_tail(options) &&
-        options->max_data_rows != 0u &&
-        options->max_data_uri_bytes != 0u &&
-        options->max_data_namelist_fields != 0u;
-}
-
-static bool session_options_has_state_tail(
-    const vxml_quickjs_session_options_v1 *options) {
-    return options != NULL &&
-        options->struct_size >= session_options_state_tail_size();
-}
-
-static bool session_options_has_data_tail(
-    const vxml_quickjs_session_options_v1 *options) {
-    return options != NULL &&
-        options->struct_size >= session_options_data_tail_size();
+    return options->max_data_rows != 0u;
 }
 
 static bool compile_options_state_enabled(
     const vxml_quickjs_compile_options_v1 *options) {
-    return compile_options_has_state_tail(options) &&
-        options->root != NULL;
+    return options->root != NULL;
 }
 
 static quickjs_cmeta_limits cmeta_limits(
@@ -161,7 +101,7 @@ static bool compile_options_valid(
     const vxml_quickjs_compile_options_v1 *options) {
     if (options == NULL ||
         options->abi_version != VXML_QUICKJS_COMPILE_OPTIONS_ABI_V1 ||
-        options->struct_size < compile_options_v1_prefix_size() ||
+        options->struct_size != sizeof(*options) ||
         options->max_expression_bytes == 0u ||
         options->max_dynamic_script_uri_bytes == 0u ||
         options->max_dynamic_script_uri_bytes == SIZE_MAX ||
@@ -170,7 +110,7 @@ static bool compile_options_valid(
         options->max_eval_milliseconds == 0u)
         return false;
 
-    if (compile_options_has_state_tail(options)) {
+    {
         if (options->max_resolved_script_uri_bytes == 0u ||
             options->max_resolved_script_uri_bytes == SIZE_MAX ||
             options->max_script_source_bytes == 0u)
@@ -190,7 +130,7 @@ static bool compile_options_valid(
             return false;
     }
 
-    if (compile_options_has_data_tail(options)) {
+    {
         const bool any =
             options->max_data_rows != 0u ||
             options->max_data_uri_bytes != 0u ||
@@ -203,22 +143,37 @@ static bool compile_options_valid(
             (all && options->max_data_uri_bytes == SIZE_MAX))
             return false;
     }
+    if (options->state_owner == NULL) {
+        if (options->state_root_offset != 0u) return false;
+    } else if (options->root == NULL) {
+        return false;
+    }
     return true;
+}
+
+/* Admission of the backing object is separate from admission of the visible
+ * Reflection VALUE. An explicit owner always supplies the complete lifecycle. */
+static bool native_state_owner_valid(
+    const vxml_quickjs_compile_options_v1 *options) {
+    const cmeta_type_desc *owner = options->state_owner;
+    if (owner == NULL) return true;
+    const cmeta_type_desc *visible = options->root->storage_type;
+    return cmeta_type_desc_valid(owner) &&
+        owner->kind == CMETA_T_OBJECT &&
+        cmeta_type_require_traits(owner,
+            CMETA_TRAIT_COPY | CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY) == CMETA_OK &&
+        owner->align >= visible->align &&
+        options->state_root_offset % visible->align == 0u &&
+        options->state_root_offset <= owner->size &&
+        visible->size <= owner->size - options->state_root_offset;
 }
 
 static bool session_options_valid(
     const vxml_quickjs_session_options_v1 *options) {
     return options != NULL &&
         options->abi_version == VXML_QUICKJS_SESSION_OPTIONS_ABI_V1 &&
-        options->struct_size >= session_options_v1_prefix_size();
+        options->struct_size == sizeof(*options);
 }
-
-static const void *session_initial_state(
-    const vxml_quickjs_session_options_v1 *options) {
-    return session_options_has_state_tail(options)
-        ? options->initial_state : NULL;
-}
-
 
 static bool data_resource_adapter_v3_valid(
     const vxml_cmeta_data_resource_adapter_v1 *adapter) {
@@ -273,8 +228,7 @@ static quickjs_sandbox_options sandbox_options(
     const vxml_quickjs_compile_options_v1 *options) {
     size_t max_source_bytes =
         options != NULL ? options->max_expression_bytes : 0u;
-    if (compile_options_has_state_tail(options) &&
-        options->max_script_source_bytes > max_source_bytes)
+    if (options->max_script_source_bytes > max_source_bytes)
         max_source_bytes = options->max_script_source_bytes;
     {
         size_t max_string_bytes =
@@ -785,7 +739,8 @@ static vxml_status quickjs_prepare_committed_context(
         return VXML_INVALID_CONTRACT;
     bridge->properties = 0u;
     if (!quickjs_cmeta_import_root(
-            bridge, data->committed_root.value))
+            bridge, (const unsigned char *)data->committed_root.value +
+                program_data->options.state_root_offset))
         return VXML_SEMANTIC_ERROR;
     return VXML_OK;
 }
@@ -1215,6 +1170,7 @@ static vxml_status quickjs_prepare_script_transaction(
     if (!quickjs_cmeta_state_snapshot(
             scratch,
             program_data->options.root,
+            program_data->options.state_owner,
             data->committed_root.value,
             program_data->options.max_snapshot_bytes))
         return session_fail(
@@ -1248,7 +1204,8 @@ static vxml_status quickjs_prepare_script_transaction(
 
     bridge.properties = 0u;
     if (!quickjs_cmeta_export_root(
-            &bridge, scratch->value)) {
+            &bridge, (unsigned char *)scratch->value +
+                program_data->options.state_root_offset)) {
         quickjs_cmeta_state_scratch_destroy(scratch);
         return session_fail(
             session, VXML_SEMANTIC_ERROR,
@@ -1579,17 +1536,14 @@ static vxml_status quickjs_profile_session_init(
         return VXML_INVALID_ARGUMENT;
     program_data =
         (const vxml_quickjs_program_data *)session->program->profile_data;
-    if (!compile_options_valid(&program_data->options))
-        return VXML_INVALID_CONTRACT;
     if (compile_options_state_enabled(&program_data->options) !=
-        (session_initial_state(options) != NULL))
+        (options->initial_state != NULL))
         return VXML_INVALID_ARGUMENT;
 
     has_data = session->program->data_row_count != 0u;
     if (has_data) {
         if (!compile_options_data_enabled(&program_data->options) ||
             session->program->data_rows == NULL ||
-            !session_options_has_data_tail(options) ||
             !data_resource_adapter_v3_valid(options->data_resources) ||
             options->max_data_bytes == 0u ||
             options->max_data_bytes == SIZE_MAX ||
@@ -1669,7 +1623,8 @@ static vxml_status quickjs_profile_session_init(
         !quickjs_cmeta_state_snapshot(
             &data->committed_root,
             program_data->options.root,
-            session_initial_state(options),
+            program_data->options.state_owner,
+            options->initial_state,
             program_data->options.max_snapshot_bytes)) {
         quickjs_session_data_release(data);
         return VXML_ALLOCATION_FAILED;
@@ -1795,13 +1750,9 @@ vxml_status vxml_compile_quickjs_script_profile(
     if (options == NULL) {
         active = vxml_quickjs_default_compile_options();
     } else {
-        size_t copy_size;
-        memset(&active, 0, sizeof(active));
-        if (options->struct_size < compile_options_v1_prefix_size())
+        if (options->struct_size != sizeof(active))
             return VXML_INVALID_ARGUMENT;
-        copy_size = options->struct_size < sizeof(active)
-            ? options->struct_size : sizeof(active);
-        memcpy(&active, options, copy_size);
+        active = *options;
     }
     if (!compile_options_valid(&active))
         return VXML_INVALID_ARGUMENT;
@@ -1855,7 +1806,17 @@ vxml_status vxml_compile_quickjs_script_profile(
             vxml_program_destroy(out);
             return VXML_INVALID_CONTRACT;
         }
-        if (active.root->storage_type->size > active.max_snapshot_bytes) {
+        if (!native_state_owner_valid(&active)) {
+            quickjs_compile_diagnostic(
+                diagnostic, VXML_INVALID_CONTRACT,
+                (xml_location){0},
+                "VoiceXML QuickJS native backing owner or projection is invalid");
+            vxml_program_destroy(out);
+            return VXML_INVALID_CONTRACT;
+        }
+        const cmeta_type_desc *owner = active.state_owner != NULL
+            ? active.state_owner : active.root->storage_type;
+        if (owner->size > active.max_snapshot_bytes) {
             quickjs_compile_diagnostic(
                 diagnostic, VXML_LIMIT_EXCEEDED,
                 (xml_location){0},

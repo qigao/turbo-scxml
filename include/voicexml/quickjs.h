@@ -22,7 +22,7 @@ extern "C" {
  * Bounded limits for the opt-in VoiceXML QuickJS script-target profile.
  *
  * No QuickJS ABI type crosses this boundary. These limits bound dynamic
- * expressions, external scripts and the enabled state/data profile tails.
+ * expressions, external scripts and the enabled state/data profiles.
  * Each script@srcexpr activation uses a fresh context, importing committed
  * state when configured. A data request shares one context across its URI
  * expression and namelist; its temporary JS variables do not persist into
@@ -42,18 +42,21 @@ typedef struct vxml_quickjs_compile_options_v1 {
     uint64_t max_eval_milliseconds;
 
     /*
-     * Optional append-only transactional CMeta state profile.
+     * Optional transactional state. root describes the complete script-visible
+     * Reflection VALUE subobject (no VIEW or legacy partial record). With
+     * state_owner == NULL, the root is also the entire owned state and
+     * state_root_offset must be zero.
      *
-     * root is borrowed by the compiled Program and must outlive it. A NULL
-     * root preserves the target-only #231 profile and ignores the conversion
-     * fields below.
-     *
-     * Native reflection roots use cmeta_reflect_value and require complete
-     * canonical copy/move/cleanup support, including every nested field.
-     * Read-only cmeta_reflect_data projections cannot own Session snapshots.
-     * Legacy descriptors retain their native storage-trait lifecycle.
+     * For a native backing object with hidden resources, state_owner must
+     * declare full copy/move/destroy traits; state_root_offset identifies an
+     * actual embedded instance of root's native storage type. The caller
+     * attests that field identity. The whole backing object is snapshotted
+     * and budgeted, but only that subobject is imported/exported.
+     * Both descriptors and all provider callbacks remain borrowed by Program.
      */
     const cmeta_data_desc *root;
+    const cmeta_type_desc *state_owner;
+    size_t state_root_offset;
     size_t max_conversion_depth;
     size_t max_properties;
     size_t max_array_items;
@@ -65,11 +68,9 @@ typedef struct vxml_quickjs_compile_options_v1 {
     size_t max_script_source_bytes;
 
     /*
-     * Optional append-only VoiceXML 2.1 no-DOM <data> compiler tail.
+     * Optional VoiceXML 2.1 no-DOM <data> compiler profile.
      *
-     * A complete nonzero tail enables profile-neutral data metadata and
-     * QuickJS request execution. Older struct prefixes keep <data>
-     * fail-closed.
+     * All three bounds must be positive to enable <data>; all zero disables it.
      */
     size_t max_data_rows;
     size_t max_data_uri_bytes;
@@ -77,10 +78,10 @@ typedef struct vxml_quickjs_compile_options_v1 {
 } vxml_quickjs_compile_options_v1;
 
 /**
- * Append-only runtime options for one VoiceXML QuickJS session.
+ * Runtime options for one VoiceXML QuickJS session.
  *
  * External-script execution remains an explicit handoff API. The optional
- * no-DOM <data> tail supplies only the neutral V3 resource provider and hard
+ * no-DOM <data> profile supplies only the neutral V3 resource provider and hard
  * request bounds; response bytes are discarded after exact settlement.
  */
 typedef struct vxml_quickjs_session_options_v1 {
@@ -88,14 +89,14 @@ typedef struct vxml_quickjs_session_options_v1 {
     size_t struct_size;
 
     /*
-     * Optional append-only initial committed CMeta root.
+     * Optional initial committed state or complete native backing object.
      * Required when the Program was compiled with a non-NULL root and copied
      * transactionally into Session-owned storage during init.
      */
     const void *initial_state;
 
     /*
-     * Optional append-only no-DOM <data> runtime tail.
+     * Optional no-DOM <data> runtime provider.
      *
      * The Session copies the provider operation table and borrows only the
      * user pointer. Response bytes are never decoded or exposed to JavaScript.
@@ -142,14 +143,13 @@ vxml_quickjs_default_session_options(void);
  * Compile the explicit VoiceXML QuickJS script-target profile.
  *
  * Accepts static script@src plus VoiceXML 2.1 script@srcexpr and the bounded
- * no-DOM <data> request profile when the append-only data compile tail is
- * enabled. Dynamic expressions are retained in Program-owned storage and
+ * no-DOM <data> request profile when its explicit bounds are enabled. Dynamic expressions are retained in Program-owned storage and
  * validated once. Base vxml_compile() and
  * vxml_compile_external_script_profile() remain fail-closed for these
  * QuickJS-only additions.
  *
  * With a non-NULL root, compilation rejects unsupported owning snapshot
- * lifecycle with VXML_INVALID_CONTRACT and root storage larger than
+ * lifecycle with VXML_INVALID_CONTRACT and complete backing storage larger than
  * max_snapshot_bytes with VXML_LIMIT_EXCEEDED. Both failures leave out empty
  * and populate diagnostic when supplied. Session allocation and state copy
  * can still fail at runtime.
@@ -164,7 +164,7 @@ vxml_status vxml_compile_quickjs_script_profile(
 /**
  * Initialize one Session for a program compiled by this profile.
  *
- * A Program containing <data> requires the complete data runtime tail and a
+ * A Program containing <data> requires the data runtime bounds and a
  * V3-capable neutral data-resource adapter. The Session copies adapter
  * operations and owns request scratch; provider user pointers remain borrowed.
  */
@@ -186,9 +186,9 @@ vxml_status vxml_quickjs_session_execute_script(
     const vxml_quickjs_script_execution_v1 *execution);
 
 /**
- * Borrow the current committed typed CMeta root.
+ * Borrow the current committed state (the full native backing object if configured).
  *
- * Valid only for a Session whose Program enabled the typed-state tail. The
+ * Valid only for a Session whose Program enabled typed state. The
  * returned object is Session-owned and may change only after a successful
  * transactional script publication.
  */

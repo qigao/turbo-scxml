@@ -282,19 +282,19 @@ Native copy/move/destroy traits still govern owned elements, including
 failure cleanup and transactional replacement. No generic container-header
 or declared-type recovery path remains in Foreach.
 
-VoiceXML typed QuickJS state accepts `cmeta_reflect_value` roots through
-CMeta's canonical fieldwise copy/move/cleanup operations. Reflection storage
-descriptors deliberately do not supply native storage traits, so the shared
-snapshot bridge selects semantic lifecycle for reflection-format descriptors;
-legacy descriptors keep their existing native owner callbacks. This avoids
-duplicating field lifecycle or treating a read-only `cmeta_reflect_data` view
-as an owned value. Nested views remain ineligible for snapshots. No stored
-data or public ABI migration is required; consumers needing an older runtime
-can retain their existing legacy descriptor and native lifecycle callbacks.
-VoiceXML compilation rejects unsupported snapshot lifecycle with
-`VXML_INVALID_CONTRACT` and root storage exceeding `max_snapshot_bytes` with
-`VXML_LIMIT_EXCEEDED`, before publishing a Program. Allocation and state-copy
-failures remain runtime errors.
+QuickJS owning records require complete `cmeta_reflect_value` schemas and
+CMeta's canonical fieldwise copy/move/cleanup. Read-only reflection VIEWs and
+legacy partial record schemas cannot own transaction snapshots. For a VoiceXML
+state that contains hidden native resources, declare the backing object's
+`state_owner` TypeDesc with complete native copy/move/destroy traits and the
+actual embedded visible VALUE at `state_root_offset`. Only the visible
+subobject is imported/exported; the complete native object is copied, moved,
+destroyed and returned by the session-state accessor. No lifecycle is inferred
+from the DataDesc ABI. The current compile/session option layouts are required;
+historical prefixes are rejected, while optional data support is controlled by
+explicit bounds. Invalid owner/projection contracts fail at compilation and
+the entire backing object counts toward `max_snapshot_bytes`. Allocation and
+state-copy failures remain runtime errors.
 SCXML additionally requires native storage traits for CFlow Statechart state
 ownership. A generated reflection descriptor alone is insufficient there:
 SCXML QuickJS compilation returns `SCXML_INVALID_ARGUMENT` before acquiring

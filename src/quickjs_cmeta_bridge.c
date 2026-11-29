@@ -808,61 +808,50 @@ cleanup:
 
 #endif
 
-quickjs_cmeta_state_lifecycle quickjs_cmeta_value_lifecycle_of(
-    const cmeta_data_desc *root) {
-    const cmeta_type_desc *type = root != NULL ? root->storage_type : NULL;
-    if (!cmeta_data_desc_valid(root) || !cmeta_type_desc_valid(type))
-        return QUICKJS_CMETA_STATE_INVALID;
-    /* Ordinary DataDesc values and complete reflected records use CMeta's
-     * canonical semantic lifecycle. A reflection VIEW cannot own a value.
-     * Only the old native STRUCT projection contract remains to migrate. */
-    if (root->kind != CMETA_DATA_STRUCT ||
-        root->abi_version == CMETA_DATA_DESC_REFLECTION_ABI_VERSION)
-        return cmeta_data_value_traits_supported(root)
-            ? QUICKJS_CMETA_STATE_REFLECTED : QUICKJS_CMETA_STATE_INVALID;
-    if (cmeta_type_require_traits(
-            type, CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY) ==
-        CMETA_OK)
-        return QUICKJS_CMETA_STATE_TRIVIAL;
-    if (cmeta_type_require_traits(
-            type, CMETA_TRAIT_COPY | CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY) !=
-        CMETA_OK)
-        return QUICKJS_CMETA_STATE_INVALID;
-    return QUICKJS_CMETA_STATE_NATIVE;
+/* CMeta validates the semantic lifecycle, including nested VIEW rejection.
+ * Require complete current reflection for every record in an owning value:
+ * an old native projection does not attest complete field coverage. */
+static bool quickjs_cmeta_complete_value_schema(const cmeta_data_desc *value) {
+    if (value->kind == CMETA_DATA_STRUCT) {
+        if (value->abi_version != CMETA_DATA_DESC_REFLECTION_ABI_VERSION)
+            return false;
+        const cmeta_data_struct_shape *shape = value->shape;
+        for (size_t i = 0u; i < shape->field_count; ++i)
+            if (!quickjs_cmeta_complete_value_schema(shape->fields[i].value))
+                return false;
+    } else if (value->kind == CMETA_DATA_SEQUENCE) {
+        return quickjs_cmeta_complete_value_schema(
+            cmeta_data_collection_element_data(value));
+    }
+    return true;
 }
 
-bool quickjs_cmeta_state_lifecycle_supported(
-    const cmeta_data_desc *root) {
-    return root != NULL && root->kind == CMETA_DATA_STRUCT &&
-        quickjs_cmeta_value_lifecycle_of(root) != QUICKJS_CMETA_STATE_INVALID;
+bool quickjs_cmeta_value_lifecycle_supported(const cmeta_data_desc *value) {
+    return cmeta_data_value_traits_supported(value) &&
+        quickjs_cmeta_complete_value_schema(value);
 }
 
-bool quickjs_cmeta_state_snapshot(
-    quickjs_cmeta_state_scratch *scratch,
-    const cmeta_data_desc *root,
-    const void *committed,
-    size_t max_snapshot_bytes) {
+bool quickjs_cmeta_state_lifecycle_supported(const cmeta_data_desc *root) {
     return root != NULL && root->kind == CMETA_DATA_STRUCT &&
-        quickjs_cmeta_value_snapshot(scratch, root, committed, max_snapshot_bytes);
+        quickjs_cmeta_value_lifecycle_supported(root);
 }
 
 static bool quickjs_cmeta_value_snapshot_impl(
     quickjs_cmeta_state_scratch *scratch,
     const cmeta_data_desc *root,
+    const cmeta_type_desc *native_owner,
     const void *committed,
     size_t max_snapshot_bytes, bool zero) {
     const cmeta_type_desc *type;
     uintptr_t address;
     uintptr_t aligned;
     size_t allocation_size;
-    quickjs_cmeta_state_lifecycle lifecycle;
     if (scratch == NULL || scratch->allocation != NULL ||
         scratch->value != NULL || (!zero && committed == NULL) ||
         max_snapshot_bytes == 0u)
         return false;
-    lifecycle = quickjs_cmeta_value_lifecycle_of(root);
-    if (lifecycle == QUICKJS_CMETA_STATE_INVALID) return false;
-    type = root->storage_type;
+    if (!quickjs_cmeta_value_lifecycle_supported(root)) return false;
+    type = native_owner != NULL ? native_owner : root->storage_type;
     if (type->size > max_snapshot_bytes ||
         type->align == 0u ||
         (type->align & (type->align - 1u)) != 0u ||
@@ -886,70 +875,59 @@ static bool quickjs_cmeta_value_snapshot_impl(
             memset(scratch, 0, sizeof(*scratch));
             return false;
         }
-    } else if (lifecycle != QUICKJS_CMETA_STATE_TRIVIAL) {
-        const bool copied = lifecycle == QUICKJS_CMETA_STATE_REFLECTED
-            ? cmeta_data_trait_copy_construct(root, scratch->value, committed)
-            : type->traits->copy_construct(scratch->value, committed);
+    } else {
+        const bool copied = native_owner != NULL
+            ? native_owner->traits->copy_construct(scratch->value, committed)
+            : cmeta_data_trait_copy_construct(root, scratch->value, committed);
         if (!copied) {
             free(scratch->allocation);
             memset(scratch, 0, sizeof(*scratch));
             return false;
         }
-    } else {
-        memcpy(scratch->value, committed, type->size);
     }
     scratch->descriptor = root;
-    scratch->lifecycle = lifecycle;
+    scratch->native_owner = native_owner;
     scratch->live = true;
     return true;
+}
+
+bool quickjs_cmeta_state_snapshot(
+    quickjs_cmeta_state_scratch *scratch,
+    const cmeta_data_desc *root,
+    const cmeta_type_desc *native_owner,
+    const void *committed,
+    size_t max_snapshot_bytes) {
+    return root != NULL && root->kind == CMETA_DATA_STRUCT &&
+        quickjs_cmeta_value_snapshot_impl(
+            scratch, root, native_owner, committed, max_snapshot_bytes, false);
 }
 
 bool quickjs_cmeta_value_snapshot(
     quickjs_cmeta_state_scratch *scratch, const cmeta_data_desc *value,
     const void *source, size_t max_snapshot_bytes) {
-    return quickjs_cmeta_value_snapshot_impl(scratch, value, source, max_snapshot_bytes, false);
+    return quickjs_cmeta_value_snapshot_impl(scratch, value, NULL, source, max_snapshot_bytes, false);
 }
 
 bool quickjs_cmeta_value_zero_snapshot(
     quickjs_cmeta_state_scratch *scratch, const cmeta_data_desc *value,
     size_t max_snapshot_bytes) {
-    return quickjs_cmeta_value_snapshot_impl(scratch, value, NULL, max_snapshot_bytes, true);
+    return quickjs_cmeta_value_snapshot_impl(scratch, value, NULL, NULL, max_snapshot_bytes, true);
 }
 
-void quickjs_cmeta_value_destroy(
-    const cmeta_data_desc *value, void *object,
-    quickjs_cmeta_state_lifecycle lifecycle) {
-    switch (lifecycle) {
-    case QUICKJS_CMETA_STATE_TRIVIAL:
-        return;
-    case QUICKJS_CMETA_STATE_NATIVE:
-        value->storage_type->traits->destroy(object);
-        return;
-    case QUICKJS_CMETA_STATE_REFLECTED:
-        cmeta_data_trait_destroy(value, object);
-        return;
-    case QUICKJS_CMETA_STATE_INVALID:
-        abort();
-    }
-    abort();
+static void quickjs_cmeta_destroy_owned(
+    const quickjs_cmeta_state_scratch *scratch, void *object) {
+    if (scratch->native_owner != NULL)
+        scratch->native_owner->traits->destroy(object);
+    else
+        cmeta_data_trait_destroy(scratch->descriptor, object);
 }
 
 void quickjs_cmeta_value_move_construct(
     void *destination, quickjs_cmeta_state_scratch *scratch) {
-    const cmeta_data_desc *value = scratch->descriptor;
-    switch (scratch->lifecycle) {
-    case QUICKJS_CMETA_STATE_TRIVIAL:
-        memcpy(destination, scratch->value, value->storage_type->size);
-        break;
-    case QUICKJS_CMETA_STATE_NATIVE:
-        value->storage_type->traits->move_construct(destination, scratch->value);
-        break;
-    case QUICKJS_CMETA_STATE_REFLECTED:
-        cmeta_data_trait_move_construct(value, destination, scratch->value);
-        break;
-    case QUICKJS_CMETA_STATE_INVALID:
-        abort();
-    }
+    if (scratch->native_owner != NULL)
+        scratch->native_owner->traits->move_construct(destination, scratch->value);
+    else
+        cmeta_data_trait_move_construct(scratch->descriptor, destination, scratch->value);
     scratch->live = false;
 }
 
@@ -957,15 +935,13 @@ void quickjs_cmeta_state_scratch_destroy(
     quickjs_cmeta_state_scratch *scratch) {
     if (scratch == NULL) return;
     if (scratch->live)
-        quickjs_cmeta_value_destroy(
-            scratch->descriptor, scratch->value, scratch->lifecycle);
+        quickjs_cmeta_destroy_owned(scratch, scratch->value);
     free(scratch->allocation);
     memset(scratch, 0, sizeof(*scratch));
 }
 
 void quickjs_cmeta_state_publish(
     void *committed, quickjs_cmeta_state_scratch *scratch) {
-    quickjs_cmeta_value_destroy(
-        scratch->descriptor, committed, scratch->lifecycle);
+    quickjs_cmeta_destroy_owned(scratch, committed);
     quickjs_cmeta_value_move_construct(committed, scratch);
 }
