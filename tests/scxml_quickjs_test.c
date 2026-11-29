@@ -363,9 +363,23 @@ static const cmeta_data_desc quickjs_numeric_data = {
     .storage_type = &quickjs_numeric_type,
     .shape = &quickjs_numeric_shape};
 
-Struct(quickjs_sequence_state,
-    (TYPE(Vec, int), values),
-    (int, value)
+cmeta_type(Vec, QuickjsIntVec, int);
+cmeta_type(Vec, QuickjsNestedVec, QuickjsIntVec,
+    &QuickjsIntVec_cmeta_type, &QuickjsIntVec_collection_data);
+
+typedef struct quickjs_sequence_state {
+    QuickjsIntVec values;
+    int value;
+} quickjs_sequence_state;
+
+typedef struct quickjs_nested_sequence_state {
+    QuickjsNestedVec values;
+} quickjs_nested_sequence_state;
+
+cmeta_reflect_value(quickjs_nested_sequence_state,
+    "test.scxml.quickjs.nested-sequence",
+    cmeta_data_field(QuickjsNestedVec, values,
+        &QuickjsNestedVec_collection_data, &QuickjsNestedVec_cmeta_type)
 );
 
 static bool quickjs_sequence_state_copy(
@@ -374,20 +388,10 @@ static bool quickjs_sequence_state_copy(
         (quickjs_sequence_state *)destination_;
     const quickjs_sequence_state *source =
         (const quickjs_sequence_state *)source_;
-    size_t index;
-    if (destination == NULL || source == NULL) return false;
     memset(destination, 0, sizeof(*destination));
-    destination->values = VecOf(int);
-    if (vec_init(&destination->values, source->values.element_limit) != STL_OK)
+    if (cmeta_data_value_copy(&QuickjsIntVec_collection_data,
+            &destination->values, &source->values) != CMETA_OK)
         return false;
-    for (index = 0u; index < vec_size(&source->values); ++index) {
-        const int *value = (const int *)vec_at_const(&source->values, index);
-        if (value == NULL || vec_push(&destination->values, value) != STL_OK) {
-            vec_destroy(&destination->values);
-            memset(destination, 0, sizeof(*destination));
-            return false;
-        }
-    }
     destination->value = source->value;
     return true;
 }
@@ -405,8 +409,7 @@ static void quickjs_sequence_state_move(
 
 static void quickjs_sequence_state_destroy(void *value_) {
     quickjs_sequence_state *value = (quickjs_sequence_state *)value_;
-    if (value != NULL && value->values.initialized)
-        vec_destroy(&value->values);
+    QuickjsIntVec_destroy(&value->values);
 }
 
 static const cmeta_type_traits quickjs_sequence_state_traits = {
@@ -424,12 +427,25 @@ static const cmeta_type_desc quickjs_sequence_state_type = {
 
 static const cmeta_data_field_desc quickjs_sequence_state_fields[] = {
     {"test.scxml.quickjs.sequence.values", "values",
-     offsetof(quickjs_sequence_state, values), &cmeta_data_sequence},
+     offsetof(quickjs_sequence_state, values), &QuickjsIntVec_collection_data},
     {"test.scxml.quickjs.sequence.value", "value",
      offsetof(quickjs_sequence_state, value), &cmeta_data_int}};
 
+static const cmeta_field_desc quickjs_sequence_layout_fields[] = {
+    {"values", "QuickjsIntVec", offsetof(quickjs_sequence_state, values),
+     sizeof(QuickjsIntVec), _Alignof(QuickjsIntVec), &QuickjsIntVec_cmeta_type, NULL},
+    {"value", "int", offsetof(quickjs_sequence_state, value),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
+};
+static const cmeta_struct_desc quickjs_sequence_layout = {
+    .name = "quickjs_sequence_state",
+    .size = sizeof(quickjs_sequence_state),
+    .align = _Alignof(quickjs_sequence_state),
+    .fields = quickjs_sequence_layout_fields,
+    .field_count = 2u
+};
 static const cmeta_data_struct_shape quickjs_sequence_state_shape = {
-    .layout = StructMeta(quickjs_sequence_state),
+    .layout = &quickjs_sequence_layout,
     .fields = quickjs_sequence_state_fields,
     .field_count = sizeof(quickjs_sequence_state_fields) /
                    sizeof(quickjs_sequence_state_fields[0])};
@@ -933,36 +949,21 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_null(program.impl);
     }
 
-    it("rejects nested generic sequence shapes during admission") {
+    it("rejects nested concrete collection shapes during admission") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='quickjs-sandbox'><state id='s'/></scxml>";
-        const cmeta_field_desc *base_field =
-            &quickjs_sequence_state_shape.layout->fields[0];
-        const cmeta_type_desc *arguments[] = {base_field->type};
-        cmeta_declared_type nested_declared = *base_field->declared_type;
-        cmeta_field_desc layout_field = *base_field;
-        cmeta_struct_desc layout = *quickjs_sequence_state_shape.layout;
-        const cmeta_data_field_desc data_field = {
-            "test.scxml.quickjs.nested-sequence", "values",
-            offsetof(quickjs_sequence_state, values), &cmeta_data_sequence};
-        cmeta_data_struct_shape shape = {&layout, &data_field, 1u};
-        cmeta_data_desc root = quickjs_sequence_state_data;
-        scxml_quickjs_compile_options_v1 options;
+        const cmeta_data_desc *root = cmeta_reflected_data(quickjs_nested_sequence_state);
+        const scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(root);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
 
-        nested_declared.arguments = arguments;
-        layout_field.declared_type = &nested_declared;
-        layout.fields = &layout_field;
-        layout.field_count = 1u;
-        root.shape = &shape;
-        options = scxml_quickjs_default_compile_options(&root);
-        check_equal(
-            scxml_compile_quickjs(
-                &program, source, sizeof(source) - 1u,
-                NULL, &options, &diagnostic),
-            SCXML_INVALID_ARGUMENT);
+        check_true(cmeta_data_desc_valid(root));
+        check_false(scxml_quickjs_limits_valid(&options));
+        check_equal(scxml_compile_quickjs(
+            &program, source, sizeof(source) - 1u,
+            NULL, &options, &diagnostic), SCXML_INVALID_ARGUMENT);
         check_null(program.impl);
     }
 
@@ -1165,7 +1166,7 @@ spec("SCXML optional QuickJS sandbox profile") {
             "</onentry><transition cond='value == 12' target='pass'/>"
             "<transition target='fail'/></state>"
             "<final id='pass'/><state id='fail'/></scxml>";
-        quickjs_sequence_state initial = {.values = VecOf(int)};
+        quickjs_sequence_state initial = {0};
         const int first = 1;
         const int second = 2;
         scxml_quickjs_compile_options_v1 compile_options =
@@ -1190,9 +1191,10 @@ spec("SCXML optional QuickJS sandbox profile") {
             .effect_capacity = 2u,
             .max_storage_bytes = 64u * 1024u};
 
-        check_equal(vec_init(&initial.values, 8u), STL_OK);
-        check_equal(vec_push(&initial.values, &first), STL_OK);
-        check_equal(vec_push(&initial.values, &second), STL_OK);
+        check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+        check_equal(QuickjsIntVec_init(&initial.values, 8u), STL_OK);
+        check_equal(QuickjsIntVec_push(&initial.values, first), STL_OK);
+        check_equal(QuickjsIntVec_push(&initial.values, second), STL_OK);
         {
             const scxml_status status = scxml_compile_quickjs(
                 &program, source, sizeof(source) - 1u, NULL,
@@ -1229,14 +1231,15 @@ spec("SCXML optional QuickJS sandbox profile") {
             "<script>value=2;</script></onentry>"
             "<transition cond='value===2' target='pass'/></state>"
             "<final id='pass'/></scxml>";
-        quickjs_sequence_state initial = {.values = VecOf(int)};
+        quickjs_sequence_state initial = {0};
         const int item = 1;
         cflow_statechart_instance_status init_status =
             CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
         cflow_statechart_instance_stats stats;
 
-        check_equal(vec_init(&initial.values, 4u), STL_OK);
-        check_equal(vec_push(&initial.values, &item), STL_OK);
+        check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+        check_equal(QuickjsIntVec_init(&initial.values, 4u), STL_OK);
+        check_equal(QuickjsIntVec_push(&initial.values, item), STL_OK);
         stats = quickjs_run_to_idle_with_root(
             source, &quickjs_sequence_state_data, &initial, &init_status);
         check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);

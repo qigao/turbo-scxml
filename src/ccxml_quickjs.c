@@ -106,7 +106,7 @@ static quickjs_sandbox_status prepare_context(
     bool ok;
     if (status != QUICKJS_SANDBOX_OK) return status;
     if (!quickjs_cmeta_bridge_init(&bridge, &impl->runtime, impl->root,
-        &impl->conversion, NULL, NULL)) return QUICKJS_SANDBOX_INVALID_ARGUMENT;
+        &impl->conversion)) return QUICKJS_SANDBOX_INVALID_ARGUMENT;
     /* Reserve the event$ binding and its three fields in the common budget. */
     bridge.properties = 4u;
     if (!quickjs_cmeta_import_root(&bridge, impl->object))
@@ -316,7 +316,7 @@ ccxml_status ccxml_quickjs_datamodel_init(ccxml_quickjs_datamodel *datamodel,
         .max_string_bytes = config->state_config.max_string_bytes};
     if (!quickjs_sandbox_limits_valid(&limits) ||
         !quickjs_cmeta_schema_supported(config->state_config.root,
-            &conversion, NULL, NULL, 4u)) return CCXML_INVALID_ARGUMENT;
+            &conversion, 4u)) return CCXML_INVALID_ARGUMENT;
     if (config->state_config.root->storage_type->size > config->max_snapshot_bytes)
         return CCXML_LIMIT_EXCEEDED;
     shape = config->state_config.root->shape;

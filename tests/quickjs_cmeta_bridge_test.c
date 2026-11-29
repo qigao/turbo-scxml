@@ -285,12 +285,12 @@ spec("private QuickJS CMeta bridge") {
         tstr committed = tstr_dup("original");
         check_not_null(committed);
         check_equal(quickjs_sandbox_runtime_init(&runtime, &sandbox, NULL, 0u), QUICKJS_SANDBOX_OK);
-        check_true(quickjs_cmeta_bridge_init(&bridge, &runtime, &bridge_state_data, &limits, NULL, NULL));
+        check_true(quickjs_cmeta_bridge_init(&bridge, &runtime, &bridge_state_data, &limits));
         check_true(quickjs_cmeta_value_snapshot(&scratch, CMETA_TSTR_DATA_REF,
             &committed, limits.max_snapshot_bytes));
         JSValue replacement = JS_NewString(runtime.context, "replacement");
         const bool converted = quickjs_cmeta_export_value(&bridge, CMETA_TSTR_DATA_REF,
-            CMETA_TSTR_TYPE_REF, NULL, replacement, scratch.value, 1u);
+            CMETA_TSTR_TYPE_REF, replacement, scratch.value, 1u);
         JS_FreeValue(runtime.context, replacement);
         check_true(converted);
         check_equal(committed, "original");
@@ -372,7 +372,7 @@ spec("private QuickJS CMeta bridge") {
             bridge_view_parent parent = {{3, 4}};
             quickjs_cmeta_limits limits = bridge_limits();
             check_true(quickjs_cmeta_schema_supported(cmeta_reflected_data(bridge_view),
-                &limits, NULL, NULL, 0u));
+                &limits, 0u));
             check_false(quickjs_cmeta_state_snapshot(&scratch, cmeta_reflected_data(bridge_view),
                 &view, sizeof(view)));
             check_false(quickjs_cmeta_state_snapshot(&scratch, cmeta_reflected_data(bridge_view_parent),
@@ -398,7 +398,7 @@ spec("private QuickJS CMeta bridge") {
         char diagnostic[256] = {0};
 
         check_true(quickjs_cmeta_schema_supported(
-            &bridge_state_data, &limits, NULL, NULL, 0u));
+            &bridge_state_data, &limits, 0u));
         check_equal(
             quickjs_sandbox_runtime_init(
                 &runtime, &sandbox,
@@ -406,7 +406,7 @@ spec("private QuickJS CMeta bridge") {
             QUICKJS_SANDBOX_OK);
         check_true(quickjs_cmeta_bridge_init(
             &bridge, &runtime, &bridge_state_data,
-            &limits, NULL, NULL));
+            &limits));
         check_true(quickjs_cmeta_import_root(
             &bridge, &committed));
         check_equal(
@@ -451,7 +451,7 @@ spec("private QuickJS CMeta bridge") {
 
         limits.max_properties = 1u;
         check_false(quickjs_cmeta_schema_supported(
-            &bridge_state_data, &limits, NULL, NULL, 0u));
+            &bridge_state_data, &limits, 0u));
 
         limits = bridge_limits();
         check_false(quickjs_cmeta_state_snapshot(
@@ -486,7 +486,7 @@ spec("private QuickJS CMeta bridge") {
             QUICKJS_SANDBOX_OK);
         check_true(quickjs_cmeta_bridge_init(
             &bridge, &runtime, &bridge_state_data,
-            &limits, NULL, NULL));
+            &limits));
         check_true(quickjs_cmeta_import_root(
             &bridge, &committed));
         check_equal(
@@ -532,7 +532,7 @@ spec("private QuickJS CMeta bridge") {
             QUICKJS_SANDBOX_OK);
         check_true(quickjs_cmeta_bridge_init(
             &bridge, &runtime, &bridge_state_data,
-            &limits, NULL, NULL));
+            &limits));
         check_true(quickjs_cmeta_import_root(
             &bridge, &committed));
         check_equal(
@@ -578,7 +578,7 @@ spec("private QuickJS CMeta bridge") {
             QUICKJS_SANDBOX_OK);
         check_true(quickjs_cmeta_bridge_init(
             &bridge, &runtime, &bridge_state_data,
-            &limits, NULL, NULL));
+            &limits));
         check_true(quickjs_cmeta_import_root(
             &bridge, &committed));
         check_equal(

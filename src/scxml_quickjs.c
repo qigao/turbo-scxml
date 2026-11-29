@@ -3,7 +3,6 @@
 #include "scxml_program.h"
 #include "scxml_session.h"
 
-#include <cmeta/container.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -91,55 +90,6 @@ static quickjs_cmeta_limits quickjs_cmeta_limits_from_scxml(
             options != NULL ? options->max_string_bytes : 0u};
 }
 
-static bool scxml_quickjs_legacy_collection_schema_supported(
-    const cmeta_data_desc *root,
-    const cmeta_data_desc *descriptor,
-    const cmeta_declared_type *declared_type,
-    size_t depth,
-    const quickjs_cmeta_limits *limits,
-    size_t *properties,
-    void *user);
-
-static const quickjs_cmeta_collection_adapter
-scxml_quickjs_legacy_schema_adapter = {
-    .schema_supported =
-        scxml_quickjs_legacy_collection_schema_supported
-};
-
-static bool scxml_quickjs_legacy_collection_schema_supported(
-    const cmeta_data_desc *root,
-    const cmeta_data_desc *descriptor,
-    const cmeta_declared_type *declared_type,
-    size_t depth,
-    const quickjs_cmeta_limits *limits,
-    size_t *properties,
-    void *user) {
-    const cmeta_type_desc *element_type;
-    const cmeta_data_desc *element_data;
-    (void)user;
-    if (descriptor == NULL ||
-        descriptor->kind != CMETA_DATA_SEQUENCE ||
-        !cmeta_declared_type_valid(declared_type) ||
-        declared_type->arity != 1u ||
-        (descriptor->storage_type != NULL &&
-         !cmeta_type_equal(
-             declared_type->storage_type,
-             descriptor->storage_type)))
-        return false;
-    element_type =
-        cmeta_declared_type_argument(declared_type, 0u);
-    element_data = cmeta_scope_find_data_for_type(
-        root, element_type,
-        limits->max_conversion_depth);
-    return element_data != NULL &&
-        element_data->kind != CMETA_DATA_SEQUENCE &&
-        quickjs_cmeta_value_schema_supported(
-            root, element_data, NULL,
-            depth + 1u, limits,
-            &scxml_quickjs_legacy_schema_adapter,
-            NULL, true, properties);
-}
-
 bool scxml_quickjs_static_property_budget_valid(
     const scxml_quickjs_compile_options_v1 *options,
     size_t supplemental_properties) {
@@ -149,9 +99,7 @@ bool scxml_quickjs_static_property_budget_valid(
         supplemental_properties <=
             options->max_properties &&
         quickjs_cmeta_schema_supported(
-            options->root, &limits,
-            &scxml_quickjs_legacy_schema_adapter,
-            NULL, supplemental_properties);
+            options->root, &limits, supplemental_properties);
 }
 
 bool scxml_quickjs_limits_valid(
@@ -576,49 +524,6 @@ typedef struct quickjs_conversion {
     quickjs_cmeta_bridge bridge;
 } quickjs_conversion;
 
-typedef struct quickjs_aligned_storage {
-    void *allocation;
-    void *value;
-} quickjs_aligned_storage;
-
-static bool quickjs_aligned_storage_init(
-    quickjs_aligned_storage *storage, const cmeta_type_desc *type) {
-    uintptr_t address;
-    uintptr_t aligned;
-    size_t allocation_size;
-    if (storage == NULL || storage->allocation != NULL ||
-        storage->value != NULL || !cmeta_type_desc_valid(type) ||
-        type->size == 0u || type->align == 0u ||
-        (type->align & (type->align - 1u)) != 0u ||
-        type->size > SIZE_MAX - (type->align - 1u))
-        return false;
-    allocation_size = type->size + type->align - 1u;
-    storage->allocation = calloc(1u, allocation_size);
-    if (storage->allocation == NULL) return false;
-    address = (uintptr_t)storage->allocation;
-    if (address > UINTPTR_MAX - (type->align - 1u)) {
-        free(storage->allocation);
-        memset(storage, 0, sizeof(*storage));
-        return false;
-    }
-    aligned = (address + type->align - 1u) &
-              ~((uintptr_t)type->align - 1u);
-    storage->value = (void *)aligned;
-    return true;
-}
-
-static void quickjs_aligned_storage_destroy(
-    quickjs_aligned_storage *storage,
-    const cmeta_type_desc *type, bool live) {
-    if (storage == NULL) return;
-    if (live && storage->value != NULL && type != NULL &&
-        type->traits != NULL && type->traits->destroy != NULL)
-        type->traits->destroy(storage->value);
-    free(storage->allocation);
-    memset(storage, 0, sizeof(*storage));
-}
-
-
 static bool quickjs_property_budget(
     quickjs_conversion *conversion) {
     return conversion != NULL &&
@@ -626,31 +531,6 @@ static bool quickjs_property_budget(
         ++conversion->properties <= conversion->limits->max_properties;
 }
 
-
-static JSValue scxml_quickjs_legacy_import_collection(
-    quickjs_cmeta_bridge *bridge,
-    const cmeta_data_desc *descriptor,
-    const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
-    const void *object,
-    size_t depth,
-    void *user);
-
-static bool scxml_quickjs_legacy_export_collection(
-    quickjs_cmeta_bridge *bridge,
-    const cmeta_data_desc *descriptor,
-    const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
-    JSValueConst value,
-    void *object,
-    size_t depth,
-    void *user);
-
-static const quickjs_cmeta_collection_adapter
-scxml_quickjs_legacy_collection_adapter = {
-    scxml_quickjs_legacy_collection_schema_supported,
-    scxml_quickjs_legacy_import_collection,
-    scxml_quickjs_legacy_export_collection};
 
 static bool quickjs_conversion_init(
     quickjs_conversion *conversion,
@@ -669,9 +549,7 @@ static bool quickjs_conversion_init(
     limits = quickjs_cmeta_limits_from_scxml(options);
     return quickjs_cmeta_bridge_init(
         &conversion->bridge, &runtime->core,
-        root, &limits,
-        &scxml_quickjs_legacy_collection_adapter,
-        NULL);
+        root, &limits);
 }
 
 static void quickjs_conversion_to_bridge(
@@ -694,10 +572,7 @@ static JSValue quickjs_import_value(
     quickjs_conversion_to_bridge(conversion);
     result = quickjs_cmeta_import_value(
         &conversion->bridge,
-        descriptor,
-        descriptor->kind == CMETA_DATA_SEQUENCE
-            ? NULL : descriptor->storage_type,
-        NULL, object, depth);
+        descriptor, descriptor->storage_type, object, depth);
     quickjs_conversion_from_bridge(conversion);
     return result;
 }
@@ -706,15 +581,13 @@ static bool quickjs_export_value(
     quickjs_conversion *conversion,
     const cmeta_data_desc *descriptor,
     const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
     JSValueConst value, void *object, size_t depth) {
     bool result;
     if (conversion == NULL) return false;
     quickjs_conversion_to_bridge(conversion);
     result = quickjs_cmeta_export_value(
         &conversion->bridge,
-        descriptor, storage_type, declared_type,
-        value, object, depth);
+        descriptor, storage_type, value, object, depth);
     quickjs_conversion_from_bridge(conversion);
     return result;
 }
@@ -747,251 +620,6 @@ static bool quickjs_export_root(
     return result;
 }
 
-
-static JSValue scxml_quickjs_legacy_import_collection(
-    quickjs_cmeta_bridge *bridge,
-    const cmeta_data_desc *descriptor,
-    const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
-    const void *object,
-    size_t depth,
-    void *user) {
-    const cmeta_data_desc *semantic;
-    const cmeta_type_desc *element_type;
-    const cmeta_data_desc *element_data;
-    cmeta_range range = {0};
-    cmeta_range_cursor cursor = {0};
-    quickjs_aligned_storage element = {0};
-    JSValue result;
-    size_t length;
-    size_t index;
-    bool element_live = false;
-    bool managed;
-    (void)descriptor;
-    (void)storage_type;
-    (void)declared_type;
-    (void)user;
-    if (bridge == NULL || object == NULL)
-        return JS_EXCEPTION;
-    semantic = cmeta_container_data(object);
-    if (semantic == NULL ||
-        semantic->kind != CMETA_DATA_SEQUENCE ||
-        !cmeta_container_type_application_valid(object) ||
-        cmeta_container_type_arity(object) != 1u ||
-        !cmeta_container_range_view(
-            object, CMETA_CONTAINER_VIEW_DEFAULT, &range) ||
-        range.size == NULL ||
-        (range.flags &
-         (CMETA_RANGE_SIZED | CMETA_RANGE_ORDERED)) !=
-            (CMETA_RANGE_SIZED | CMETA_RANGE_ORDERED))
-        return JS_EXCEPTION;
-    element_type =
-        cmeta_container_type_argument(object, 0u);
-    element_data = cmeta_scope_find_data_for_type(
-        bridge->root, element_type,
-        bridge->limits.max_conversion_depth);
-    length = cmeta_range_size(&range);
-    managed =
-        cmeta_container_range_constructs_values(
-            element_type);
-    if (element_data == NULL ||
-        length > UINT32_MAX ||
-        length > bridge->limits.max_array_items ||
-        (managed &&
-         (range.flags &
-          CMETA_RANGE_CONSTRUCTS_VALUES) == 0u) ||
-        !quickjs_aligned_storage_init(
-            &element, element_type))
-        return JS_EXCEPTION;
-    result = JS_NewArray(bridge->context);
-    if (JS_IsException(result)) {
-        quickjs_aligned_storage_destroy(
-            &element, element_type, false);
-        return result;
-    }
-    for (index = 0u; index < length; ++index) {
-        const cmeta_gen_status generated =
-            cmeta_range_next(
-                &range, &cursor, element.value);
-        JSValue value;
-        if ((generated != CMETA_GEN_VALUE &&
-             generated != CMETA_GEN_VALUE_AND_DONE) ||
-            bridge->properties >=
-                bridge->limits.max_properties ||
-            ++bridge->properties >
-                bridge->limits.max_properties) {
-            JS_FreeValue(bridge->context, result);
-            quickjs_aligned_storage_destroy(
-                &element, element_type, element_live);
-            return JS_EXCEPTION;
-        }
-        element_live = managed;
-        value = quickjs_cmeta_import_value(
-            bridge, element_data, element_type,
-            NULL, element.value, depth + 1u);
-        if (element_live) {
-            element_type->traits->destroy(
-                element.value);
-            memset(
-                element.value, 0,
-                element_type->size);
-            element_live = false;
-        }
-        if (JS_IsException(value) ||
-            JS_SetPropertyUint32(
-                bridge->context, result,
-                (uint32_t)index, value) < 0) {
-            if (JS_IsException(value))
-                JS_FreeValue(
-                    bridge->context, value);
-            JS_FreeValue(
-                bridge->context, result);
-            quickjs_aligned_storage_destroy(
-                &element, element_type, false);
-            return JS_EXCEPTION;
-        }
-        if (generated ==
-                CMETA_GEN_VALUE_AND_DONE &&
-            index + 1u != length) {
-            JS_FreeValue(
-                bridge->context, result);
-            quickjs_aligned_storage_destroy(
-                &element, element_type, false);
-            return JS_EXCEPTION;
-        }
-    }
-    quickjs_aligned_storage_destroy(
-        &element, element_type, false);
-    return result;
-}
-
-static bool scxml_quickjs_legacy_export_collection(
-    quickjs_cmeta_bridge *bridge,
-    const cmeta_data_desc *descriptor,
-    const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
-    JSValueConst value,
-    void *object,
-    size_t depth,
-    void *user) {
-    const cmeta_container_desc *container;
-    const cmeta_type_desc *element_type;
-    const cmeta_data_desc *element_data;
-    quickjs_aligned_storage element = {0};
-    cmeta_collector collector = {0};
-    JSValue length_value;
-    uint32_t length = 0u;
-    uint32_t index;
-    bool element_live = false;
-    bool begun = false;
-    bool ok = false;
-    (void)descriptor;
-    (void)user;
-    if (bridge == NULL || object == NULL ||
-        !JS_IsArray(value))
-        return false;
-    container = cmeta_container_descriptor(object);
-    if (container == NULL ||
-        container->collector == NULL ||
-        cmeta_container_data(object) == NULL ||
-        cmeta_container_data(object)->kind !=
-            CMETA_DATA_SEQUENCE ||
-        !cmeta_container_type_application_valid(object) ||
-        cmeta_container_type_arity(object) != 1u ||
-        !cmeta_declared_type_valid(declared_type) ||
-        declared_type->arity != 1u ||
-        !cmeta_type_equal(
-            declared_type->storage_type,
-            storage_type))
-        return false;
-    element_type =
-        cmeta_container_type_argument(object, 0u);
-    element_data = cmeta_scope_find_data_for_type(
-        bridge->root, element_type,
-        bridge->limits.max_conversion_depth);
-    if (element_data == NULL ||
-        !quickjs_aligned_storage_init(
-            &element, element_type))
-        goto cleanup;
-    length_value = JS_GetPropertyStr(
-        bridge->context, value, "length");
-    if (JS_IsException(length_value) ||
-        JS_ToUint32(
-            bridge->context, &length,
-            length_value) != 0) {
-        if (!JS_IsException(length_value))
-            JS_FreeValue(
-                bridge->context, length_value);
-        goto cleanup;
-    }
-    JS_FreeValue(
-        bridge->context, length_value);
-    if (length >
-        bridge->limits.max_array_items)
-        goto cleanup;
-    if (cmeta_container_restore_zero(
-            object, declared_type) != CMETA_OK ||
-        cmeta_container_bind_types(
-            object, declared_type) != CMETA_OK)
-        goto cleanup;
-    collector = container->collector(
-        object, bridge->limits.max_array_items);
-    if (cmeta_collector_begin(&collector) != CMETA_OK)
-        goto cleanup;
-    begun = true;
-    for (index = 0u; index < length; ++index) {
-        JSValue item;
-        if (bridge->properties >=
-                bridge->limits.max_properties ||
-            ++bridge->properties >
-                bridge->limits.max_properties)
-            goto cleanup;
-        item = JS_GetPropertyUint32(
-            bridge->context, value, index);
-        if (JS_IsException(item) ||
-            !quickjs_cmeta_export_value(
-                bridge, element_data,
-                element_type, NULL, item,
-                element.value, depth + 1u)) {
-            if (!JS_IsException(item))
-                JS_FreeValue(
-                    bridge->context, item);
-            goto cleanup;
-        }
-        JS_FreeValue(
-            bridge->context, item);
-        element_live =
-            cmeta_type_require_traits(
-                element_type,
-                CMETA_TRAIT_TRIVIAL_DESTROY) !=
-            CMETA_OK;
-        if (cmeta_collector_accept(
-                &collector, element_type,
-                element.value) != CMETA_OK)
-            goto cleanup;
-        if (element_live) {
-            element_type->traits->destroy(
-                element.value);
-            element_live = false;
-        }
-        memset(
-            element.value, 0,
-            element_type->size);
-    }
-    if (cmeta_collector_finish(
-            &collector) != CMETA_OK)
-        goto cleanup;
-    begun = false;
-    ok = true;
-
-cleanup:
-    if (begun)
-        cmeta_collector_abort(&collector);
-    quickjs_aligned_storage_destroy(
-        &element, element_type,
-        element_live);
-    return ok;
-}
 
 static bool quickjs_scope_property_set(
     quickjs_conversion *conversion, JSValueConst global,
@@ -1088,7 +716,7 @@ static bool quickjs_export_scope(
         }
         ok = quickjs_export_value(
             conversion, slot->value, slot->value->storage_type,
-            NULL, value, object, 1u);
+            value, object, 1u);
         JS_FreeValue(conversion->context, value);
         if (ok) scope->bound[index] = 1u;
     }

@@ -781,7 +781,7 @@ static vxml_status quickjs_prepare_committed_context(
     if (!quickjs_cmeta_bridge_init(
             bridge, &data->runtime,
             program_data->options.root,
-            &limits, NULL, NULL))
+            &limits))
         return VXML_INVALID_CONTRACT;
     bridge->properties = 0u;
     if (!quickjs_cmeta_import_root(
@@ -1851,7 +1851,7 @@ vxml_status vxml_compile_quickjs_script_profile(
     if (compile_options_state_enabled(&active)) {
         const quickjs_cmeta_limits limits = cmeta_limits(&active);
         if (!quickjs_cmeta_schema_supported(
-                active.root, &limits, NULL, NULL, 0u)) {
+                active.root, &limits, 0u)) {
             if (diagnostic != NULL) {
                 memset(diagnostic, 0, sizeof(*diagnostic));
                 diagnostic->status = VXML_INVALID_CONTRACT;
