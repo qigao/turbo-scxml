@@ -184,8 +184,8 @@ CI restores the shared vcpkg-cache archive; it never builds ports or uses NuGet.
 | SaltsBase | 0.1.11 | `SALTS_BASE_ROOT` |
 | CMeta | 0.1.11 | `CMETA_ROOT` |
 | SaltsUtils | 0.1.10 | `SALTS_UTILS_ROOT` |
-| SaltsCNet | 0.1.20 | `SALTS_CNET_ROOT` |
-| CHttp | 0.1.6 | `CHTTP_ROOT` |
+| SaltsCNet | 0.1.23 | `SALTS_CNET_ROOT` |
+| CHttp | 0.1.7 | `CHTTP_ROOT` |
 | vcpkg-cache | 0.1.9 | `VCPKG_INSTALLED_DIR` |
 
 Set the roots to extracted, architecture-matched SDK directories, and set
@@ -216,10 +216,15 @@ configure and build only. Optional features can be disabled explicitly with
 `-DTURBOSCXML_ENABLE_...=OFF`; the full presets enable all public features.
 
 The [Native SDK CI](.github/workflows/native-sdk-ci.yml) qualifies Linux and
-Windows x64/ARM64, macOS ARM64, Android x64/ARM64, Linux ASan+UBSan and Linux
-TSan, plus a reduced Linux core build. Android validation is cross-build only.
+Windows x64/ARM64, macOS ARM64, Android x64/ARM64 and Linux ASan+UBSan,
+plus a reduced Linux core build. Android validation is cross-build only.
 Native executable tests include the W3C corpus and ACE DSO lifecycle tests;
-no installer or consumer test graph is used.
+no installer or consumer test graph is used. The released SDK lock contains
+only the seven ordinary platform profiles. TSan is an owner-repository
+source qualification activity, not a required published dependency or a
+downstream release gate. ASan+UBSan instruments TurboSCXML, not the ordinary
+prebuilt dependencies. File reproducible defects in the responsible GitHub
+repository with exact dependency versions and CI evidence.
 
 ## CMake consumption
 
@@ -346,7 +351,7 @@ the scoped providers and must settle before the generation can be drained
 and its DSO unloaded.
 
 The full native CI runs the real DSO, typed interceptor, CNet Invoke/ACT and
-VoiceXML DialogManager lifecycle suites, including ASan+UBSan and TSan.
+VoiceXML DialogManager lifecycle suites, including ASan+UBSan.
 
 See [split SDK CI](docs/specs/split-sdk-ci.md) and
 [Provider interfaces](docs/specs/scxml-cmeta-provider-interfaces.md).

@@ -3,14 +3,25 @@
 This branch replaces the October monolithic NuGet graph with the released split
 SDK graph, following [TurboWasm native CI](https://github.com/qigao/turbowasm/blob/master/.github/workflows/ci.yml).
 SDK archive identities (version, producer, manifest, digest and size) come from
-the upstream lock; TurboDB is not a TurboSCXML dependency. The TSan profile adds
-the published instrumented archives from those same releases.
+the upstream lock; TurboDB is not a TurboSCXML dependency. The lock contains
+only the seven ordinary released SDK profiles.
 
 - Shared vcpkg-cache v0.1.9 installed target archives and verified curl transport.
 - Seven architecture-matched Release configurations: Linux and Windows x64/ARM64,
   macOS ARM64, Android x64/ARM64. Windows uses llvm-mingw; native POSIX uses runner Clang.
-- Linux ASan+UBSan instruments TurboSCXML against released SDKs; Linux TSan restores
-  the separately instrumented first-party SDK archives.
+- Linux ASan+UBSan instruments TurboSCXML against ordinary released SDKs; it does
+  not qualify uninstrumented dependency internals.
+- TSan remains an owner-repository source qualification activity, not a mandatory
+  downstream SDK artifact or release gate. No instrumented dependency downloads
+  or mixed-instrumentation TSan claims. Historical successful TSan runs remain
+  evidence for their original snapshots only.
+- Use CNet 0.1.23 and CHttp 0.1.7 ordinary SDKs. CHttp 0.1.7 was built against
+  CNet 0.1.22; CNet's 0.1.23 source changes are release metadata and test
+  fixtures only. The actual binary combination still requires native regression.
+  Report a reproducible downstream integration defect in TurboSCXML; if its
+  owning implementation is upstream, file or link the issue in that repository
+  with exact source, SDK versions and CI evidence. Do not demand a new release
+  merely to supply an instrumented profile.
 - Full native language, W3C, Plugin, ACE Component, Host, CNet and HTTP tests; Android cross-build
   only. Additional Linux core run disables QuickJS/Plugin/ACE Component/HTTP.
 - Native CTest gates only. No installer, installed-consumer, CMake ABI probe,

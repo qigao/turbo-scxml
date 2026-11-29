@@ -15,10 +15,7 @@ import tarfile
 ROOT = Path.cwd()
 LOCK_PATH = ROOT / "cmake/ci/sdk-lock.json"
 LOCK = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
-PROFILES = {
-    name: row for name, row in LOCK["profiles"].items()
-    if not name.endswith("-tsan")
-}
+PROFILES = LOCK["profiles"]
 
 
 def digest(path):

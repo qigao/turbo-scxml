@@ -185,7 +185,7 @@ def publish(stage, version):
     notes = (
         f"TurboSCXML {version}: static SDKs for the seven qualified platform profiles.\n\n"
         "SCXML/CCXML/VoiceXML, CHttp App, CNet and ACE ServiceHost use the released split SDK family. "
-        "Native executable tests and the Linux ASan+UBSan/TSan gates passed. "
+        "Native executable tests and the required Linux ASan+UBSan gate passed. "
         "Android is cross-build only; this is not a claim of complete W3C conformance.\n\n"
         "Each archive includes its matching sdk-lock.json and BUILD-MANIFEST.json. "
         "Use SHA256SUMS to verify the downloaded SDKs. External SDKs are not bundled.\n\n"
