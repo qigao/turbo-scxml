@@ -187,12 +187,9 @@ static bool data_resource_adapter_valid(
 
 static bool fetch_audio_adapter_valid(
     const vxml_fetch_audio_adapter_v1 *adapter) {
-    const size_t prefix =
-        offsetof(vxml_fetch_audio_adapter_v1, begin) +
-        sizeof(adapter->begin);
     return adapter != NULL &&
         adapter->abi_version == VXML_FETCH_AUDIO_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= prefix &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->begin != NULL;
 }
 
@@ -660,21 +657,16 @@ static vxml_status validate_data_rows(
 
 static bool execution_request_valid(
     const vxml_quickjs_script_execution_v1 *execution) {
-    const size_t prefix =
-        offsetof(vxml_quickjs_script_execution_v1,
-                 base_document_uri_size) +
-        sizeof(execution->base_document_uri_size);
     return execution != NULL &&
         execution->abi_version ==
             VXML_QUICKJS_SCRIPT_EXECUTION_ABI_V1 &&
-        execution->struct_size >= prefix &&
+        execution->struct_size == sizeof(*execution) &&
         execution->resolver != NULL &&
         execution->script_resources != NULL &&
         execution->script_resources->abi_version ==
             VXML_SCRIPT_RESOURCE_ADAPTER_ABI_V1 &&
-        execution->script_resources->struct_size >=
-            offsetof(vxml_script_resource_adapter_v1, close) +
-                sizeof(execution->script_resources->close) &&
+        execution->script_resources->struct_size ==
+            sizeof(*execution->script_resources) &&
         execution->script_resources->open != NULL &&
         execution->script_resources->close != NULL &&
         (execution->base_document_uri_size == 0u ||
@@ -1010,9 +1002,7 @@ static vxml_status quickjs_execute_data_row(
             .minimum_us =
                 row->fetch_policy.fetchaudio_minimum_us};
         vxml_fetch_audio_begin_result begin_result;
-        if (!data->has_data_fetch_audio ||
-            !fetch_audio_adapter_valid(
-                &data->data_fetch_audio))
+        if (!data->has_data_fetch_audio)
             return session_fail(
                 session, VXML_INVALID_CONTRACT,
                 badfetch_event, sizeof(badfetch_event) - 1u);
@@ -1545,7 +1535,8 @@ static vxml_status quickjs_profile_session_init(
             options->max_data_request_value_bytes == 0u ||
             options->max_data_request_value_bytes == SIZE_MAX)
             return VXML_INVALID_ARGUMENT;
-        if (program_requires_data_fetch_audio(session->program) &&
+        if ((options->data_fetch_audio != NULL ||
+             program_requires_data_fetch_audio(session->program)) &&
             !fetch_audio_adapter_valid(options->data_fetch_audio))
             return VXML_INVALID_ARGUMENT;
         max_fields = program_max_data_fields(session->program);
@@ -1601,11 +1592,6 @@ static vxml_status quickjs_profile_session_init(
             }
         }
         if (options->data_fetch_audio != NULL) {
-            if (!fetch_audio_adapter_valid(
-                    options->data_fetch_audio)) {
-                quickjs_session_data_release(data);
-                return VXML_INVALID_ARGUMENT;
-            }
             data->data_fetch_audio =
                 *options->data_fetch_audio;
             data->data_fetch_audio_user =
@@ -1939,14 +1925,8 @@ vxml_status vxml_quickjs_session_execute_script(
         execution->script_resources,
         execution->script_resource_user,
         &source);
-    if (status != VXML_OK) {
-        if (source.lease != NULL)
-            (void)vxml_script_resource_close(
-                execution->script_resources,
-                execution->script_resource_user,
-                &source);
+    if (status != VXML_OK)
         return status;
-    }
     if (close_status != VXML_SCRIPT_RESOURCE_OK) {
         quickjs_cmeta_state_scratch_destroy(&scratch);
         return session_fail(

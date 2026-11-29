@@ -33,8 +33,8 @@ typedef struct vxml_cmeta_subdialog_owner_config_v1 {
     vxml_document_store *document_store;
 
     /*
-     * Copied as a size-versioned prefix during owner init. initial_root and
-     * provider user pointers inside the options remain caller-owned. For every
+     * The exact current options are copied during owner init. initial_root
+     * and provider user pointers inside the options remain caller-owned. For every
      * child Session, the owner replaces the subdialog adapter/user with its
      * nested context while preserving the remaining provider configuration.
      */

@@ -110,7 +110,6 @@ struct vxml_dialog_manager_impl {
     size_t max_submit_boundary_bytes;
     size_t max_submit_header_bytes;
     size_t max_submit_segments;
-    bool multipart_submit_enabled;
     size_t max_navigation_hops;
     char *resolve_uri_scratch;
     char *resolve_fragment_scratch;
@@ -136,10 +135,6 @@ struct vxml_dialog_manager_impl {
 static uint32_t next_generation(uint32_t generation) {
     ++generation;
     return generation != 0u ? generation : 1u;
-}
-
-static size_t min_size(size_t left, size_t right) {
-    return left < right ? left : right;
 }
 
 static bool bytes_valid(const char *data, size_t size) {
@@ -171,14 +166,11 @@ static bool submit_adapter_valid(
         adapter->execute != NULL && adapter->close != NULL;
 }
 
-static bool upstream_prefix_valid(
+static bool upstream_adapter_valid(
     const ccxml_telephony_adapter_v1 *adapter) {
-    const size_t required =
-        offsetof(ccxml_telephony_adapter_v1, is_quiescent) +
-        sizeof(adapter->is_quiescent);
     return adapter != NULL &&
            adapter->abi_version == CCXML_TELEPHONY_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= required &&
+           adapter->struct_size == sizeof(*adapter) &&
            adapter->prepare_accept != NULL &&
            adapter->close != NULL &&
            adapter->is_quiescent != NULL;
@@ -949,8 +941,7 @@ static vxml_dialog_manager_status follow_one_submit(
             voice_status);
     if (submit.enctype ==
             VXML_SUBMIT_ENCTYPE_MULTIPART_FORM_DATA &&
-        (!impl->multipart_submit_enabled ||
-         (impl->submit.capabilities & VXML_SUBMIT_RESOURCE_CAP_MULTIPART) == 0u))
+        (impl->submit.capabilities & VXML_SUBMIT_RESOURCE_CAP_MULTIPART) == 0u)
         return queue_event(
             row, VXML_DIALOG_EVENT_ERROR_START,
             VXML_UNSUPPORTED_FEATURE);
@@ -1587,12 +1578,12 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v4(
         config->max_media_type_bytes < sizeof(VXML_MEDIA_TYPE) - 1u ||
         config->max_connection_id_bytes == 0u ||
         config->max_dialog_id_bytes < 16u ||
-        !upstream_prefix_valid(config->upstream) ||
+        !upstream_adapter_valid(config->upstream) ||
         config->document_store == NULL ||
         config->document_store->impl == NULL ||
         config->events == NULL ||
         config->events->abi_version != VXML_DIALOG_EVENT_SINK_ABI_V1 ||
-        config->events->struct_size < sizeof(*config->events) ||
+        config->events->struct_size != sizeof(*config->events) ||
         config->events->try_publish == NULL ||
         (config->session_factory != NULL &&
          !session_factory_valid(config->session_factory)) ||
@@ -1654,13 +1645,9 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v4(
         impl->max_submit_boundary_bytes = config->max_submit_boundary_bytes;
         impl->max_submit_header_bytes = config->max_submit_header_bytes;
         impl->max_submit_segments = config->max_submit_segments;
-        impl->multipart_submit_enabled = true;
     }
     impl->voice_limits = config->voice_limits;
-    memset(&impl->upstream, 0, sizeof(impl->upstream));
-    memcpy(
-        &impl->upstream, config->upstream,
-        min_size(config->upstream->struct_size, sizeof(impl->upstream)));
+    impl->upstream = *config->upstream;
     impl->upstream_user = config->upstream_user;
     impl->events = *config->events;
     impl->event_user = config->event_user;

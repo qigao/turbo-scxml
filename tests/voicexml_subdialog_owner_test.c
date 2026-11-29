@@ -460,6 +460,27 @@ spec("VoiceXML DocumentStore subdialog owner") {
 
         check_true(owner_fixture_init(
             &fixture, documents, 1u, 8u, 4u));
+        vxml_cmeta_subdialog_owner rejected = {0};
+        vxml_cmeta_session_options_v1 child_options =
+            owner_session_options(&fixture.initial_root);
+        vxml_cmeta_subdialog_owner_config_v1 config =
+            vxml_cmeta_subdialog_owner_default_config_v1();
+        config.document_store = &fixture.store;
+        config.child_session_options = &child_options;
+        for (size_t i = 0u; i < 2u; ++i) {
+            config.struct_size = i == 0u
+                ? sizeof(config) - 1u : sizeof(config) + 1u;
+            check_equal(vxml_cmeta_subdialog_owner_init(&rejected, &config),
+                        VXML_INVALID_ARGUMENT);
+            check_null(rejected.impl);
+            config.struct_size = sizeof(config);
+            child_options.struct_size = i == 0u
+                ? sizeof(child_options) - 1u : sizeof(child_options) + 1u;
+            check_equal(vxml_cmeta_subdialog_owner_init(&rejected, &config),
+                        VXML_INVALID_ARGUMENT);
+            check_null(rejected.impl);
+            child_options.struct_size = sizeof(child_options);
+        }
         check_equal(fixture.provider.open_calls, (size_t)1u);
         check_equal(owner_drive(&fixture, 16u), VXML_OK);
         check_equal(

@@ -2451,6 +2451,24 @@ spec("VoiceXML dialog manager") {
             VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
         check_null(manager.impl);
         config.struct_size = sizeof(config);
+        ccxml_telephony_adapter_v1 invalid_upstream = upstream_adapter;
+        vxml_dialog_event_sink_v1 invalid_events = event_sink;
+        for (size_t i = 0u; i < 2u; ++i) {
+            invalid_upstream.struct_size = i == 0u
+                ? sizeof(invalid_upstream) - 1u : sizeof(invalid_upstream) + 1u;
+            config.upstream = &invalid_upstream;
+            check_equal(vxml_dialog_manager_init_v4(&manager, &config),
+                VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+            check_null(manager.impl);
+            config.upstream = &upstream_adapter;
+            invalid_events.struct_size = i == 0u
+                ? sizeof(invalid_events) - 1u : sizeof(invalid_events) + 1u;
+            config.events = &invalid_events;
+            check_equal(vxml_dialog_manager_init_v4(&manager, &config),
+                VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+            check_null(manager.impl);
+            config.events = &event_sink;
+        }
         check_equal(vxml_dialog_manager_init_v4(&manager, &config),
             VXML_DIALOG_MANAGER_OK);
 

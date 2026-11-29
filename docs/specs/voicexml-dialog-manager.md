@@ -186,8 +186,11 @@ The store-backed manager uses only `vxml_dialog_manager_config_v4` and
 `vxml_dialog_manager_init_v4`. A zero `max_navigation_hops` disables external
 goto and initial fragments; positive bounds enable navigation. A NULL
 `submit` provider disables submit; otherwise the navigation bound and all
-submit bounds must be positive. The complete current configuration and
-factory layouts are required. No V2/V3 conversion or prefix acceptance remains.
+submit bounds must be positive. The complete current configuration, factory,
+upstream telephony and Event sink layouts are required. Optional telephony
+callbacks remain explicit capabilities, not a historical table prefix.
+The manager copies the admitted tables directly. No V2/V3 conversion or
+prefix acceptance remains at manager admission.
 All document providers, including static Component/Actor bindings, are
 installed on the Store. There is no separate manager-owned direct document
 fetch/compile path. Cached Programs can be reused by successive dialog IDs;

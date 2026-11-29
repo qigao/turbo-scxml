@@ -300,7 +300,7 @@ static vxml_status owner_prepare(
         *out_ticket = (vxml_cmeta_subdialog_ticket_v1){0};
     if (impl == NULL || request == NULL || out_ticket == NULL ||
         request->abi_version != VXML_CMETA_SUBDIALOG_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->generation == UINT64_C(0) ||
         !bytes_valid(request->src.data, request->src.size) ||
         ((request->params == NULL) != (request->param_count == 0u)))
@@ -1000,15 +1000,12 @@ vxml_status vxml_cmeta_subdialog_owner_init(
     const vxml_cmeta_subdialog_owner_config_v1 *config) {
     owner_impl *impl;
     size_t index;
-    const size_t child_prefix =
-        offsetof(vxml_cmeta_session_options_v1, max_execution_steps) +
-        sizeof(config->child_session_options->max_execution_steps);
 
     if (owner == NULL || owner->impl != NULL ||
         config == NULL ||
         config->abi_version !=
             VXML_CMETA_SUBDIALOG_OWNER_CONFIG_ABI_V1 ||
-        config->struct_size < sizeof(*config) ||
+        config->struct_size != sizeof(*config) ||
         config->capacity == 0u ||
         config->max_uri_bytes == 0u ||
         config->max_uri_bytes == SIZE_MAX ||
@@ -1022,17 +1019,11 @@ vxml_status vxml_cmeta_subdialog_owner_init(
         config->child_session_options == NULL ||
         config->child_session_options->abi_version !=
             VXML_CMETA_SESSION_OPTIONS_ABI_V1 ||
-        config->child_session_options->struct_size < child_prefix ||
+        config->child_session_options->struct_size !=
+            sizeof(*config->child_session_options) ||
         config->child_session_options->initial_root == NULL ||
         config->child_session_options->max_transaction_bytes == 0u ||
         config->child_session_options->max_execution_steps == 0u ||
-        config->child_session_options->struct_size <
-            offsetof(
-                vxml_cmeta_session_options_v1,
-                max_subdialog_completion_bytes) +
-                sizeof(
-                    config->child_session_options
-                        ->max_subdialog_completion_bytes) ||
         config->child_session_options->max_subdialog_snapshot_bytes == 0u ||
         config->child_session_options->max_subdialog_completion_bytes == 0u)
         return VXML_INVALID_ARGUMENT;
@@ -1065,18 +1056,7 @@ vxml_status vxml_cmeta_subdialog_owner_init(
     impl->max_nesting_depth =
         config->max_nesting_depth;
     impl->document_store = config->document_store;
-    memset(&impl->child_options, 0, sizeof(impl->child_options));
-    memcpy(
-        &impl->child_options,
-        config->child_session_options,
-        config->child_session_options->struct_size <
-                sizeof(impl->child_options)
-            ? config->child_session_options->struct_size
-            : sizeof(impl->child_options));
-    impl->child_options.abi_version =
-        VXML_CMETA_SESSION_OPTIONS_ABI_V1;
-    impl->child_options.struct_size =
-        sizeof(impl->child_options);
+    impl->child_options = *config->child_session_options;
 
     impl->root_context.owner = impl;
     impl->root_context.document_uri =
