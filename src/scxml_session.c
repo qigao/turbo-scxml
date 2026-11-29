@@ -1113,7 +1113,7 @@ cflow_statechart_instance_status scxml_session_init_quickjs_model(
     const scxml_quickjs_session_options_v1 *options) {
     if (options == NULL ||
         options->abi_version != SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1 ||
-        options->struct_size < sizeof(*options) ||
+        options->struct_size != sizeof(*options) ||
         options->initial_state == NULL)
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
     return scxml_session_init_model(

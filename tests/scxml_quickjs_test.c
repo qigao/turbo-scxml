@@ -573,7 +573,8 @@ static char *quickjs_read_w3c_fixture(
 #endif
 
 spec("SCXML optional QuickJS sandbox profile") {
-    it("keeps exact quickjs-sandbox admission disabled by default") {
+#if !TURBOSCXML_HAS_QUICKJS
+    it("rejects the QuickJS profile when it is not built") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='quickjs-sandbox'><state id='s'/></scxml>";
@@ -582,12 +583,6 @@ spec("SCXML optional QuickJS sandbox profile") {
         scxml_quickjs_compile_options_v1 options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
 
-#if TURBOSCXML_HAS_QUICKJS
-        (void)source;
-        (void)program;
-        (void)diagnostic;
-        (void)options;
-#else
         check_equal(
             scxml_compile_quickjs(
                 &program, source, strlen(source), NULL, &options,
@@ -595,8 +590,8 @@ spec("SCXML optional QuickJS sandbox profile") {
             SCXML_UNSUPPORTED_FEATURE);
         check_null(program.impl);
         check_not_null(strstr(diagnostic.message, "without quickjs-sandbox"));
-#endif
     }
+#endif
 
 #if TURBOSCXML_HAS_QUICKJS
     it("rejects roots without native Statechart lifecycle before loading scripts") {
@@ -690,16 +685,36 @@ spec("SCXML optional QuickJS sandbox profile") {
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='quickjs-sandbox'><script>var loaded=1;</script>"
             "<state id='s'><onentry><script src='memory:test'/></onentry>"
-            "</state></scxml>";
+            "<transition cond='value == 2' target='done'/>"
+            "</state><final id='done'/></scxml>";
         quickjs_text_probe probe = {
             "value = 2;", SCXML_RESOURCE_OK, 0u, 0u};
         scxml_quickjs_compile_options_v1 options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
+        scxml_session session = {0};
+        cflow_executor executor = {0};
+        cflow_statechart_instance_stats stats = {0};
+        const quickjs_test_state initial = {0};
+        scxml_quickjs_session_options_v1 session_options = {
+            SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1,
+            sizeof(scxml_quickjs_session_options_v1), &initial};
+        const scxml_session_config config = {
+            .program = &program, .executor = &executor,
+            .external_event_capacity = 2u, .internal_event_capacity = 4u,
+            .completion_capacity = 2u, .microstep_limit = 32u,
+            .effect_capacity = 2u, .max_storage_bytes = 64u * 1024u};
         options.script_resources = &quickjs_text_adapter;
         options.script_resource_user = &probe;
 
+        options.struct_size = sizeof(options) + 1u;
+        check_equal(scxml_compile_quickjs(
+                        &program, source, strlen(source), NULL, &options,
+                        &diagnostic), SCXML_INVALID_ARGUMENT);
+        check_null(program.impl);
+        check_equal(probe.open_count, (size_t)0u);
+        options.struct_size = sizeof(options);
         check_equal(scxml_compile_quickjs(
                         &program, source, strlen(source), NULL, &options,
                         &diagnostic),
@@ -707,6 +722,20 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_not_null(program.impl);
         check_equal(probe.open_count, (size_t)1u);
         check_equal(probe.close_count, (size_t)1u);
+        check_true(cflow_executor_serial_init(&executor));
+        session_options.struct_size = sizeof(session_options) + 1u;
+        check_equal(scxml_session_init_quickjs(&session, &config, &session_options),
+                    CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
+        check_null(session.impl);
+        session_options.struct_size = sizeof(session_options);
+        check_equal(scxml_session_init_quickjs(&session, &config, &session_options),
+                    CFLOW_STATECHART_INSTANCE_OK);
+        check_true(cflow_executor_wait_idle(&executor));
+        check_true(scxml_session_get_stats(&session, &stats));
+        check_true(stats.done);
+        check_false(stats.errored);
+        check_equal(scxml_session_destroy(&session), CFLOW_STATECHART_INSTANCE_OK);
+        cflow_executor_destroy(&executor);
         scxml_program_destroy(&program);
     }
 

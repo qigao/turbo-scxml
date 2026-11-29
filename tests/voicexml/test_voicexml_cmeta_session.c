@@ -2136,9 +2136,13 @@ spec("VoiceXML CMeta aggregate owner progress") {
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
-        const vxml_cmeta_menu_completion_v1 result = {
+        vxml_cmeta_menu_completion_v1 result = {
             .abi_version = VXML_CMETA_MENU_COMPLETION_ABI_V1, .struct_size = sizeof(result),
             .generation = collect.generation, .choice_index = 0u};
+        result.struct_size = sizeof(result) + 1u;
+        check_equal(vxml_session_cmeta_menu_try_complete(&session, &result),
+                    VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT);
+        result.struct_size = sizeof(result);
         check_equal(vxml_session_cmeta_menu_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
@@ -2223,9 +2227,15 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<form><record name='voice' type='audio/wav'>"
             "<filled><exit/></filled></record></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = record_compile_options();
-        const vxml_cmeta_session_options_v1 options = record_session_options(&root, &record,
+        vxml_cmeta_session_options_v1 options = record_session_options(&root, &record,
             VXML_CMETA_RECORD_CAP_DTMF_TERM | VXML_CMETA_RECORD_CAP_EXPLICIT_TYPE);
         check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL, &compile, &program, NULL), VXML_OK);
+        const vxml_cmeta_record_adapter_v1 *admitted = options.record;
+        vxml_cmeta_record_adapter_v1 oversized = *admitted;
+        oversized.struct_size = sizeof(oversized) + 1u;
+        options.record = &oversized;
+        check_session_init_rejected(&program, &options, VXML_INVALID_CONTRACT);
+        options.record = admitted;
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
@@ -2240,6 +2250,11 @@ spec("VoiceXML CMeta aggregate owner progress") {
             .media_type = {"audio/wav", sizeof("audio/wav") - 1u},
             .recording = {.data = bytes, .size = sizeof(bytes), .lease = &record,
                 .release = cmeta_recording_release, .release_user = &record}};
+        result.struct_size = sizeof(result) + 1u;
+        check_equal(vxml_session_cmeta_record_try_complete(&session, &result),
+                    VXML_CMETA_RECORD_INGRESS_INVALID_ARGUMENT);
+        check_equal(record.release_calls, (size_t)0u);
+        result.struct_size = sizeof(result);
         check_equal(vxml_session_cmeta_record_try_complete(&session, &result), VXML_CMETA_RECORD_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
@@ -2256,8 +2271,14 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<form><transfer name='call' dest='tel:+15551212' bridge='true'>"
             "<filled><exit/></filled></transfer></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = transfer_compile_options();
-        const vxml_cmeta_session_options_v1 options = transfer_session_options(&root, &transfer, VXML_CMETA_TRANSFER_CAP_BRIDGE);
+        vxml_cmeta_session_options_v1 options = transfer_session_options(&root, &transfer, VXML_CMETA_TRANSFER_CAP_BRIDGE);
         check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL, &compile, &program, NULL), VXML_OK);
+        const vxml_cmeta_transfer_adapter_v1 *admitted = options.transfer;
+        vxml_cmeta_transfer_adapter_v1 oversized = *admitted;
+        oversized.struct_size = sizeof(oversized) + 1u;
+        options.transfer = &oversized;
+        check_session_init_rejected(&program, &options, VXML_INVALID_CONTRACT);
+        options.transfer = admitted;
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
@@ -2266,6 +2287,10 @@ spec("VoiceXML CMeta aggregate owner progress") {
             .abi_version = VXML_CMETA_TRANSFER_COMPLETION_ABI_V1, .struct_size = sizeof(result),
             .generation = session_data(&session)->transfer_generation,
             .kind = VXML_CMETA_TRANSFER_COMPLETION_RESULT, .result = VXML_CMETA_TRANSFER_RESULT_BUSY};
+        result.struct_size = sizeof(result) + 1u;
+        check_equal(vxml_session_cmeta_transfer_try_complete(&session, &result),
+                    VXML_CMETA_TRANSFER_INGRESS_INVALID_ARGUMENT);
+        result.struct_size = sizeof(result);
         check_equal(vxml_session_cmeta_transfer_try_complete(&session, &result), VXML_CMETA_TRANSFER_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
@@ -2283,17 +2308,27 @@ spec("VoiceXML CMeta aggregate owner progress") {
         compile.max_event_name_bytes = 64u;
         const vxml_cmeta_name_view undefined[] = {{"child", 5u}};
         const vxml_cmeta_subdialog_test_root initial = {0};
-        const vxml_cmeta_session_options_v1 options = subdialog_completion_session_options(&initial, undefined, 1u, &child);
+        vxml_cmeta_session_options_v1 options = subdialog_completion_session_options(&initial, undefined, 1u, &child);
         check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL, &compile, &program, NULL), VXML_OK);
+        const vxml_cmeta_subdialog_adapter_v1 *admitted = options.subdialog;
+        vxml_cmeta_subdialog_adapter_v1 oversized = *admitted;
+        oversized.struct_size = sizeof(oversized) + 1u;
+        options.subdialog = &oversized;
+        check_session_init_rejected(&program, &options, VXML_INVALID_CONTRACT);
+        options.subdialog = admitted;
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
-        const vxml_cmeta_subdialog_completion_v1 result = {
+        vxml_cmeta_subdialog_completion_v1 result = {
             .abi_version = VXML_CMETA_SUBDIALOG_COMPLETION_ABI_V1, .struct_size = sizeof(result),
             .generation = session_data(&session)->subdialog_generation,
             .kind = VXML_CMETA_SUBDIALOG_RETURN_EVENT,
             .event = {"child.done", sizeof("child.done") - 1u}};
+        result.struct_size = sizeof(result) + 1u;
+        check_equal(vxml_session_cmeta_subdialog_try_complete(&session, &result),
+                    VXML_CMETA_SUBDIALOG_INGRESS_INVALID_ARGUMENT);
+        result.struct_size = sizeof(result);
         check_equal(vxml_session_cmeta_subdialog_try_complete(&session, &result), VXML_CMETA_SUBDIALOG_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
@@ -10005,6 +10040,13 @@ spec("VoiceXML CMeta session execution") {
                 source, sizeof(source) - 1u, NULL,
                 &compile, &program, NULL),
             VXML_OK);
+        vxml_fetch_audio_adapter_v1 oversized = cmeta_data_fetch_audio_adapter;
+        oversized.struct_size = sizeof(oversized) + 1u;
+        options.data_fetch_audio = &oversized;
+        check_session_init_rejected(&program, &options, VXML_INVALID_CONTRACT);
+        check_equal(audio.begin_calls, (size_t)0u);
+        check_equal(probe.open_calls, (size_t)0u);
+        options.data_fetch_audio = &cmeta_data_fetch_audio_adapter;
         check_equal(
             vxml_session_init_cmeta(
                 &session, &program, &options),
@@ -11289,7 +11331,7 @@ spec("VoiceXML CMeta session execution") {
                     false_bytes, sizeof(false_bytes) - 1u}
             }
         };
-        const vxml_cmeta_child_entry_v1 entry = {
+        vxml_cmeta_child_entry_v1 entry = {
             .abi_version = VXML_CMETA_CHILD_ENTRY_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_child_entry_v1),
             .params = params,
@@ -11311,6 +11353,11 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             vxml_session_init_cmeta(&session, &program, &options),
             VXML_OK);
+        entry.struct_size = sizeof(entry) + 1u;
+        check_equal(vxml_session_cmeta_start_child(&session, &entry),
+                    VXML_INVALID_ARGUMENT);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_READY);
+        entry.struct_size = sizeof(entry);
         check_equal(
             vxml_session_cmeta_start_child(&session, &entry),
             VXML_OK);

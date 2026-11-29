@@ -148,9 +148,6 @@ jobs:
           name: turbo-scxml-sdk-${{ matrix.profile }}-${{ github.run_attempt }}
           path: stage/packages/
           if-no-files-found: error
-      - name: Compiler cache statistics
-        if: always()
-        run: ccache --show-stats
       - uses: actions/upload-artifact@v4
         if: always()
         with:

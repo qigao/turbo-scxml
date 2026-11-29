@@ -58,16 +58,6 @@ static bool session_data_options_valid(
         adapter->open != NULL && adapter->close != NULL;
 }
 
-static bool session_data_fetch_audio_options_valid(
-    const vxml_cmeta_session_options_v1 *options) {
-    const vxml_fetch_audio_adapter_v1 *adapter;
-    adapter = options->data_fetch_audio;
-    return adapter != NULL &&
-        adapter->abi_version == VXML_FETCH_AUDIO_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= sizeof(*adapter) &&
-        adapter->begin != NULL;
-}
-
 static bool session_event_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
     return options->max_event_counters != 0u &&
@@ -113,7 +103,7 @@ static bool session_subdialog_options_valid(
     adapter = options->subdialog;
     return adapter != NULL &&
         adapter->abi_version == VXML_CMETA_SUBDIALOG_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= sizeof(*adapter) &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->prepare != NULL &&
         adapter->cancel != NULL;
 }
@@ -126,7 +116,7 @@ static bool session_record_options_valid(
     adapter = options->record;
     return adapter != NULL &&
         adapter->abi_version == VXML_CMETA_RECORD_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= sizeof(*adapter) &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->prepare != NULL &&
         adapter->cancel != NULL &&
         adapter->quiesce != NULL;
@@ -138,7 +128,7 @@ static bool session_transfer_options_valid(
     adapter = options->transfer;
     return adapter != NULL &&
         adapter->abi_version == VXML_CMETA_TRANSFER_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= sizeof(*adapter) &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->prepare != NULL &&
         adapter->cancel != NULL &&
         adapter->quiesce != NULL;
@@ -4419,7 +4409,7 @@ static bool data_fetch_audio_adapter_valid(
         session != NULL ? session->data_fetch_audio : NULL;
     return adapter != NULL &&
         adapter->abi_version == VXML_FETCH_AUDIO_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= sizeof(*adapter) &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->begin != NULL;
 }
 
@@ -6576,13 +6566,10 @@ vxml_status vxml_session_cmeta_start_child(
     const vxml_cmeta_child_entry_v1 *entry) {
     vxml_session_impl *impl;
     size_t form_index = 0u;
-    const size_t entry_prefix =
-        offsetof(vxml_cmeta_child_entry_v1, param_count) +
-        sizeof(((vxml_cmeta_child_entry_v1 *)0)->param_count);
 
     if (session == NULL || entry == NULL ||
         entry->abi_version != VXML_CMETA_CHILD_ENTRY_ABI_V1 ||
-        entry->struct_size < entry_prefix ||
+        entry->struct_size != sizeof(*entry) ||
         ((entry->form_id.data == NULL) !=
          (entry->form_id.size == 0u)) ||
         (entry->form_id.size != 0u &&
@@ -7295,7 +7282,7 @@ vxml_session_cmeta_transfer_try_complete(
     if (session == NULL || completion == NULL ||
         completion->abi_version !=
             VXML_CMETA_TRANSFER_COMPLETION_ABI_V1 ||
-        completion->struct_size < sizeof(*completion) ||
+        completion->struct_size != sizeof(*completion) ||
         completion->generation == UINT64_C(0))
         return VXML_CMETA_TRANSFER_INGRESS_INVALID_ARGUMENT;
 
@@ -7426,7 +7413,7 @@ vxml_session_cmeta_record_try_complete(
     if (session == NULL || completion == NULL ||
         completion->abi_version !=
             VXML_CMETA_RECORD_COMPLETION_ABI_V1 ||
-        completion->struct_size < sizeof(*completion) ||
+        completion->struct_size != sizeof(*completion) ||
         completion->generation == UINT64_C(0))
         return VXML_CMETA_RECORD_INGRESS_INVALID_ARGUMENT;
 
@@ -7774,7 +7761,7 @@ vxml_session_cmeta_subdialog_try_complete(
     if (session == NULL || completion == NULL ||
         completion->abi_version !=
             VXML_CMETA_SUBDIALOG_COMPLETION_ABI_V1 ||
-        completion->struct_size < sizeof(*completion) ||
+        completion->struct_size != sizeof(*completion) ||
         completion->generation == UINT64_C(0))
         return VXML_CMETA_SUBDIALOG_INGRESS_INVALID_ARGUMENT;
 
@@ -9891,7 +9878,7 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_menu_try_complete(
 
     if (session == NULL || completion == NULL ||
         completion->abi_version != VXML_CMETA_MENU_COMPLETION_ABI_V1 ||
-        completion->struct_size < sizeof(*completion) ||
+        completion->struct_size != sizeof(*completion) ||
         completion->generation == 0u)
         return VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT;
 

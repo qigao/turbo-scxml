@@ -202,6 +202,9 @@ spec("TurboSCXML CHTTP processor and binding lifecycle") {
         config = test_processor_config();
         config.struct_size -= 1u;
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
+        config.struct_size = sizeof(config) + 1u;
+        check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
+        check_null(processor.impl);
         config = test_processor_config();
         config.endpoint_capacity = 0u;
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
@@ -360,6 +363,11 @@ spec("TurboSCXML CHTTP processor and binding lifecycle") {
         check_equal(scxml_chttp_binding_init(
                         &binding, &processor, &binding_config),
                     SALTS_EINVAL);
+        binding_config.struct_size = sizeof(binding_config) + 1u;
+        check_equal(scxml_chttp_binding_init(
+                        &binding, &processor, &binding_config),
+                    SALTS_EINVAL);
+        check_null(binding.impl);
         binding_config = test_binding_config(&probe);
         binding_config.scxml_adapter = NULL;
         check_equal(scxml_chttp_binding_init(
