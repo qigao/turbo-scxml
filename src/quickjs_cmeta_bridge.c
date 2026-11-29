@@ -813,9 +813,11 @@ quickjs_cmeta_state_lifecycle quickjs_cmeta_value_lifecycle_of(
     const cmeta_type_desc *type = root != NULL ? root->storage_type : NULL;
     if (!cmeta_data_desc_valid(root) || !cmeta_type_desc_valid(type))
         return QUICKJS_CMETA_STATE_INVALID;
-    /* Reflection VALUE owns its declared fields; VIEW cannot own state.
-     * Native projections still need the complete native storage contract. */
-    if (root->abi_version == CMETA_DATA_DESC_REFLECTION_ABI_VERSION)
+    /* Ordinary DataDesc values and complete reflected records use CMeta's
+     * canonical semantic lifecycle. A reflection VIEW cannot own a value.
+     * Only the old native STRUCT projection contract remains to migrate. */
+    if (root->kind != CMETA_DATA_STRUCT ||
+        root->abi_version == CMETA_DATA_DESC_REFLECTION_ABI_VERSION)
         return cmeta_data_value_traits_supported(root)
             ? QUICKJS_CMETA_STATE_REFLECTED : QUICKJS_CMETA_STATE_INVALID;
     if (cmeta_type_require_traits(
