@@ -150,8 +150,8 @@ and its configured limits remain with the existing language runtime.
 ### Component policy-aware data resource
 
 `<voicexml/provider.h>` publishes the native reflected
-`vxml_data_resource_provider` Interface with exact V1, V2, V3 opens and
-close. Bind the selected provider with
+`vxml_data_resource_provider` Interface with one exact V3 request `open` and
+`close`. Bind the selected provider with
 `vxml_component_data_resource_provider_bind()`, then pass its adapter/user
 to the existing VoiceXML CMeta or QuickJS data-resource options. Each call
 uses precisely its requested version: explicit zero timeout, fetch hint,

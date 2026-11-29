@@ -233,37 +233,6 @@ static vxml_status data_finish(
 }
 
 static vxml_status component_data_open(
-    void *user, const char *uri, size_t uri_size, size_t max_bytes,
-    vxml_cmeta_data_resource_v1 *out) {
-    vxml_component_data_resource_provider *provider =
-        (vxml_component_data_resource_provider *)user;
-    vxml_status status = data_begin(provider, uri, uri_size, max_bytes, out);
-    if (status != VXML_OK) return status;
-    status = vxml_data_resource_provider_open(
-        &provider->provider, uri, uri_size, max_bytes, &provider->resource);
-    return data_finish(provider, status, max_bytes, out);
-}
-
-static vxml_status component_data_open_v2(
-    void *user, const vxml_cmeta_data_request_v2 *request,
-    vxml_cmeta_data_resource_v1 *out) {
-    vxml_component_data_resource_provider *provider =
-        (vxml_component_data_resource_provider *)user;
-    vxml_status status;
-    if (out != NULL) *out = (vxml_cmeta_data_resource_v1){0};
-    if (request == NULL ||
-        request->abi_version != VXML_CMETA_DATA_REQUEST_ABI_V2 ||
-        request->struct_size < sizeof(*request))
-        return VXML_INVALID_ARGUMENT;
-    status = data_begin(
-        provider, request->uri, request->uri_size, request->max_bytes, out);
-    if (status != VXML_OK) return status;
-    status = vxml_data_resource_provider_open_v2(
-        &provider->provider, request, &provider->resource);
-    return data_finish(provider, status, request->max_bytes, out);
-}
-
-static vxml_status component_data_open_v3(
     void *user, const vxml_cmeta_data_request_v3 *request,
     vxml_cmeta_data_resource_v1 *out) {
     vxml_component_data_resource_provider *provider =
@@ -272,13 +241,13 @@ static vxml_status component_data_open_v3(
     if (out != NULL) *out = (vxml_cmeta_data_resource_v1){0};
     if (request == NULL ||
         request->abi_version != VXML_CMETA_DATA_REQUEST_ABI_V3 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         (request->field_count != 0u && request->fields == NULL))
         return VXML_INVALID_ARGUMENT;
     status = data_begin(
         provider, request->uri, request->uri_size, request->max_bytes, out);
     if (status != VXML_OK) return status;
-    status = vxml_data_resource_provider_open_v3(
+    status = vxml_data_resource_provider_open(
         &provider->provider, request, &provider->resource);
     return data_finish(provider, status, request->max_bytes, out);
 }
@@ -300,9 +269,7 @@ static const vxml_cmeta_data_resource_adapter_v1 COMPONENT_DATA_ADAPTER = {
     .abi_version = VXML_CMETA_DATA_RESOURCE_ADAPTER_ABI_V1,
     .struct_size = sizeof(vxml_cmeta_data_resource_adapter_v1),
     .open = component_data_open,
-    .close = component_data_close,
-    .open_v2 = component_data_open_v2,
-    .open_v3 = component_data_open_v3
+    .close = component_data_close
 };
 
 const vxml_cmeta_data_resource_adapter_v1 *vxml_component_data_resource_provider_adapter(

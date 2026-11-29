@@ -200,7 +200,7 @@ typedef struct quickjs_data_probe {
     char field_values[QUICKJS_DATA_PROBE_FIELDS][128];
 } quickjs_data_probe;
 
-static vxml_status quickjs_data_open_v3(
+static vxml_status quickjs_data_open(
     void *user,
     const vxml_cmeta_data_request_v3 *request,
     vxml_cmeta_data_resource_v1 *out) {
@@ -211,8 +211,7 @@ static vxml_status quickjs_data_open_v3(
     if (probe == NULL || request == NULL ||
         request->abi_version !=
             VXML_CMETA_DATA_REQUEST_ABI_V3 ||
-        request->struct_size <
-            sizeof(vxml_cmeta_data_request_v3) ||
+        request->struct_size != sizeof(*request) ||
         request->uri == NULL ||
         request->uri_size == 0u ||
         request->uri_size >=
@@ -306,10 +305,8 @@ quickjs_data_adapter = {
         VXML_CMETA_DATA_RESOURCE_ADAPTER_ABI_V1,
     .struct_size =
         sizeof(vxml_cmeta_data_resource_adapter_v1),
-    .open = NULL,
-    .close = quickjs_data_close,
-    .open_v2 = NULL,
-    .open_v3 = quickjs_data_open_v3
+    .open = quickjs_data_open,
+    .close = quickjs_data_close
 };
 
 typedef struct quickjs_fetch_audio_probe {

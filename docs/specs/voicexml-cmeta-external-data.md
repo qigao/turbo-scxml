@@ -1,5 +1,10 @@
 # VoiceXML CMeta external data
 
+CMeta and QuickJS use the same complete `vxml_cmeta_data_request_v3` for
+literal/dynamic URIs, fetch policy, GET/POST and ordered fields. The static
+CMeta Interface has one exact `open(request, out)` method and one `close`.
+No V1/V2 request conversion, prefix acceptance, or version fallback remains.
+
 This slice implements bounded VoiceXML 2.1 external `<data>` acquisition for
 the explicit CMeta datamodel profile.
 
@@ -38,7 +43,7 @@ No runtime descriptor graph search or parser registry lookup is used.
 
 ## Runtime provider
 
-`vxml_cmeta_data_resource_adapter_v1` is a synchronous, versioned acquisition
+`vxml_cmeta_data_resource_adapter_v1` uses one synchronous acquisition
 boundary. A successful open returns:
 
 - byte-counted raw data;

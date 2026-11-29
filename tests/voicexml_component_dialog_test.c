@@ -39,7 +39,7 @@ typedef struct voice_resource_state {
     size_t open_count;
     size_t close_count;
     size_t outstanding;
-    size_t data_calls[3];
+    size_t data_calls;
     uint64_t timeout_us;
     uint64_t max_age;
     uint64_t max_stale;
@@ -148,34 +148,10 @@ static vxml_status voice_data_result(
 }
 
 static vxml_status voice_data_open(
-    void *user, const char *uri, size_t uri_size, size_t max_bytes,
-    vxml_cmeta_data_resource_v1 *out) {
-    voice_resource_state *state = (voice_resource_state *)user;
-    ++state->data_calls[0];
-    return voice_data_result(state, uri, uri_size, max_bytes, out);
-}
-
-static vxml_status voice_data_open_v2(
-    void *user, const vxml_cmeta_data_request_v2 *request,
-    vxml_cmeta_data_resource_v1 *out) {
-    voice_resource_state *state = (voice_resource_state *)user;
-    ++state->data_calls[1];
-    state->has_timeout = request->has_timeout;
-    state->timeout_us = request->timeout_us;
-    state->fetch_hint = request->fetch_hint;
-    state->has_max_age = request->has_max_age;
-    state->max_age = request->max_age_seconds;
-    state->has_max_stale = request->has_max_stale;
-    state->max_stale = request->max_stale_seconds;
-    return voice_data_result(
-        state, request->uri, request->uri_size, request->max_bytes, out);
-}
-
-static vxml_status voice_data_open_v3(
     void *user, const vxml_cmeta_data_request_v3 *request,
     vxml_cmeta_data_resource_v1 *out) {
     voice_resource_state *state = (voice_resource_state *)user;
-    ++state->data_calls[2];
+    ++state->data_calls;
     state->has_timeout = request->has_timeout;
     state->timeout_us = request->timeout_us;
     state->fetch_hint = request->fetch_hint;
@@ -215,9 +191,7 @@ static const vxml_data_resource_provider_vtable voice_data_vtable = {
     .implementation = "voice-component-data",
     .capabilities = 0u,
     .open = voice_data_open,
-    .close = voice_data_close,
-    .open_v2 = voice_data_open_v2,
-    .open_v3 = voice_data_open_v3
+    .close = voice_data_close
 };
 
 #ifdef VXML_COMPONENT_TEST_QUICKJS
@@ -1401,7 +1375,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
     }
 
-    it("preserves exact VoiceXML V1 V2 V3 data requests and scoped lease settlement") {
+    it("preserves literal, policy and dynamic data requests through one scoped provider") {
         static const char uri[] = "dynamic/7.json";
         static const char body[] = "{}";
         voice_resource_state state = {0};
@@ -1412,7 +1386,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         vxml_component_data_resource_provider binding = {0};
         const vxml_cmeta_data_resource_adapter_v1 *adapter;
         vxml_cmeta_data_resource_v1 lease = {0}, rejected = {0};
-        vxml_cmeta_data_request_v2 v2 = VXML_CMETA_DATA_REQUEST_V2_INIT;
+        vxml_cmeta_data_request_v3 v2 = VXML_CMETA_DATA_REQUEST_V3_INIT;
         vxml_cmeta_data_request_v3 v3 = VXML_CMETA_DATA_REQUEST_V3_INIT;
         const vxml_cmeta_data_field_v1 fields[] = {
             {"alpha", 5u, "first", 5u}, {"beta", 4u, "second", 6u}
@@ -1441,8 +1415,15 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_true(vxml_component_data_resource_provider_user(&binding) == &binding);
         check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_BUSY);
 
-        check_equal(adapter->open(&binding, uri, sizeof(uri) - 1u, 2u, &lease), VXML_OK);
-        check_equal(state.data_calls[0], (size_t)1u);
+        vxml_cmeta_data_request_v3 ordinary = VXML_CMETA_DATA_REQUEST_V3_INIT;
+        ordinary.uri = uri;
+        ordinary.uri_size = sizeof(uri) - 1u;
+        ordinary.max_bytes = 2u;
+        check_equal(adapter->open(&binding, &ordinary, &lease), VXML_OK);
+        check_equal(state.data_calls, (size_t)1u);
+        check_equal(state.method, VXML_SUBMIT_METHOD_GET);
+        check_false(state.has_timeout);
+        check_equal(state.field_count, (size_t)0u);
         check_equal(lease.format, VXML_CMETA_DATA_JSON);
         check_true(lease.lease == &binding);
         check_equal(lease.size, (size_t)2u);
@@ -1463,8 +1444,8 @@ spec("VoiceXML/CCXML Component resource generation") {
         v2.max_age_seconds = UINT64_C(3);
         v2.has_max_stale = true;
         v2.max_stale_seconds = UINT64_C(9);
-        check_equal(adapter->open_v2(&binding, &v2, &lease), VXML_OK);
-        check_equal(state.data_calls[1], (size_t)1u);
+        check_equal(adapter->open(&binding, &v2, &lease), VXML_OK);
+        check_equal(state.data_calls, (size_t)2u);
         check_true(state.has_timeout);
         check_equal(state.timeout_us, UINT64_C(0));
         check_equal(state.fetch_hint, VXML_CMETA_DATA_FETCH_HINT_SAFE);
@@ -1489,11 +1470,11 @@ spec("VoiceXML/CCXML Component resource generation") {
         v3.fields = fields;
         v3.field_count = 2u;
         v3.struct_size = sizeof(v3) - 1u;
-        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_INVALID_ARGUMENT);
-        check_equal(state.data_calls[2], (size_t)0u);
+        check_equal(adapter->open(&binding, &v3, &rejected), VXML_INVALID_ARGUMENT);
+        check_equal(state.data_calls, (size_t)2u);
         v3.struct_size = sizeof(v3);
-        check_equal(adapter->open_v3(&binding, &v3, &lease), VXML_OK);
-        check_equal(state.data_calls[2], (size_t)1u);
+        check_equal(adapter->open(&binding, &v3, &lease), VXML_OK);
+        check_equal(state.data_calls, (size_t)3u);
         check_equal(state.method, VXML_SUBMIT_METHOD_POST);
         check_equal(state.enctype, VXML_SUBMIT_ENCTYPE_URLENCODED);
         check_equal(state.timeout_us, UINT64_C(1500000));
@@ -1505,24 +1486,23 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(state.values[0], "first");
         check_equal(state.names[1], "beta");
         check_equal(state.values[1], "second");
-        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_INVALID_STATE);
+        check_equal(adapter->open(&binding, &v3, &rejected), VXML_INVALID_STATE);
         check_null(rejected.lease);
-        check_equal(state.data_calls[2], (size_t)1u);
+        check_equal(state.data_calls, (size_t)3u);
         adapter->close(&binding, &lease);
 
-        /* An unsupported exact method never falls back to another version.
+        /* An unsupported request propagates directly without another attempt.
            Also settle an incorrectly published lease on provider error. */
         state.data_status = VXML_UNSUPPORTED_FEATURE;
-        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_UNSUPPORTED_FEATURE);
+        check_equal(adapter->open(&binding, &v3, &rejected), VXML_UNSUPPORTED_FEATURE);
         check_null(rejected.lease);
-        check_equal(state.data_calls[0], (size_t)1u);
-        check_equal(state.data_calls[1], (size_t)1u);
+        check_equal(state.data_calls, (size_t)4u);
         check_equal(state.close_count, (size_t)4u);
         check_equal(state.outstanding, (size_t)0u);
         state.data_status = VXML_OK;
         state.ignore_data_limit = true;
         v3.max_bytes = 1u;
-        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_LIMIT_EXCEEDED);
+        check_equal(adapter->open(&binding, &v3, &rejected), VXML_LIMIT_EXCEEDED);
         check_null(rejected.lease);
         check_equal(state.close_count, (size_t)5u);
         check_equal(state.outstanding, (size_t)0u);
@@ -1556,7 +1536,7 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(vxml_session_init_quickjs(&session, &program, &options), VXML_OK);
             check_equal(vxml_session_start(&session), VXML_OK);
             check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
-            check_equal(state.data_calls[2], (size_t)4u);
+            check_equal(state.data_calls, (size_t)6u);
             check_equal(state.method, VXML_SUBMIT_METHOD_POST);
             check_equal(state.field_count, (size_t)1u);
             check_equal(state.names[0], "value");
