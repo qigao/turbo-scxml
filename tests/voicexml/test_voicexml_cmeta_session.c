@@ -786,7 +786,7 @@ static vxml_status cmeta_record_prepare(
     if (out_error != NULL) *out_error = NULL;
     if (probe == NULL || request == NULL || out_ticket == NULL ||
         request->abi_version != VXML_CMETA_RECORD_REQUEST_ABI_V1 ||
-        request->struct_size != sizeof(*request) ||
+        request->struct_size < sizeof(*request) ||
         request->generation == UINT64_C(0) ||
         request->name.data == NULL || request->name.size == 0u ||
         request->name.size >= sizeof(probe->name) ||
@@ -1280,7 +1280,7 @@ static vxml_status cmeta_data_resource_open(
     size_t index;
     if (probe == NULL || request == NULL || out == NULL ||
         request->abi_version != VXML_CMETA_DATA_REQUEST_ABI_V3 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->uri == NULL || request->uri_size == 0u ||
         request->max_bytes == 0u ||
         request->field_count > 8u ||
