@@ -45,6 +45,7 @@ typedef struct fence_invoke {
     uint64_t token;
     size_t starts;
     size_t cancels;
+    size_t unexpected_forwards;
     size_t discards;
     size_t closes;
     atomic_bool native_pending;
@@ -106,6 +107,20 @@ static scxml_adapter_status fence_invoke_cancel(
     return SCXML_ADAPTER_ACCEPTED;
 }
 
+/* CMeta's exact reflected interface requires every declared method slot.
+ * FORWARD is not advertised by this provider; calling it is a contract error,
+ * never a successful no-op. */
+static scxml_adapter_status fence_invoke_forward(
+    void *user, const scxml_invoke_forward_request *request,
+    cflow_statechart_effect_ticket *ticket, const char **error) {
+    fence_invoke *invoke = (fence_invoke *)user;
+    (void)request;
+    ++invoke->unexpected_forwards;
+    *ticket = (cflow_statechart_effect_ticket){0};
+    *error = "forward capability is not admitted";
+    return SCXML_ADAPTER_INVALID_CONTRACT;
+}
+
 static void fence_invoke_close(void *user) {
     fence_invoke *invoke = (fence_invoke *)user;
     ++invoke->closes;
@@ -123,6 +138,7 @@ static const scxml_invoke_provider_vtable fence_invoke_vtable = {
     .capabilities = SCXML_INVOKE_CAP_START | SCXML_INVOKE_CAP_CANCEL,
     .prepare_start = fence_invoke_start,
     .prepare_cancel = fence_invoke_cancel,
+    .prepare_forward = fence_invoke_forward,
     .close = fence_invoke_close,
     .is_quiescent = fence_invoke_quiescent
 };
@@ -619,6 +635,8 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_equal(invoke_stats.active, (size_t)0u);
         check_equal(components[0].invoke.discards, (size_t)0u);
         check_equal(components[1].invoke.discards, (size_t)0u);
+        check_equal(components[0].invoke.unexpected_forwards, (size_t)0u);
+        check_equal(components[1].invoke.unexpected_forwards, (size_t)0u);
         check_equal(components[1].invoke.cancels, (size_t)0u);
         check_equal(salts_service_host_generation_drain(&runtime, &components[0].generation),
                     SALTS_SERVICE_HOST_BUSY);
