@@ -870,15 +870,16 @@ typedef struct vxml_cmeta_prompt_mark_view_v1 {
 
 #define VXML_CMETA_PROMPT_MARK_VIEW_ABI_V1 1u
 
-typedef struct vxml_cmeta_prompt_mark_progress_v2 {
+typedef struct vxml_cmeta_prompt_mark_progress_v3 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t generation;
     size_t segment_index;
+    bool has_playback_elapsed;
     uint64_t playback_elapsed_ms;
-} vxml_cmeta_prompt_mark_progress_v2;
+} vxml_cmeta_prompt_mark_progress_v3;
 
-#define VXML_CMETA_PROMPT_MARK_PROGRESS_ABI_V2 2u
+#define VXML_CMETA_PROMPT_MARK_PROGRESS_ABI_V3 3u
 
 typedef enum vxml_cmeta_prompt_barge_result {
     VXML_CMETA_PROMPT_BARGE_CANCELED = 0,
@@ -924,15 +925,16 @@ typedef struct vxml_cmeta_prompt_media_completion_v3 {
 
 #define VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3 3u
 
-typedef struct vxml_cmeta_prompt_barge_v2 {
+typedef struct vxml_cmeta_prompt_barge_v3 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t collect_generation;
     vxml_cmeta_prompt_bargein_type signal_type;
+    bool has_playback_elapsed;
     uint64_t playback_elapsed_ms;
-} vxml_cmeta_prompt_barge_v2;
+} vxml_cmeta_prompt_barge_v3;
 
-#define VXML_CMETA_PROMPT_BARGE_ABI_V2 2u
+#define VXML_CMETA_PROMPT_BARGE_ABI_V3 3u
 
 typedef struct vxml_cmeta_prompt_view_v1 {
     uint32_t abi_version;
@@ -1322,18 +1324,13 @@ vxml_status vxml_session_cmeta_prompt_media_run_ready(
  * UNSPECIFIED signal type is invalid. Explicit prompt bargeintype must match;
  * a prompt with unspecified bargeintype accepts either supported signal type.
  * Cancellation is generation-scoped and no-fail/nonblocking.
+ * The exact observation carries optional provider playback-timeline milliseconds.
+ * Absent timing requires zero elapsed; present timing may be zero.
  */
 vxml_cmeta_prompt_barge_result
 vxml_session_cmeta_prompt_media_barge_in(
     vxml_session *session,
-    uint64_t collect_generation,
-    vxml_cmeta_prompt_bargein_type signal_type);
-
-/** V2 barge observation carrying provider playback-timeline milliseconds. */
-vxml_cmeta_prompt_barge_result
-vxml_session_cmeta_prompt_media_barge_in_v2(
-    vxml_session *session,
-    const vxml_cmeta_prompt_barge_v2 *barge);
+    const vxml_cmeta_prompt_barge_v3 *barge);
 
 /**
  * Single-owner progress point reporting that one Program-owned MARK segment
@@ -1342,18 +1339,13 @@ vxml_session_cmeta_prompt_media_barge_in_v2(
  *
  * segment_index is relative to the current prompt batch. Progress is
  * generation-scoped and monotonically increasing.
+ * The exact observation carries optional provider playback-timeline milliseconds.
+ * Absent timing requires zero elapsed; present timing may be zero.
  */
 vxml_cmeta_prompt_mark_result
 vxml_session_cmeta_prompt_media_mark(
     vxml_session *session,
-    uint64_t generation,
-    size_t segment_index);
-
-/** V2 MARK progress carrying provider playback-timeline milliseconds. */
-vxml_cmeta_prompt_mark_result
-vxml_session_cmeta_prompt_media_mark_v2(
-    vxml_session *session,
-    const vxml_cmeta_prompt_mark_progress_v2 *progress);
+    const vxml_cmeta_prompt_mark_progress_v3 *progress);
 
 /**
  * Borrow the last MARK executed for the most recently committed prompt
