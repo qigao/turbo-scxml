@@ -1,4 +1,4 @@
-#include <ccxml/ccxml.h>
+#include "ccxml_internal.h"
 
 #include "scxml_expr.h"
 #include "scxml_foreach.h"
@@ -15,6 +15,8 @@ typedef struct ccxml_cmeta_datamodel_impl {
     void *state;
     size_t max_path_depth;
     size_t max_string_bytes;
+    const ccxml_exit_result_field *result_fields;
+    size_t result_field_count;
 } ccxml_cmeta_datamodel_impl;
 
 typedef struct ccxml_cmeta_assignment_ticket {
@@ -561,9 +563,9 @@ scxml_adapter_status ccxml_cmeta_compile_condition_with_scope(
     const ccxml_cmeta_datamodel_impl *impl = datamodel != NULL
         ? (const ccxml_cmeta_datamodel_impl *)datamodel->impl : NULL;
     ccxml_cmeta_condition *condition;
-    const scxml_expr_compile_policy policy = {
+    scxml_expr_compile_policy policy = {
         .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME |
-            CCXML_EXPR_SYSTEM_EVENT_IDS};
+            CCXML_EXPR_SYSTEM_EVENT_IDS | CCXML_EXPR_SYSTEM_EVENT_VALUES};
     scxml_expr_limits limits;
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status status;
@@ -573,6 +575,8 @@ scxml_adapter_status ccxml_cmeta_compile_condition_with_scope(
         set_error(out_error, "invalid CCXML CMeta condition compile");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
+    policy.ccxml_result_fields = impl->result_fields;
+    policy.ccxml_result_field_count = impl->result_field_count;
     condition = (ccxml_cmeta_condition *)calloc(1u, sizeof(*condition));
     if (condition == NULL) {
         set_error(out_error, "CCXML CMeta condition allocation failed");
@@ -698,12 +702,14 @@ bool ccxml_cmeta_datamodel_state(void *user, void **out_state) {
 }
 
 static scxml_expr_system_values ccxml_expression_event(
-    const ccxml_event *event, scxml_scope_view *scope) {
+    const ccxml_event *event, scxml_scope_view *scope, size_t result_limit) {
     return (scxml_expr_system_values){
         .event_name = {event->name, event->name_size},
         .ccxml_connection_id = {event->connection_id, event->connection_id_size},
         .ccxml_conference_id = {event->conference_id, event->conference_id_size},
         .ccxml_dialog_id = {event->dialog_id, event->dialog_id_size},
+        .ccxml_result = &event->result,
+        .ccxml_result_entry_limit = result_limit,
         .supplemental = scope};
 }
 
@@ -722,11 +728,12 @@ scxml_adapter_status ccxml_cmeta_evaluate_condition_with_scope(
     scxml_expr_status status;
     set_error(out_error, NULL);
     if (impl == NULL || compiled == NULL || event == NULL ||
-        event->name == NULL || event->name_size == 0u || out_value == NULL) {
+        event->name == NULL || event->name_size == 0u || out_value == NULL ||
+        !ccxml_event_result_shape_valid(event)) {
         set_error(out_error, "invalid CCXML CMeta condition evaluation");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
-    system_values = ccxml_expression_event(event, scope);
+    system_values = ccxml_expression_event(event, scope, impl->result_field_count);
     status = scxml_expr_evaluate_with_system(
         &compiled->program, impl->state, no_active_state, NULL,
         &system_values, out_value, &diagnostic);
@@ -764,9 +771,9 @@ scxml_adapter_status ccxml_cmeta_compile_string_expression_with_scope(
     const ccxml_cmeta_datamodel_impl *impl = datamodel != NULL
         ? (const ccxml_cmeta_datamodel_impl *)datamodel->impl : NULL;
     ccxml_cmeta_string_expression *expression;
-    const scxml_expr_compile_policy policy = {
+    scxml_expr_compile_policy policy = {
         .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME |
-            CCXML_EXPR_SYSTEM_EVENT_IDS};
+            CCXML_EXPR_SYSTEM_EVENT_IDS | CCXML_EXPR_SYSTEM_EVENT_VALUES};
     scxml_expr_limits limits;
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status status;
@@ -776,6 +783,8 @@ scxml_adapter_status ccxml_cmeta_compile_string_expression_with_scope(
         set_error(out_error, "invalid CCXML CMeta string expression compile");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
+    policy.ccxml_result_fields = impl->result_fields;
+    policy.ccxml_result_field_count = impl->result_field_count;
     expression = (ccxml_cmeta_string_expression *)calloc(
         1u, sizeof(*expression));
     if (expression == NULL) {
@@ -828,11 +837,12 @@ scxml_adapter_status ccxml_cmeta_evaluate_string_expression_with_scope(
     set_error(out_error, NULL);
     if (out_value != NULL) *out_value = (ccxml_string_view){0};
     if (impl == NULL || compiled == NULL || event == NULL ||
-        event->name == NULL || event->name_size == 0u || out_value == NULL) {
+        event->name == NULL || event->name_size == 0u || out_value == NULL ||
+        !ccxml_event_result_shape_valid(event)) {
         set_error(out_error, "invalid CCXML CMeta string expression evaluation");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
-    system_values = ccxml_expression_event(event, scope);
+    system_values = ccxml_expression_event(event, scope, impl->result_field_count);
     status = scxml_expr_evaluate_value_with_system(
         &compiled->program, impl->state, no_active_state, NULL,
         &system_values, &value, &diagnostic);
@@ -890,6 +900,29 @@ static const ccxml_datamodel_adapter_v1 cmeta_adapter = {
     .evaluate_string_expression = cmeta_evaluate_string_expression,
     .destroy_string_expression = cmeta_destroy_string_expression};
 
+static bool result_fields_valid(const ccxml_cmeta_datamodel_config_v1 *config) {
+    if (config->result_field_count != 0u && config->result_fields == NULL)
+        return false;
+    for (size_t i = 0u; i < config->result_field_count; ++i) {
+        const ccxml_exit_result_field *field = &config->result_fields[i];
+        if (field->kind < VXML_CMETA_VALUE_BOOL ||
+            field->kind > VXML_CMETA_VALUE_STRING ||
+            field->name.size > config->max_string_bytes ||
+            (field->name.size != 0u &&
+             (field->name.data == NULL ||
+              memchr(field->name.data, '\0', field->name.size) != NULL)))
+            return false;
+        for (size_t j = 0u; j < i; ++j) {
+            const vxml_cmeta_name_view *other = &config->result_fields[j].name;
+            if (other->size == field->name.size &&
+                (other->size == 0u ||
+                 memcmp(other->data, field->name.data, other->size) == 0))
+                return false;
+        }
+    }
+    return true;
+}
+
 ccxml_status ccxml_cmeta_datamodel_init(
     ccxml_cmeta_datamodel *datamodel,
     const ccxml_cmeta_datamodel_config_v1 *config) {
@@ -900,6 +933,7 @@ ccxml_status ccxml_cmeta_datamodel_init(
         config->root == NULL ||
         config->state == NULL || config->max_path_depth == 0u ||
         config->max_string_bytes == 0u ||
+        !result_fields_valid(config) ||
         !cmeta_data_desc_valid(config->root) ||
         config->root->kind != CMETA_DATA_STRUCT ||
         config->root->storage_type == NULL ||
@@ -912,7 +946,9 @@ ccxml_status ccxml_cmeta_datamodel_init(
         .root = config->root,
         .state = config->state,
         .max_path_depth = config->max_path_depth,
-        .max_string_bytes = config->max_string_bytes};
+        .max_string_bytes = config->max_string_bytes,
+        .result_fields = config->result_fields,
+        .result_field_count = config->result_field_count};
     datamodel->impl = impl;
     return CCXML_OK;
 }

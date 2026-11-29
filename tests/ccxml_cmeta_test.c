@@ -1259,6 +1259,91 @@ spec("CCXML CMeta datamodel") {
         ccxml_cmeta_datamodel_destroy(&datamodel);
     }
 
+    it("binds declared dialog result types and rejects missing or mismatched values") {
+        static const ccxml_exit_result_field fields[] = {
+            {.kind = VXML_CMETA_VALUE_SINT},
+            {.name = {"flag", 4u}, .kind = VXML_CMETA_VALUE_BOOL},
+            {.name = {"signed", 6u}, .kind = VXML_CMETA_VALUE_SINT},
+            {.name = {"unsigned", 8u}, .kind = VXML_CMETA_VALUE_UINT},
+            {.name = {"number", 6u}, .kind = VXML_CMETA_VALUE_FLOAT},
+            {.name = {"dialog.label", 12u}, .kind = VXML_CMETA_VALUE_STRING}};
+        test_state state = {0};
+        ccxml_cmeta_datamodel datamodel = {0};
+        ccxml_condition condition = {0};
+        ccxml_string_expression expression = {0};
+        ccxml_string_view string = {0};
+        bool value = false;
+        const char *error = NULL;
+        const ccxml_datamodel_adapter_v1 *adapter =
+            ccxml_cmeta_datamodel_adapter();
+        const ccxml_cmeta_datamodel_config_v1 config = {
+            .abi_version = CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1,
+            .struct_size = sizeof(config), .root = &state_desc, .state = &state,
+            .max_path_depth = 4u, .max_string_bytes = TEST_TEXT_CAPACITY,
+            .result_fields = fields, .result_field_count = sizeof(fields) / sizeof(fields[0])};
+        vxml_cmeta_exit_entry scalar = {.value = {.kind = VXML_CMETA_VALUE_SINT,
+            .data.sint = 49}};
+        vxml_cmeta_exit_entry named[] = {
+            {.name = {"flag", 4u}, .value = {.kind = VXML_CMETA_VALUE_BOOL, .data.boolean = true}},
+            {.name = {"signed", 6u}, .value = {.kind = VXML_CMETA_VALUE_SINT, .data.sint = -7}},
+            {.name = {"unsigned", 8u}, .value = {.kind = VXML_CMETA_VALUE_UINT, .data.uint_value = UINT64_C(9007199254740993)}},
+            {.name = {"number", 6u}, .value = {.kind = VXML_CMETA_VALUE_FLOAT, .data.number = 1.25}},
+            {.name = {"dialog.label", 12u}, .value = {.kind = VXML_CMETA_VALUE_STRING, .data.string = {"ok", 2u}}}
+        };
+        ccxml_event event = {.name = "dialog.exit", .name_size = 11u,
+            .result = {VXML_CMETA_EXIT_EXPRESSION, &scalar, 1u}};
+        static const char scalar_cond[] = "event$.values == 49";
+        static const char named_cond[] = "event$.values.flag && event$.values.signed == -7 && "
+            "event$.values.unsigned == 9007199254740993u && event$.values.number == 1.25 && "
+            "event$.values.dialog.label == \"ok\"";
+        check_equal(ccxml_cmeta_datamodel_init(&datamodel, &config), CCXML_OK);
+        check_equal(adapter->compile_condition(&datamodel, scalar_cond, sizeof(scalar_cond) - 1u,
+            &condition, &error), SCXML_ADAPTER_ACCEPTED);
+        check_equal(adapter->evaluate_condition(&datamodel, &condition, &event, &value, &error),
+            SCXML_ADAPTER_ACCEPTED);
+        check_true(value);
+        scalar.value.kind = VXML_CMETA_VALUE_UNDEFINED;
+        check_equal(adapter->evaluate_condition(&datamodel, &condition, &event, &value, &error),
+            SCXML_ADAPTER_ERROR_EXECUTION);
+        scalar.value.kind = VXML_CMETA_VALUE_UINT;
+        scalar.value.data.uint_value = 49u;
+        check_equal(adapter->evaluate_condition(&datamodel, &condition, &event, &value, &error),
+            SCXML_ADAPTER_ERROR_EXECUTION);
+        adapter->destroy_condition(&datamodel, &condition);
+
+        event.result = (vxml_exit_result_view){VXML_CMETA_EXIT_NAMELIST, named,
+            sizeof(named) / sizeof(named[0])};
+        check_equal(adapter->compile_condition(&datamodel, named_cond, sizeof(named_cond) - 1u,
+            &condition, &error), SCXML_ADAPTER_ACCEPTED);
+        check_equal(adapter->evaluate_condition(&datamodel, &condition, &event, &value, &error),
+            SCXML_ADAPTER_ACCEPTED);
+        check_true(value);
+        event.result.count = 4u;
+        check_equal(adapter->evaluate_condition(&datamodel, &condition, &event, &value, &error),
+            SCXML_ADAPTER_ERROR_EXECUTION);
+        event.result.count = 5u;
+        adapter->destroy_condition(&datamodel, &condition);
+
+        static const char path[] = "event$.values.dialog.label";
+        check_equal(adapter->compile_string_expression(&datamodel, path, sizeof(path) - 1u,
+            &expression, &error), SCXML_ADAPTER_ACCEPTED);
+        check_equal(adapter->evaluate_string_expression(&datamodel, &expression, &event, &string, &error),
+            SCXML_ADAPTER_ACCEPTED);
+        check_equal(string.size, (size_t)2u);
+        check_equal(string.data, "ok", 2u);
+        event.result = (vxml_exit_result_view){0};
+        check_equal(adapter->evaluate_string_expression(&datamodel, &expression, &event, &string, &error),
+            SCXML_ADAPTER_ERROR_EXECUTION);
+        check_null(string.data);
+        adapter->destroy_string_expression(&datamodel, &expression);
+
+        static const char unknown[] = "event$.values.unknown == 0";
+        check_equal(adapter->compile_condition(&datamodel, unknown, sizeof(unknown) - 1u,
+            &condition, &error), SCXML_ADAPTER_ERROR_EXECUTION);
+        check_null(condition.impl);
+        ccxml_cmeta_datamodel_destroy(&datamodel);
+    }
+
     it("rejects unavailable SCXML system strings during admission") {
         test_state state = {0};
         ccxml_cmeta_datamodel datamodel = {0};

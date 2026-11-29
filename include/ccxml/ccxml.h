@@ -278,11 +278,22 @@ typedef struct ccxml_cmeta_datamodel {
     void *impl;
 } ccxml_cmeta_datamodel;
 
+/** Static scalar type of a dialog.exit result. An empty name declares the
+ * scalar expr result; a nonempty name declares an exact namelist key.
+ * The type is one of the concrete VoiceXML value kinds (not UNDEFINED). */
+typedef struct ccxml_exit_result_field {
+    vxml_cmeta_name_view name;
+    vxml_cmeta_value_kind kind;
+} ccxml_exit_result_field;
+
 /**
  * Borrowed CMeta state configuration. Root schema and mutable state must
  * outlive this owner and every session that uses it. Both limits are positive
  * hard bounds. The root must describe the supplied state as a struct.
  * Foreach uses the concrete collection's element data descriptor.
+ * Optional result_fields declares all readable result keys/types, borrowed
+ * for the lifetime of the adapter. Its count also bounds a named result
+ * read; unknown, absent, duplicate or mismatched requested values fail.
  */
 typedef struct ccxml_cmeta_datamodel_config_v1 {
     uint32_t abi_version;
@@ -291,6 +302,8 @@ typedef struct ccxml_cmeta_datamodel_config_v1 {
     void *state;
     size_t max_path_depth;
     size_t max_string_bytes;
+    const ccxml_exit_result_field *result_fields;
+    size_t result_field_count;
 } ccxml_cmeta_datamodel_config_v1;
 
 ccxml_status ccxml_cmeta_datamodel_init(
