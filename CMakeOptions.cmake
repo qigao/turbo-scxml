@@ -6,8 +6,6 @@ option(TURBOSCXML_ENABLE_CHTTP_EVENT_IO
   "Build the optional CHTTP BasicHTTP Event I/O processor" OFF)
 option(TURBOSCXML_ENABLE_VOICEXML_CMETA
   "Build and install the optional VoiceXML CMeta profile" ON)
-option(TURBOSCXML_ENABLE_PLUGIN
-  "Build and install the optional Salts Plugin composition bridge" ON)
 option(TURBOSCXML_ENABLE_COMPONENT
   "Build the optional CMeta ACE ServiceHost provider composition bridge" OFF)
 option(TURBOSCXML_ENABLE_HOST

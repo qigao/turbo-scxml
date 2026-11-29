@@ -29,10 +29,7 @@ extern "C" {
 #define SCXML_CMETA_COMPILE_OPTIONS_ABI_V4 4u
 #define SCXML_CMETA_SESSION_OPTIONS_ABI_V1 1u
 #define SCXML_CMETA_SESSION_OPTIONS_ABI_V2 2u
-#define SCXML_CMETA_SESSION_OPTIONS_ABI_V3 3u
-#define SCXML_CMETA_SESSION_OPTIONS_ABI_V4 4u
 #define SCXML_CMETA_SESSION_OPTIONS_ABI_V5 5u
-#define SCXML_DATA_RESOURCE_ADAPTER_ABI_V1 1u
 #define SCXML_DATA_RESOURCE_ADAPTER_ABI_V2 2u
 #define SCXML_DATA_RESOURCE_DIAGNOSTIC_ABI_V1 1u
 #define SCXML_DATA_RESOURCE_DIAGNOSTIC_URI_CAPACITY 256u
@@ -265,32 +262,6 @@ typedef enum scxml_resource_status {
 } scxml_resource_status;
 
 /**
- * One adapter-owned CSerde stream. A successful `open` publishes a READY
- * reader and optional lease. TurboSCXML calls `close` exactly once after that
- * success, including decode failure; the callback must release every backing
- * object referenced by the reader.
- */
-typedef struct scxml_data_resource {
-    cserde_reader reader;
-    void *lease;
-} scxml_data_resource;
-
-/**
- * Synchronous host boundary for `<data src>`. The URI and expected descriptor
- * are borrowed only for `open`; adapter operations and `user` remain borrowed
- * through successful session destruction. The adapter must enforce resource,
- * transport, authorization, and media-type policy before returning a reader.
- */
-typedef struct scxml_data_resource_adapter_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    scxml_resource_status (*open)(
-        void *user, const char *uri, size_t uri_size,
-        const cmeta_data_desc *expected, scxml_data_resource *out);
-    void (*close)(void *user, scxml_data_resource *resource);
-} scxml_data_resource_adapter_v1;
-
-/**
  * Adapter-owned bounded bytes for the canonical external-data boundary.
  *
  * format is an explicit DataBind format selected by resource policy. The byte
@@ -354,59 +325,12 @@ typedef struct scxml_data_resource_diagnostic {
 } scxml_data_resource_diagnostic;
 
 /**
- * Versioned CMeta session provider with external data resources.
- *
- * V2 fields retain their semantics. This v3 record retains its published ABI
- * layout while using the DataBind terminology. New callers should use v4,
- * which exposes an explicit aggregate-owned byte bound. v3 derives that bound
- * from max_data_items * max_data_buffer_bytes with checked arithmetic.
- * Adapter operations are copied; its user pointer remains borrowed until
- * successful session destruction.
- */
-typedef struct scxml_cmeta_session_options_v3 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const void *initial_state;
-    const scxml_cmeta_environment_override *environment_overrides;
-    size_t environment_override_count;
-    const scxml_data_resource_adapter_v1 *data_resources;
-    void *data_resource_user;
-    size_t data_bind_workspace_bytes;
-    size_t max_data_depth;
-    size_t max_data_items;
-    size_t max_data_buffer_bytes;
-} scxml_cmeta_session_options_v3;
-
-/**
- * Compatibility CMeta session provider for CSerde-returning resources.
- *
- * The decode path is DataBind-backed and preserves the published V4 ABI, but
- * new resource providers should use V5 so CSerde does not cross the host
- * acquisition boundary.
- */
-typedef struct scxml_cmeta_session_options_v4 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const void *initial_state;
-    const scxml_cmeta_environment_override *environment_overrides;
-    size_t environment_override_count;
-    const scxml_data_resource_adapter_v1 *data_resources;
-    void *data_resource_user;
-    size_t data_bind_workspace_bytes;
-    size_t max_data_depth;
-    size_t max_data_items;
-    size_t max_data_owned_bytes;
-    size_t max_data_buffer_bytes;
-} scxml_cmeta_session_options_v4;
-
-/**
  * Canonical raw-resource + DataBind CMeta session provider.
  *
  * Resource acquisition is bounded separately from decoded native ownership.
  * Providers return bytes and an explicit DataBindFormat; TurboSCXML selects
- * the matching statically linked DataBind provider, then performs the same
- * failure-atomic native bind used by V4. V4 remains compatibility-only for
- * adapters that directly expose CSerde.
+ * the matching statically linked DataBind provider and performs failure-atomic
+ * native binding. The external acquisition boundary is bytes only.
  */
 typedef struct scxml_cmeta_session_options_v5 {
     uint32_t abi_version;
@@ -698,7 +622,7 @@ typedef struct scxml_cancel_request {
  * Session cancellation while prepare callbacks are still executing on its
  * SerialExecutor; `close` may then run concurrently on the caller's lane.
  * An adapter MUST synchronize shared close/admission state with those callbacks
- * and retain its borrowed provider/DSO storage until all accepted work drains.
+ * and retain its borrowed provider storage until all accepted work drains.
  * In-flight effect tickets still settle once; closing never fabricates their
  * completion. Once `is_quiescent` returns true after close, no adapter-owned
  * callback may reach the borrowed session or user.
@@ -1069,31 +993,12 @@ cflow_statechart_instance_status scxml_session_init_cmeta_v2(
     const scxml_cmeta_session_options_v2 *options);
 
 /**
- * Initialize a CMeta session with an optional bounded `<data src>` provider.
- * Missing or invalid provider configuration fails before attaching the native
- * instance. Provider failures during binding raise `error.execution` and do
- * not publish a partial destination value.
- */
-cflow_statechart_instance_status scxml_session_init_cmeta_v3(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v3 *options);
-
-/**
  * Initialize the canonical raw-resource + explicit-DataBind-format profile.
  */
 cflow_statechart_instance_status scxml_session_init_cmeta_v5(
     scxml_session *session,
     const scxml_session_config *config,
     const scxml_cmeta_session_options_v5 *options);
-
-/**
- * Compatibility entry point for the legacy CSerde-returning resource adapter.
- */
-cflow_statechart_instance_status scxml_session_init_cmeta_v4(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v4 *options);
 
 /** Initialize one session for a QuickJS-compiled program. */
 cflow_statechart_instance_status scxml_session_init_quickjs(

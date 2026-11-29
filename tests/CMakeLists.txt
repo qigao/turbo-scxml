@@ -213,80 +213,15 @@ turboscxml_add_test(
     SCXML_W3C_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/w3c")
 
 if(TURBOSCXML_ENABLE_COMPONENT)
-  foreach(generation IN ITEMS 1 2)
-    add_library(scxml_component_dso_${generation} MODULE
-      scxml_component_dso_fixture.c)
-    target_link_libraries(scxml_component_dso_${generation} PRIVATE
-      TurboSCXML::SCXML CMeta::Provider CMeta::PluginABI)
-    target_compile_features(scxml_component_dso_${generation} PRIVATE c_std_11)
-    target_compile_definitions(scxml_component_dso_${generation} PRIVATE
-      SCXML_COMPONENT_DSO_MARKER=${generation}00
-      SCXML_COMPONENT_DSO_ID="test.scxml.component.${generation}")
-    set_target_properties(scxml_component_dso_${generation} PROPERTIES
-      C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-      FOLDER "tests/fixtures")
-  endforeach()
-  turboscxml_add_test(scxml_component_dso_test scxml_component_dso_test.c
-    LIBS TurboSCXML::Component
-    DEFINITIONS
-      SCXML_COMPONENT_DSO_ONE="$<TARGET_FILE:scxml_component_dso_1>"
-      SCXML_COMPONENT_DSO_TWO="$<TARGET_FILE:scxml_component_dso_2>")
-  add_dependencies(scxml_component_dso_test
-    scxml_component_dso_1 scxml_component_dso_2)
-  set_tests_properties(scxml_component_dso_test PROPERTIES TIMEOUT 60)
-
-  # Explicitly opt in to the microbenchmark via its CTest name. It is built
-  # with the normal full CMake graph but not repeated in the sanitizer/TSan
-  # or cross-RID conformance regex: timing is not a functional gate.
-  add_executable(
-    scxml_component_interceptor_benchmark
-    scxml_component_interceptor_benchmark.c)
-  target_compile_features(scxml_component_interceptor_benchmark PRIVATE c_std_11)
-  set_target_properties(scxml_component_interceptor_benchmark PROPERTIES
-    C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-  target_link_libraries(scxml_component_interceptor_benchmark PRIVATE
-    TurboSCXML::Component Salts::Core)
-  target_compile_definitions(scxml_component_interceptor_benchmark PRIVATE
-    SCXML_COMPONENT_DSO_ONE="$<TARGET_FILE:scxml_component_dso_1>")
-  add_dependencies(scxml_component_interceptor_benchmark
-    scxml_component_dso_1)
-  add_test(NAME scxml_component_interceptor_benchmark
-    COMMAND scxml_component_interceptor_benchmark)
-  set_tests_properties(scxml_component_interceptor_benchmark PROPERTIES
-    LABELS "microbenchmark" TIMEOUT 60)
-
   turboscxml_add_test(
     scxml_component_test
     scxml_component_test.c
     LIBS TurboSCXML::Component)
-  foreach(generation RANGE 1 2)
-    add_library(voicexml_component_resource_dso_${generation} MODULE
-      voicexml_component_resource_dso_fixture.c)
-    target_link_libraries(voicexml_component_resource_dso_${generation}
-      PRIVATE TurboSCXML::SCXML
-        CMeta::Provider CMeta::PluginABI)
-    target_compile_features(voicexml_component_resource_dso_${generation}
-      PRIVATE c_std_11)
-    target_compile_definitions(voicexml_component_resource_dso_${generation}
-      PRIVATE
-        VOICE_COMPONENT_DSO_MARKER=${generation}00
-        VOICE_COMPONENT_DSO_ID="test.voicexml.resource.${generation}")
-    set_target_properties(voicexml_component_resource_dso_${generation}
-      PROPERTIES
-        C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-        FOLDER "tests/fixtures")
-  endforeach()
-
   turboscxml_add_test(
     voicexml_component_dialog_test
     voicexml_component_dialog_test.c
     LIBS TurboSCXML::Component TurboSCXML::VoiceXMLDialogManager
-      TurboSCXML::VoiceXMLScriptResource
-    DEFINITIONS
-      VOICE_RESOURCE_DSO_ONE="$<TARGET_FILE:voicexml_component_resource_dso_1>"
-      VOICE_RESOURCE_DSO_TWO="$<TARGET_FILE:voicexml_component_resource_dso_2>")
-  add_dependencies(voicexml_component_dialog_test
-    voicexml_component_resource_dso_1 voicexml_component_resource_dso_2)
+      TurboSCXML::VoiceXMLScriptResource)
   if(TURBOSCXML_ENABLE_QUICKJS)
     target_link_libraries(voicexml_component_dialog_test PRIVATE TurboSCXML::VoiceXMLQuickJS)
     target_compile_definitions(voicexml_component_dialog_test PRIVATE VXML_COMPONENT_TEST_QUICKJS=1)
@@ -344,40 +279,6 @@ if(TURBOSCXML_ENABLE_CNET_EVENT_IO)
   endif()
 endif()
 
-if(TURBOSCXML_ENABLE_COMPONENT AND TURBOSCXML_ENABLE_CNET_EVENT_IO)
-  foreach(generation IN ITEMS 1 2)
-    add_library(scxml_invoke_component_dso_${generation} MODULE
-      scxml_component_invoke_dso_fixture.c)
-    target_link_libraries(scxml_invoke_component_dso_${generation} PRIVATE
-      TurboSCXML::SCXML CMeta::Provider CMeta::PluginABI Salts::CNet)
-    target_compile_features(scxml_invoke_component_dso_${generation} PRIVATE c_std_11)
-    target_compile_definitions(scxml_invoke_component_dso_${generation} PRIVATE
-      SCXML_COMPONENT_DSO_MARKER=${generation}00
-      SCXML_INVOKE_DSO_ID="test.scxml.invoke.component.${generation}")
-    set_target_properties(scxml_invoke_component_dso_${generation} PROPERTIES
-      C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-      FOLDER "tests/fixtures")
-  endforeach()
-  turboscxml_add_test(
-    scxml_component_cnet_invoke_test
-    scxml_component_cnet_invoke_test.c
-    LIBS TurboSCXML::Component TurboSCXML::CNetEventIO Salts::NativeIO Salts::Core
-    DEFINITIONS
-      SCXML_INVOKE_DSO_ONE="$<TARGET_FILE:scxml_invoke_component_dso_1>"
-      SCXML_INVOKE_DSO_TWO="$<TARGET_FILE:scxml_invoke_component_dso_2>")
-  add_dependencies(scxml_component_cnet_invoke_test
-    scxml_invoke_component_dso_1 scxml_invoke_component_dso_2)
-  if(TURBOSCXML_ENABLE_HOST)
-    target_link_libraries(scxml_component_cnet_invoke_test PRIVATE
-      TurboSCXML::Host)
-    target_compile_definitions(scxml_component_cnet_invoke_test PRIVATE
-      SCXML_TEST_COMPONENT_HOST_DELAY=1)
-  endif()
-  if(WIN32)
-    target_link_libraries(scxml_component_cnet_invoke_test PRIVATE ws2_32)
-  endif()
-  set_tests_properties(scxml_component_cnet_invoke_test PROPERTIES TIMEOUT 60)
-endif()
 
 turboscxml_add_test(
   scxml_w3c_conformance_test
@@ -400,36 +301,6 @@ turboscxml_add_test(
   scxml_provider_test
   scxml_provider_test.c)
 
-if(TURBOSCXML_ENABLE_PLUGIN)
-  add_library(scxml_plugin_fixture MODULE
-    scxml_plugin_fixture.c)
-  target_compile_features(scxml_plugin_fixture PRIVATE c_std_11)
-  set_target_properties(scxml_plugin_fixture PROPERTIES
-    C_STANDARD 11
-    C_STANDARD_REQUIRED ON
-    C_EXTENSIONS OFF)
-  target_link_libraries(scxml_plugin_fixture PRIVATE
-    TurboSCXML::SCXML
-    CMeta::PluginABI)
-
-  add_executable(scxml_plugin_test
-    scxml_plugin_test.c)
-  target_compile_features(scxml_plugin_test PRIVATE c_std_11)
-  set_target_properties(scxml_plugin_test PROPERTIES
-    C_STANDARD 11
-    C_STANDARD_REQUIRED ON
-    C_EXTENSIONS OFF)
-  target_link_libraries(scxml_plugin_test PRIVATE
-    TurboSCXML::Plugin
-    Salts::TinyTest)
-  add_dependencies(scxml_plugin_test scxml_plugin_fixture)
-  add_test(
-    NAME scxml_plugin_test
-    COMMAND scxml_plugin_test)
-  set_tests_properties(scxml_plugin_test PROPERTIES
-    ENVIRONMENT
-      "SCXML_PLUGIN_FIXTURE_PATH=$<TARGET_FILE:scxml_plugin_fixture>")
-endif()
 
 turboscxml_add_test(
   scxml_sequence_test

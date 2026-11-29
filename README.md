@@ -34,7 +34,7 @@ TurboSCXML reuses the Salts execution and type foundations:
 Parser/query and HTTP ownership follow the current ecosystem boundary:
 
 - **SaltsBase** owns Core, CSerde, XML Parser, QueryVM and NativeIO.
-- **CMeta** owns CFlow, Plugin, Provider and ACE ServiceHost/Configurator.
+- **CMeta** owns CFlow, Provider and ACE ServiceHost/Configurator.
 - **SaltsUtils** owns DataBind (`Salts::DataBind`); **SaltsCNet** owns CNet.
 - **CHTTP** owns HTTP client/server infrastructure through the standalone `CHttp::*` package targets.
 
@@ -59,7 +59,7 @@ The dependency direction must remain one-way:
 ```text
 TurboSCXML
   -> SaltsBase (Core, XML Parser, QueryVM, CSerde)
-  -> CMeta (CFlow, Plugin, ACE)
+  -> CMeta (CFlow, ACE)
   -> SaltsUtils (DataBind), SaltsCNet (optional transport)
   -> standalone CHTTP only when an HTTP adapter is enabled
 ```
@@ -88,7 +88,7 @@ parser/DOM or a second native data-binding model.
 
 See [SCXML XML parsing and DataBind boundary](docs/specs/scxml-xml-databind-boundary.md).
 
-### Provider reflection and Plugin composition
+### Static Provider reflection and Component composition
 
 Stateful Event I/O, Invoke and resource providers keep the existing bounded
 adapter ABI used by sessions, while canonical provider identity is expressed as
@@ -96,9 +96,9 @@ CMeta Interface `{self,vtable}` contracts. Existing static adapters can be
 projected into those interfaces, and Interface implementations can be bridged
 back into the same session-facing adapters.
 
-The optional `TurboSCXML::Plugin` component admits matching Salts Plugin
-Interface exports while retaining a DSO lease for the complete provider-wrapper
-lifetime. It does not add a second provider registry or execution model.
+TurboSCXML uses statically linked Component Providers, bound through the
+current CMeta/ACE ServiceHost scope. The former Plugin/DSO bridge is removed;
+there is no dynamic loading, legacy provider fallback or compatibility alias.
 
 See [CMeta provider interfaces](docs/specs/scxml-cmeta-provider-interfaces.md).
 
@@ -134,7 +134,6 @@ TurboSCXML does not own:
 | CMake target | Responsibility |
 | --- | --- |
 | `TurboSCXML::SCXML` | SCXML compiler/session/runtime facade over CFlow Statechart, including CMeta provider bridges |
-| `TurboSCXML::Plugin` | optional lease-safe CMeta Plugin Function/Interface composition bridge |
 | `TurboSCXML::Component` | ACE ServiceHost-scoped Provider composition, SCXML DataBind resources and VoiceXML document/script/data adapters |
 | `TurboSCXML::Host` | provider-neutral bounded session routing |
 | `TurboSCXML::CNetEventIO` | owner-driven CNet Event I/O |
@@ -218,7 +217,7 @@ configure and build only. Optional features can be disabled explicitly with
 The [Native SDK CI](.github/workflows/native-sdk-ci.yml) qualifies Linux and
 Windows x64/ARM64, macOS ARM64, Android x64/ARM64 and Linux ASan+UBSan,
 plus a reduced Linux core build. Android validation is cross-build only.
-Native executable tests include the W3C corpus and ACE DSO lifecycle tests;
+Native executable tests include the W3C corpus and static ACE lifecycle tests;
 no installer or consumer test graph is used. The released SDK lock contains
 only the seven ordinary platform profiles. TSan is an owner-repository
 source qualification activity, not a required published dependency or a
@@ -345,13 +344,14 @@ This profile integrates VoiceXML data-model behavior with CMeta while preserving
 ## ACE provider qualification
 
 `TurboSCXML::Component` uses `CMeta::ACE` for ServiceHost generation and scope
-ownership. Configurator builds the Provider graph; dynamic Provider exports
-must publish the fully reflected borrowed native ABI. Session adapters borrow
-the scoped providers and must settle before the generation can be drained
-and its DSO unloaded.
+ownership. Configurator builds the static Provider graph with exact
+reflected native ABI. Session adapters borrow scoped providers and must
+settle before their generation can drain.
 
-The full native CI runs the real DSO, typed interceptor, CNet Invoke/ACT and
-VoiceXML DialogManager lifecycle suites, including ASan+UBSan.
+The full native CI runs static Component, typed interceptor, CNet request
+and domain lifecycle, and VoiceXML DialogManager/Actor suites, including
+ASan+UBSan. Dedicated static Component/CNet Invoke overlap coverage is a
+follow-up to the removal of the DSO-specific suite.
 
 See [split SDK CI](docs/specs/split-sdk-ci.md) and
 [Provider interfaces](docs/specs/scxml-cmeta-provider-interfaces.md).

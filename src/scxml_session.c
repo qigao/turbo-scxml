@@ -152,14 +152,6 @@ bool scxml_session_data_initializer_is_overridden(
     return false;
 }
 
-static bool data_resource_adapter_v1_valid(
-    const scxml_data_resource_adapter_v1 *adapter) {
-    return adapter != NULL &&
-           adapter->abi_version == SCXML_DATA_RESOURCE_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= sizeof(*adapter) &&
-           adapter->open != NULL && adapter->close != NULL;
-}
-
 static bool data_resource_adapter_v2_valid(
     const scxml_data_resource_adapter_v2 *adapter) {
     return adapter != NULL &&
@@ -277,17 +269,13 @@ static cflow_statechart_instance_status retain_data_resource_options(
     }
     if (max_size == 0u) return CFLOW_STATECHART_INSTANCE_OK;
     if (options == NULL ||
-        ((options->legacy == NULL) == (options->raw == NULL)) ||
-        (options->legacy != NULL &&
-         !data_resource_adapter_v1_valid(options->legacy)) ||
-        (options->raw != NULL &&
-         !data_resource_adapter_v2_valid(options->raw)) ||
+        !data_resource_adapter_v2_valid(options->raw) ||
         options->data_bind_workspace_bytes == 0u ||
         options->max_data_depth == 0u ||
         options->max_data_items == 0u ||
         options->max_data_owned_bytes == 0u ||
         options->max_data_buffer_bytes == 0u ||
-        (options->raw != NULL && options->max_data_resource_bytes == 0u) ||
+        options->max_data_resource_bytes == 0u ||
         max_size > SIZE_MAX - (max_align - 1u))
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
     allocation_size = max_size + max_align - 1u;
@@ -304,13 +292,8 @@ static cflow_statechart_instance_status retain_data_resource_options(
               ~((uintptr_t)max_align - 1u);
     session->data_decode_storage = (void *)aligned;
     session->data_decode_storage_size = max_size;
-    if (options->raw != NULL) {
-        session->raw_data_resources = *options->raw;
-        session->raw_data_resource_boundary = true;
-        session->max_data_resource_bytes = options->max_data_resource_bytes;
-    } else {
-        session->data_resources = *options->legacy;
-    }
+    session->raw_data_resources = *options->raw;
+    session->max_data_resource_bytes = options->max_data_resource_bytes;
     session->data_resource_user = options->user;
     session->data_bind_options.size = sizeof(session->data_bind_options);
     session->data_bind_options.abi_version = DATA_BIND_NATIVE_ABI_VERSION;
@@ -1156,82 +1139,6 @@ cflow_statechart_instance_status scxml_session_init_cmeta_v2(
         session, config, SCXML_DATA_MODEL_CMETA,
         options->initial_state, options->environment_overrides,
         options->environment_override_count, NULL, false);
-}
-
-cflow_statechart_instance_status scxml_session_init_cmeta_v3(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v3 *options) {
-    scxml_data_resource_session_options resource = {0};
-    size_t max_owned_bytes = 0u;
-    if (options == NULL ||
-        options->abi_version != SCXML_CMETA_SESSION_OPTIONS_ABI_V3 ||
-        options->struct_size < sizeof(*options) ||
-        options->initial_state == NULL ||
-        (options->environment_override_count != 0u &&
-         options->environment_overrides == NULL))
-        return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-    if (options->data_resources != NULL) {
-        if (!data_resource_adapter_v1_valid(options->data_resources) ||
-            options->data_bind_workspace_bytes == 0u ||
-            options->max_data_depth == 0u ||
-            options->max_data_items == 0u ||
-            options->max_data_buffer_bytes == 0u ||
-            options->max_data_items >
-                SIZE_MAX / options->max_data_buffer_bytes)
-            return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-        max_owned_bytes =
-            options->max_data_items * options->max_data_buffer_bytes;
-        resource.legacy = options->data_resources;
-        resource.user = options->data_resource_user;
-        resource.data_bind_workspace_bytes =
-            options->data_bind_workspace_bytes;
-        resource.max_data_depth = options->max_data_depth;
-        resource.max_data_items = options->max_data_items;
-        resource.max_data_owned_bytes = max_owned_bytes;
-        resource.max_data_buffer_bytes = options->max_data_buffer_bytes;
-    }
-    return scxml_session_init_model(
-        session, config, SCXML_DATA_MODEL_CMETA,
-        options->initial_state, options->environment_overrides,
-        options->environment_override_count,
-        options->data_resources != NULL ? &resource : NULL, false);
-}
-
-cflow_statechart_instance_status scxml_session_init_cmeta_v4(
-    scxml_session *session,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v4 *options) {
-    scxml_data_resource_session_options resource = {0};
-    if (options == NULL ||
-        options->abi_version != SCXML_CMETA_SESSION_OPTIONS_ABI_V4 ||
-        options->struct_size < sizeof(*options) ||
-        options->initial_state == NULL ||
-        (options->environment_override_count != 0u &&
-         options->environment_overrides == NULL) ||
-        (options->data_resources != NULL &&
-         (!data_resource_adapter_v1_valid(options->data_resources) ||
-          options->data_bind_workspace_bytes == 0u ||
-          options->max_data_depth == 0u ||
-          options->max_data_items == 0u ||
-          options->max_data_owned_bytes == 0u ||
-          options->max_data_buffer_bytes == 0u)))
-        return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-    if (options->data_resources != NULL) {
-        resource.legacy = options->data_resources;
-        resource.user = options->data_resource_user;
-        resource.data_bind_workspace_bytes =
-            options->data_bind_workspace_bytes;
-        resource.max_data_depth = options->max_data_depth;
-        resource.max_data_items = options->max_data_items;
-        resource.max_data_owned_bytes = options->max_data_owned_bytes;
-        resource.max_data_buffer_bytes = options->max_data_buffer_bytes;
-    }
-    return scxml_session_init_model(
-        session, config, SCXML_DATA_MODEL_CMETA,
-        options->initial_state, options->environment_overrides,
-        options->environment_override_count,
-        options->data_resources != NULL ? &resource : NULL, false);
 }
 
 cflow_statechart_instance_status scxml_session_init_cmeta_v5(

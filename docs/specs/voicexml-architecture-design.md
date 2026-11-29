@@ -401,11 +401,11 @@ Producer refs reject after stop/failure and become STALE after Actor destruction
 
 [`voicexml_component_dialog_test.c`](../../tests/voicexml_component_dialog_test.c)
 covers successful bounded delivery, FULL, copied payloads, queued-control stop,
-foreign-generation failure, retained-ref invalidation, and the existing real DSO
-generation-publication overlap. The latter gates the Host action before DSO
-document admission; it does not pause inside the DSO resource callback. These
+foreign-generation failure, retained-ref invalidation, and the static Provider
+generation-publication overlap. The latter gates the Host action before Provider
+document admission; it does not pause inside a resource callback. These
 owner-affine tests do not qualify foreign-thread stop with a worker Scheduler or
-general concurrent DSO unload. Delivery and broader qualification remain tracked
+arbitrary concurrent provider retirement. Delivery and broader qualification remain tracked
 in [issue #303](https://github.com/qigao/turbo-scxml/issues/303); replacing the
 Session execution owner remains a separate investigation in
 [issue #304](https://github.com/qigao/turbo-scxml/issues/304).
@@ -418,8 +418,8 @@ starts the retained Program after publication without refetching. A second
 prepare uses a fresh ID and terminates without refetching. Closing the controller
 returns BUSY while upstream is non-quiescent and rejects further dispatch;
 successful destruction still leaves generation drain blocked until its outer
-Component scope is released. After old DSO unload, the new controller executes
-direct start with the new DSO. Event IDs, resource open/close markers and one
+Component scope is released. After the old static generation drains, the new controller executes
+direct start with the new provider. Event IDs, resource open/close markers and one
 upstream close per manager witness the boundaries. This covers serialized
 controller/resource composition; it does not add a production datamodel or
 qualify concurrent dispatch into one Session.
@@ -460,7 +460,7 @@ Native SDK qualification is the release standard:
 - macOS;
 - Android arm64-v8a;
 - installed C and C++ consumers;
-- feature-OFF / Plugin-disabled package checks where applicable.
+- feature-OFF reduced core native tests where applicable.
 
 Dependencies from GitHub packages are consumed as released/latest package
 artifacts; consumer CMake must not require pinned exact package versions.

@@ -1249,62 +1249,6 @@ static cflow_statechart_instance_stats run_direct_to_idle(
     return stats;
 }
 
-typedef struct data_resource_probe {
-    cserde_token tokens[2];
-    size_t token_count;
-    size_t next_calls;
-    size_t open_calls;
-    size_t close_calls;
-    scxml_resource_status open_status;
-} data_resource_probe;
-
-static cserde_status data_resource_next(void *context, cserde_token *out) {
-    data_resource_probe *probe = (data_resource_probe *)context;
-    if (probe == NULL || out == NULL) return CSERDE_INVALID_ARGUMENT;
-    if (probe->next_calls >= probe->token_count) return CSERDE_DONE;
-    *out = probe->tokens[probe->next_calls++];
-    return CSERDE_OK;
-}
-
-static const cserde_reader_ops data_resource_reader_ops = {
-    .struct_size = sizeof(cserde_reader_ops),
-    .abi_version = CSERDE_READER_OPS_ABI_VERSION,
-    .next = data_resource_next};
-
-static scxml_resource_status data_resource_open(
-    void *user, const char *uri, size_t uri_size,
-    const cmeta_data_desc *expected, scxml_data_resource *out) {
-    data_resource_probe *probe = (data_resource_probe *)user;
-    if (probe == NULL || uri == NULL || expected == NULL || out == NULL ||
-        uri_size != sizeof("mem:count") - 1u ||
-        memcmp(uri, "mem:count", uri_size) != 0)
-        return SCXML_RESOURCE_FAILED;
-    ++probe->open_calls;
-    if (probe->open_status != SCXML_RESOURCE_OK)
-        return probe->open_status;
-    probe->next_calls = 0u;
-    memset(out, 0, sizeof(*out));
-    if (cserde_reader_init(
-            &out->reader, &data_resource_reader_ops, probe) != CSERDE_OK)
-        return SCXML_RESOURCE_FAILED;
-    out->lease = probe;
-    return SCXML_RESOURCE_OK;
-}
-
-static void data_resource_close(
-    void *user, scxml_data_resource *resource) {
-    data_resource_probe *probe = (data_resource_probe *)user;
-    if (probe != NULL && resource != NULL && resource->lease == probe)
-        ++probe->close_calls;
-    if (resource != NULL) memset(resource, 0, sizeof(*resource));
-}
-
-static const scxml_data_resource_adapter_v1 data_resource_adapter = {
-    .abi_version = SCXML_DATA_RESOURCE_ADAPTER_ABI_V1,
-    .struct_size = sizeof(scxml_data_resource_adapter_v1),
-    .open = data_resource_open,
-    .close = data_resource_close};
-
 typedef struct raw_data_resource_probe {
     const char *data;
     size_t size;
@@ -5357,7 +5301,7 @@ spec("TurboSCXML public CMeta data model") {
         scxml_program_destroy(&program);
     }
 
-    it("loads early data src through a bounded CSerde resource adapter") {
+    it("loads early data src through a bounded raw resource adapter and reports its requirement") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='cmeta' binding='early' initial='active'>"
@@ -5367,9 +5311,10 @@ spec("TurboSCXML public CMeta data model") {
             "<final id='done'/><state id='failed'/></scxml>";
         const scxml_public_data initial = {
             false, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        data_resource_probe probe = {
-            .tokens = {{.kind = CSERDE_SINT, .value.sint = 7}},
-            .token_count = 1u};
+        raw_data_resource_probe probe = {
+            .data = "7",
+            .size = 1u,
+            .format = DATA_BIND_FORMAT_JSON};
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         scxml_session session = {0};
@@ -5383,23 +5328,24 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 1u,
             .completion_capacity = 1u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v4 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V4,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
-            .data_resources = &data_resource_adapter,
+            .data_resources = &raw_data_resource_adapter,
             .data_resource_user = &probe,
             .data_bind_workspace_bytes = 16384u,
             .max_data_depth = 8u,
             .max_data_items = 64u,
             .max_data_owned_bytes = 4096u,
-            .max_data_buffer_bytes = 1024u};
+            .max_data_buffer_bytes = 1024u,
+            .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
         check_true(scxml_program_requirements(&program, &requirements));
         check_true((requirements & SCXML_REQUIREMENT_DATA_RESOURCE) != 0u);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v4(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -5945,11 +5891,10 @@ spec("TurboSCXML public CMeta data model") {
             "<state id='failed'/></scxml>";
         const scxml_public_data initial = {
             false, 3, SCXML_PUBLIC_SOURCE_GOOD};
-        data_resource_probe probe = {
-            .tokens = {
-                {.kind = CSERDE_SINT, .value.sint = 7},
-                {.kind = CSERDE_SINT, .value.sint = 8}},
-            .token_count = 2u};
+        raw_data_resource_probe probe = {
+            .data = "7 8",
+            .size = sizeof("7 8") - 1u,
+            .format = DATA_BIND_FORMAT_JSON};
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         scxml_session session = {0};
@@ -5962,21 +5907,22 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 2u,
             .completion_capacity = 1u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v4 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V4,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
-            .data_resources = &data_resource_adapter,
+            .data_resources = &raw_data_resource_adapter,
             .data_resource_user = &probe,
             .data_bind_workspace_bytes = 16384u,
             .max_data_depth = 8u,
             .max_data_items = 64u,
             .max_data_owned_bytes = 4096u,
-            .max_data_buffer_bytes = 1024u};
+            .max_data_buffer_bytes = 1024u,
+            .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v4(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -6001,7 +5947,7 @@ spec("TurboSCXML public CMeta data model") {
             "<state id='failed'/></scxml>";
         const scxml_public_data initial = {
             false, 3, SCXML_PUBLIC_SOURCE_GOOD};
-        data_resource_probe probe = {
+        raw_data_resource_probe probe = {
             .open_status = SCXML_RESOURCE_TIMEOUT};
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
@@ -6015,21 +5961,22 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 2u,
             .completion_capacity = 1u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v4 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V4,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
-            .data_resources = &data_resource_adapter,
+            .data_resources = &raw_data_resource_adapter,
             .data_resource_user = &probe,
             .data_bind_workspace_bytes = 16384u,
             .max_data_depth = 8u,
             .max_data_items = 64u,
             .max_data_owned_bytes = 4096u,
-            .max_data_buffer_bytes = 1024u};
+            .max_data_buffer_bytes = 1024u,
+            .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v4(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -6057,9 +6004,10 @@ spec("TurboSCXML public CMeta data model") {
             "<final id='done'/></scxml>";
         const scxml_public_data initial = {
             false, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        data_resource_probe probe = {
-            .tokens = {{.kind = CSERDE_SINT, .value.sint = 7}},
-            .token_count = 1u};
+        raw_data_resource_probe probe = {
+            .data = "7",
+            .size = 1u,
+            .format = DATA_BIND_FORMAT_JSON};
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         scxml_session session = {0};
@@ -6074,21 +6022,22 @@ spec("TurboSCXML public CMeta data model") {
             .completion_capacity = 1u,
             .microstep_limit = 16u,
             .effect_capacity = 1u};
-        const scxml_cmeta_session_options_v4 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V4,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
-            .data_resources = &data_resource_adapter,
+            .data_resources = &raw_data_resource_adapter,
             .data_resource_user = &probe,
             .data_bind_workspace_bytes = 16384u,
             .max_data_depth = 8u,
             .max_data_items = 64u,
             .max_data_owned_bytes = 4096u,
-            .max_data_buffer_bytes = 1024u};
+            .max_data_buffer_bytes = 1024u,
+            .max_data_resource_bytes = 1024u};
 
-        check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
+        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v4(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_program_event(
