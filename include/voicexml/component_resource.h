@@ -4,6 +4,7 @@
 #include <scxml/component.h>
 #include <voicexml/resource.h>
 #include <voicexml/script_resource.h>
+#include <voicexml/provider.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +38,38 @@ const vxml_dialog_document_adapter_v1 *vxml_component_document_adapter(void);
  * between document acquisition and script acquisition.
  */
 const vxml_script_resource_adapter_v1 *vxml_component_script_adapter(void);
+
+/**
+ * Scope-pinned, single-owner binding of the exact VoiceXML V1/V2/V3 resource
+ * Interface. Zero-initialize before bind; do not copy, move or use concurrently.
+ * All request fields are borrowed for the call and forwarded unchanged.
+ * One live lease at a time. Retire every borrowing CMeta/QuickJS Session
+ * and settle its resource before destroying the binding or releasing scope.
+ */
+typedef struct vxml_component_data_resource_provider {
+    scxml_component_scope *scope;
+    uint64_t generation_id;
+    vxml_data_resource_provider provider;
+    vxml_cmeta_data_resource_v1 resource;
+    bool live;
+    bool active;
+} vxml_component_data_resource_provider;
+
+scxml_component_status vxml_component_data_resource_provider_bind(
+    vxml_component_data_resource_provider *provider,
+    scxml_component_scope *scope,
+    const char *component_id,
+    uint64_t required_capabilities);
+
+const vxml_cmeta_data_resource_adapter_v1 *vxml_component_data_resource_provider_adapter(
+    const vxml_component_data_resource_provider *provider);
+
+void *vxml_component_data_resource_provider_user(
+    vxml_component_data_resource_provider *provider);
+
+/** BUSY while a resource lease is active. */
+scxml_component_status vxml_component_data_resource_provider_destroy(
+    vxml_component_data_resource_provider *provider);
 
 #ifdef __cplusplus
 }

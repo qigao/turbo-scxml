@@ -135,7 +135,7 @@ TurboSCXML does not own:
 | --- | --- |
 | `TurboSCXML::SCXML` | SCXML compiler/session/runtime facade over CFlow Statechart, including CMeta provider bridges |
 | `TurboSCXML::Plugin` | optional lease-safe CMeta Plugin Function/Interface composition bridge |
-| `TurboSCXML::Component` | ACE ServiceHost-scoped Provider composition, SCXML DataBind resources and VoiceXML text document/script adapters |
+| `TurboSCXML::Component` | ACE ServiceHost-scoped Provider composition, SCXML DataBind resources and VoiceXML document/script/data adapters |
 | `TurboSCXML::Host` | provider-neutral bounded session routing |
 | `TurboSCXML::CNetEventIO` | owner-driven CNet Event I/O |
 | `TurboSCXML::CCXML` | CCXML layer |

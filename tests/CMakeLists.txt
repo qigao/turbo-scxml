@@ -287,6 +287,10 @@ if(TURBOSCXML_ENABLE_COMPONENT)
       VOICE_RESOURCE_DSO_TWO="$<TARGET_FILE:voicexml_component_resource_dso_2>")
   add_dependencies(voicexml_component_dialog_test
     voicexml_component_resource_dso_1 voicexml_component_resource_dso_2)
+  if(TURBOSCXML_ENABLE_QUICKJS)
+    target_link_libraries(voicexml_component_dialog_test PRIVATE TurboSCXML::VoiceXMLQuickJS)
+    target_compile_definitions(voicexml_component_dialog_test PRIVATE VXML_COMPONENT_TEST_QUICKJS=1)
+  endif()
   set_tests_properties(voicexml_component_dialog_test PROPERTIES TIMEOUT 60)
 endif()
 

@@ -1,6 +1,10 @@
 #include <scxml/component.h>
 #include <voicexml/dialog_manager.h>
 #include <voicexml/component_resource.h>
+#ifdef VXML_COMPONENT_TEST_QUICKJS
+#include <voicexml/quickjs.h>
+#include <cmeta/data_reflect.h>
+#endif
 #include <cflow/actor.h>
 #include <core/clock.h>
 #include <threads/threads.h>
@@ -18,7 +22,8 @@
 #define VOICE_STATIC_COMPONENT "VoiceComponentResourceFixture"
 
 cmeta_component(VoiceComponentResourceFixture,
-    cmeta_provides(scxml_text_resource_provider));
+    cmeta_provides(scxml_text_resource_provider)
+    cmeta_provides(vxml_data_resource_provider));
 
 static const char voice_document[] =
     "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
@@ -33,6 +38,21 @@ typedef struct voice_resource_state {
     size_t open_count;
     size_t close_count;
     size_t outstanding;
+    size_t data_calls[3];
+    uint64_t timeout_us;
+    uint64_t max_age;
+    uint64_t max_stale;
+    bool has_timeout;
+    bool has_max_age;
+    bool has_max_stale;
+    vxml_cmeta_data_fetch_hint fetch_hint;
+    vxml_submit_method method;
+    vxml_submit_enctype enctype;
+    size_t field_count;
+    char names[2][16];
+    char values[2][16];
+    bool ignore_data_limit;
+    vxml_status data_status;
     cmeta_object_interface_provider interfaces;
     salts_configurator_provider_binding binding;
     salts_configurator_deployment deployment;
@@ -106,6 +126,109 @@ static const scxml_text_resource_provider_vtable resource_vtable = {
     .close = voice_resource_close
 };
 
+/* A native policy-aware fixture. Only the provider owns URI admission and
+ * observes the request's transport semantics; the binding never rewrites it. */
+static vxml_status voice_data_result(
+    voice_resource_state *state, const char *uri, size_t uri_size,
+    size_t max_bytes, vxml_cmeta_data_resource_v1 *out) {
+    if (uri == NULL || uri_size != state->uri_size ||
+        memcmp(uri, state->uri, uri_size) != 0 || state->outstanding != 0u)
+        return VXML_INVALID_ARGUMENT;
+    if (!state->ignore_data_limit && state->body_size > max_bytes)
+        return VXML_LIMIT_EXCEEDED;
+    ++state->open_count;
+    ++state->outstanding;
+    *out = (vxml_cmeta_data_resource_v1){
+        .data = state->body, .size = state->body_size,
+        .format = VXML_CMETA_DATA_JSON, .lease = state
+    };
+    return state->data_status;
+}
+
+static vxml_status voice_data_open(
+    void *user, const char *uri, size_t uri_size, size_t max_bytes,
+    vxml_cmeta_data_resource_v1 *out) {
+    voice_resource_state *state = (voice_resource_state *)user;
+    ++state->data_calls[0];
+    return voice_data_result(state, uri, uri_size, max_bytes, out);
+}
+
+static vxml_status voice_data_open_v2(
+    void *user, const vxml_cmeta_data_request_v2 *request,
+    vxml_cmeta_data_resource_v1 *out) {
+    voice_resource_state *state = (voice_resource_state *)user;
+    ++state->data_calls[1];
+    state->has_timeout = request->has_timeout;
+    state->timeout_us = request->timeout_us;
+    state->fetch_hint = request->fetch_hint;
+    state->has_max_age = request->has_max_age;
+    state->max_age = request->max_age_seconds;
+    state->has_max_stale = request->has_max_stale;
+    state->max_stale = request->max_stale_seconds;
+    return voice_data_result(
+        state, request->uri, request->uri_size, request->max_bytes, out);
+}
+
+static vxml_status voice_data_open_v3(
+    void *user, const vxml_cmeta_data_request_v3 *request,
+    vxml_cmeta_data_resource_v1 *out) {
+    voice_resource_state *state = (voice_resource_state *)user;
+    ++state->data_calls[2];
+    state->has_timeout = request->has_timeout;
+    state->timeout_us = request->timeout_us;
+    state->fetch_hint = request->fetch_hint;
+    state->has_max_age = request->has_max_age;
+    state->max_age = request->max_age_seconds;
+    state->has_max_stale = request->has_max_stale;
+    state->max_stale = request->max_stale_seconds;
+    state->method = request->method;
+    state->enctype = request->enctype;
+    state->field_count = request->field_count;
+    if (request->field_count > 2u)
+        return VXML_LIMIT_EXCEEDED;
+    for (size_t i = 0u; i < request->field_count; ++i) {
+        const vxml_cmeta_data_field_v1 *field = &request->fields[i];
+        if (field->name == NULL || field->name_size >= sizeof(state->names[i]) ||
+            field->value == NULL || field->value_size >= sizeof(state->values[i]))
+            return VXML_INVALID_ARGUMENT;
+        memcpy(state->names[i], field->name, field->name_size);
+        state->names[i][field->name_size] = '\0';
+        memcpy(state->values[i], field->value, field->value_size);
+        state->values[i][field->value_size] = '\0';
+    }
+    return voice_data_result(
+        state, request->uri, request->uri_size, request->max_bytes, out);
+}
+
+static void voice_data_close(void *user, vxml_cmeta_data_resource_v1 *resource) {
+    voice_resource_state *state = (voice_resource_state *)user;
+    if (state->outstanding != 0u && resource->lease == state) {
+        --state->outstanding;
+        ++state->close_count;
+    }
+    *resource = (vxml_cmeta_data_resource_v1){0};
+}
+
+static const vxml_data_resource_provider_vtable voice_data_vtable = {
+    .implementation = "voice-component-data",
+    .capabilities = 0u,
+    .open = voice_data_open,
+    .close = voice_data_close,
+    .open_v2 = voice_data_open_v2,
+    .open_v3 = voice_data_open_v3
+};
+
+#ifdef VXML_COMPONENT_TEST_QUICKJS
+typedef struct voice_component_data_state {
+    int value;
+} voice_component_data_state;
+
+cmeta_reflect_value(voice_component_data_state,
+    "test.voicexml.component.request-state",
+    cmeta_field(int, value)
+);
+#endif
+
 static cmeta_status voice_component_project(
     void *context, const cmeta_object_ref *object,
     const cmeta_interface_desc *expected,
@@ -113,6 +236,14 @@ static cmeta_status voice_component_project(
     voice_resource_state *state = (voice_resource_state *)context;
     if (state == NULL || object == NULL || out == NULL)
         return CMETA_INVALID_ARGUMENT;
+    if (cmeta_interface_desc_equal(
+            expected, vxml_data_resource_provider_interface())) {
+        *out = (cmeta_interface_projection){
+            sizeof(*out), vxml_data_resource_provider_interface(),
+            state, &voice_data_vtable
+        };
+        return CMETA_OK;
+    }
     if (!cmeta_interface_desc_equal(
             expected, scxml_text_resource_provider_interface()))
         return CMETA_TRAIT_MISSING;
@@ -1265,6 +1396,194 @@ spec("VoiceXML/CCXML Component resource generation") {
                     SCXML_COMPONENT_OK);
         check_equal(scxml_component_text_resource_provider_destroy(&script_binding),
                     SCXML_COMPONENT_OK);
+        check_equal(scope.binding_count, (size_t)0u);
+        check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generation.generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
+    }
+
+    it("preserves exact VoiceXML V1 V2 V3 data requests and scoped lease settlement") {
+        static const char uri[] = "dynamic/7.json";
+        static const char body[] = "{}";
+        voice_resource_state state = {0};
+        voice_generation generation = {0};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_component_scope scope = {0};
+        vxml_component_data_resource_provider binding = {0};
+        const vxml_cmeta_data_resource_adapter_v1 *adapter;
+        vxml_cmeta_data_resource_v1 lease = {0}, rejected = {0};
+        vxml_cmeta_data_request_v2 v2 = VXML_CMETA_DATA_REQUEST_V2_INIT;
+        vxml_cmeta_data_request_v3 v3 = VXML_CMETA_DATA_REQUEST_V3_INIT;
+        const vxml_cmeta_data_field_v1 fields[] = {
+            {"alpha", 5u, "first", 5u}, {"beta", 4u, "second", 6u}
+        };
+
+        voice_resource_init(&state, 100, uri);
+        state.body = body;
+        state.body_size = sizeof(body) - 1u;
+        check_true(cmeta_interface_borrowed_service_abi_valid(
+            vxml_data_resource_provider_interface()));
+        check_equal(voice_generation_build(&generation, &state, UINT64_C(74)),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &generation.generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(scxml_component_scope_acquire(&scope, &runtime), SCXML_COMPONENT_OK);
+        check_equal(vxml_component_data_resource_provider_bind(
+            &binding, &scope, VOICE_STATIC_COMPONENT, UINT64_C(1)),
+            SCXML_COMPONENT_CAPABILITY_MISMATCH);
+        check_equal(scope.binding_count, (size_t)0u);
+        check_equal(vxml_component_data_resource_provider_bind(
+            &binding, &scope, VOICE_STATIC_COMPONENT, UINT64_C(0)),
+            SCXML_COMPONENT_OK);
+        adapter = vxml_component_data_resource_provider_adapter(&binding);
+        check_not_null(adapter);
+        check_true(vxml_component_data_resource_provider_user(&binding) == &binding);
+        check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_BUSY);
+
+        check_equal(adapter->open(&binding, uri, sizeof(uri) - 1u, 2u, &lease), VXML_OK);
+        check_equal(state.data_calls[0], (size_t)1u);
+        check_equal(lease.format, VXML_CMETA_DATA_JSON);
+        check_true(lease.lease == &binding);
+        check_equal(lease.size, (size_t)2u);
+        check_true(memcmp(lease.data, body, lease.size) == 0);
+        check_equal(vxml_component_data_resource_provider_destroy(&binding),
+                    SCXML_COMPONENT_BUSY);
+        adapter->close(&binding, &lease);
+        adapter->close(&binding, &lease);
+        check_equal(state.close_count, (size_t)1u);
+
+        v2.uri = uri;
+        v2.uri_size = sizeof(uri) - 1u;
+        v2.max_bytes = 2u;
+        v2.has_timeout = true; /* explicit zero, not an absent deadline */
+        v2.timeout_us = UINT64_C(0);
+        v2.fetch_hint = VXML_CMETA_DATA_FETCH_HINT_SAFE;
+        v2.has_max_age = true;
+        v2.max_age_seconds = UINT64_C(3);
+        v2.has_max_stale = true;
+        v2.max_stale_seconds = UINT64_C(9);
+        check_equal(adapter->open_v2(&binding, &v2, &lease), VXML_OK);
+        check_equal(state.data_calls[1], (size_t)1u);
+        check_true(state.has_timeout);
+        check_equal(state.timeout_us, UINT64_C(0));
+        check_equal(state.fetch_hint, VXML_CMETA_DATA_FETCH_HINT_SAFE);
+        check_true(state.has_max_age);
+        check_equal(state.max_age, UINT64_C(3));
+        check_true(state.has_max_stale);
+        check_equal(state.max_stale, UINT64_C(9));
+        adapter->close(&binding, &lease);
+
+        v3.uri = uri;
+        v3.uri_size = sizeof(uri) - 1u;
+        v3.max_bytes = 2u;
+        v3.has_timeout = true;
+        v3.timeout_us = UINT64_C(1500000);
+        v3.fetch_hint = VXML_CMETA_DATA_FETCH_HINT_PREFETCH;
+        v3.has_max_age = true;
+        v3.max_age_seconds = UINT64_C(5);
+        v3.has_max_stale = true;
+        v3.max_stale_seconds = UINT64_C(8);
+        v3.method = VXML_SUBMIT_METHOD_POST;
+        v3.enctype = VXML_SUBMIT_ENCTYPE_URLENCODED;
+        v3.fields = fields;
+        v3.field_count = 2u;
+        v3.struct_size = sizeof(v3) - 1u;
+        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_INVALID_ARGUMENT);
+        check_equal(state.data_calls[2], (size_t)0u);
+        v3.struct_size = sizeof(v3);
+        check_equal(adapter->open_v3(&binding, &v3, &lease), VXML_OK);
+        check_equal(state.data_calls[2], (size_t)1u);
+        check_equal(state.method, VXML_SUBMIT_METHOD_POST);
+        check_equal(state.enctype, VXML_SUBMIT_ENCTYPE_URLENCODED);
+        check_equal(state.timeout_us, UINT64_C(1500000));
+        check_equal(state.fetch_hint, VXML_CMETA_DATA_FETCH_HINT_PREFETCH);
+        check_equal(state.max_age, UINT64_C(5));
+        check_equal(state.max_stale, UINT64_C(8));
+        check_equal(state.field_count, (size_t)2u);
+        check_equal(state.names[0], "alpha");
+        check_equal(state.values[0], "first");
+        check_equal(state.names[1], "beta");
+        check_equal(state.values[1], "second");
+        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_INVALID_STATE);
+        check_null(rejected.lease);
+        check_equal(state.data_calls[2], (size_t)1u);
+        adapter->close(&binding, &lease);
+
+        /* An unsupported exact method never falls back to another version.
+           Also settle an incorrectly published lease on provider error. */
+        state.data_status = VXML_UNSUPPORTED_FEATURE;
+        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_UNSUPPORTED_FEATURE);
+        check_null(rejected.lease);
+        check_equal(state.data_calls[0], (size_t)1u);
+        check_equal(state.data_calls[1], (size_t)1u);
+        check_equal(state.close_count, (size_t)4u);
+        check_equal(state.outstanding, (size_t)0u);
+        state.data_status = VXML_OK;
+        state.ignore_data_limit = true;
+        v3.max_bytes = 1u;
+        check_equal(adapter->open_v3(&binding, &v3, &rejected), VXML_LIMIT_EXCEEDED);
+        check_null(rejected.lease);
+        check_equal(state.close_count, (size_t)5u);
+        check_equal(state.outstanding, (size_t)0u);
+        state.ignore_data_limit = false;
+
+#ifdef VXML_COMPONENT_TEST_QUICKJS
+        /* The real language runtime must use the same exact Component
+           interface for a dynamic POST and ordered namelist. */
+        {
+            static const char document[] =
+                "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
+                "<property name='datafetchhint' value='safe'/>"
+                "<property name='datamaxstale' value='9'/>"
+                "<form><block>"
+                "<data srcexpr=\"'dynamic/' + value + '.json'\" method='post' "
+                "enctype='application/x-www-form-urlencoded' namelist='value' "
+                "fetchtimeout='1.5s' maxage='3'/>"
+                "</block><block><exit/></block></form></vxml>";
+            const voice_component_data_state initial = {7};
+            vxml_quickjs_compile_options_v1 compile = vxml_quickjs_default_compile_options();
+            vxml_quickjs_session_options_v1 options = vxml_quickjs_default_session_options();
+            vxml_program program = {0};
+            vxml_session session = {0};
+
+            compile.root = cmeta_reflected_data(voice_component_data_state);
+            options.initial_state = &initial;
+            options.data_resources = adapter;
+            options.data_resource_user = &binding;
+            check_equal(vxml_compile_quickjs_script_profile(
+                document, sizeof(document) - 1u, NULL, &compile, &program, NULL), VXML_OK);
+            check_equal(vxml_session_init_quickjs(&session, &program, &options), VXML_OK);
+            check_equal(vxml_session_start(&session), VXML_OK);
+            check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+            check_equal(state.data_calls[2], (size_t)4u);
+            check_equal(state.method, VXML_SUBMIT_METHOD_POST);
+            check_equal(state.field_count, (size_t)1u);
+            check_equal(state.names[0], "value");
+            check_equal(state.values[0], "7");
+            check_true(state.has_timeout);
+            check_equal(state.timeout_us, UINT64_C(1500000));
+            check_equal(state.fetch_hint, VXML_CMETA_DATA_FETCH_HINT_SAFE);
+            check_true(state.has_max_age);
+            check_equal(state.max_age, UINT64_C(3));
+            check_true(state.has_max_stale);
+            check_equal(state.max_stale, UINT64_C(9));
+            check_equal(state.close_count, (size_t)6u);
+            check_equal(state.outstanding, (size_t)0u);
+            vxml_session_destroy(&session);
+            vxml_program_destroy(&program);
+        }
+#endif
+
+        check_equal(salts_service_host_runtime_close(&runtime, &previous),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generation.generation),
+                    SALTS_SERVICE_HOST_BUSY);
+        check_equal(vxml_component_data_resource_provider_destroy(&binding),
+                    SCXML_COMPONENT_OK);
+        check_null(vxml_component_data_resource_provider_adapter(&binding));
         check_equal(scope.binding_count, (size_t)0u);
         check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_OK);
         check_equal(salts_service_host_generation_drain(&runtime, &generation.generation),

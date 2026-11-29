@@ -148,6 +148,23 @@ cache or interpreter. Retire script borrowers and close their leases
 before destroying the binding or releasing its scope. QuickJS execution
 and its configured limits remain with the existing language runtime.
 
+### Component policy-aware data resource
+
+`<voicexml/provider.h>` publishes the native reflected
+`vxml_data_resource_provider` Interface with exact V1, V2, V3 opens and
+close. Bind the selected provider with
+`vxml_component_data_resource_provider_bind()`, then pass its adapter/user
+to the existing VoiceXML CMeta or QuickJS data-resource options. Each call
+uses precisely its requested version: explicit zero timeout, fetch hint,
+max age/stale, method, enctype and ordered fields are preserved. Unsupported
+policy is a provider error, never a retry with a weaker version.
+
+The binding holds one scope pin and at most one upstream resource lease.
+The existing language runtime retains ownership of parsing, native state,
+fetch-audio, execution and request budgets. No extra cache or transport is
+introduced. Retire borrowers and close accepted leases before binding
+destruction and scope release.
+
 ## Progress
 
 `run_ready()` performs the expensive/fallible work:
