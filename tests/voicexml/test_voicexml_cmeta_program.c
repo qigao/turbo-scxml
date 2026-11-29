@@ -1095,21 +1095,19 @@ spec("VoiceXML CMeta program compiler") {
                 "datamodel='cmeta'><menu><choice dtmf='1' next='#x'/>"
                 "</menu></vxml>";
             vxml_program program = {0};
-            vxml_cmeta_compile_options_v1 prefix =
+            vxml_cmeta_compile_options_v1 bounded =
                 menu_compile_options();
-            prefix.struct_size =
-                offsetof(vxml_cmeta_compile_options_v1,
-                         max_menu_target_bytes);
+            bounded.max_menu_target_bytes = 0u;
             check_equal(
                 vxml_compile_cmeta(
                     event_only, sizeof(event_only) - 1u, NULL,
-                    &prefix, &program, NULL),
+                    &bounded, &program, NULL),
                 VXML_OK);
             vxml_program_destroy(&program);
             check_equal(
                 vxml_compile_cmeta(
                     next_only, sizeof(next_only) - 1u, NULL,
-                    &prefix, &program, NULL),
+                    &bounded, &program, NULL),
                 VXML_INVALID_CONTRACT);
             check_null(program.impl);
         }

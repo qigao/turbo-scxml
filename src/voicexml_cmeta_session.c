@@ -36,12 +36,9 @@ static vxml_status execute_external_data_row(
 
 static bool session_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t v1_prefix_size =
-        offsetof(vxml_cmeta_session_options_v1, max_execution_steps) +
-        sizeof(options->max_execution_steps);
     return options != NULL &&
         options->abi_version == VXML_CMETA_SESSION_OPTIONS_ABI_V1 &&
-        options->struct_size >= v1_prefix_size &&
+        options->struct_size == sizeof(*options) &&
         options->max_transaction_bytes != 0u &&
         options->max_execution_steps != 0u &&
         ((options->initially_undefined == NULL) ==
@@ -50,12 +47,8 @@ static bool session_options_valid(
 
 static bool session_data_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, max_data_owned_bytes) +
-        sizeof(options->max_data_owned_bytes);
     const vxml_cmeta_data_resource_adapter_v1 *adapter;
-    if (options == NULL || options->struct_size < tail_size ||
-        options->max_data_bytes == 0u ||
+    if (options->max_data_bytes == 0u ||
         options->max_data_owned_bytes == 0u)
         return false;
     adapter = options->data_resources;
@@ -67,12 +60,7 @@ static bool session_data_options_valid(
 
 static bool session_data_fetch_audio_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, data_fetch_audio_user) +
-        sizeof(options->data_fetch_audio_user);
     const vxml_fetch_audio_adapter_v1 *adapter;
-    if (options == NULL || options->struct_size < tail_size)
-        return false;
     adapter = options->data_fetch_audio;
     return adapter != NULL &&
         adapter->abi_version == VXML_FETCH_AUDIO_ADAPTER_ABI_V1 &&
@@ -82,12 +70,7 @@ static bool session_data_fetch_audio_options_valid(
 
 static bool session_event_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, max_event_dispatch_depth) +
-        sizeof(options->max_event_dispatch_depth);
-    return options != NULL &&
-        options->struct_size >= tail_size &&
-        options->max_event_counters != 0u &&
+    return options->max_event_counters != 0u &&
         options->max_event_name_bytes != 0u &&
         options->max_event_dispatch_depth != 0u &&
         options->max_event_name_bytes != SIZE_MAX;
@@ -95,15 +78,10 @@ static bool session_event_options_valid(
 
 static bool session_prompt_media_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, prompt_media_user) +
-        sizeof(options->prompt_media_user);
     const size_t adapter_prefix_size =
         offsetof(vxml_cmeta_prompt_media_adapter_v1, cancel) +
         sizeof(((vxml_cmeta_prompt_media_adapter_v1 *)0)->cancel);
     const vxml_cmeta_prompt_media_adapter_v1 *adapter;
-    if (options == NULL || options->struct_size < tail_size)
-        return false;
     adapter = options->prompt_media;
     return adapter != NULL &&
         adapter->abi_version == VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V1 &&
@@ -114,15 +92,10 @@ static bool session_prompt_media_options_valid(
 
 static bool session_collect_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, collect_user) +
-        sizeof(options->collect_user);
     const size_t adapter_prefix_size =
         offsetof(vxml_cmeta_collect_adapter_v1, cancel) +
         sizeof(((vxml_cmeta_collect_adapter_v1 *)0)->cancel);
     const vxml_cmeta_collect_adapter_v1 *adapter;
-    if (options == NULL || options->struct_size < tail_size)
-        return false;
     adapter = options->collect;
     return adapter != NULL &&
         adapter->abi_version == VXML_CMETA_COLLECT_ADAPTER_ABI_V1 &&
@@ -134,22 +107,14 @@ static bool session_collect_options_valid(
 
 static bool session_subdialog_completion_options_present(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, max_subdialog_completion_bytes) +
-        sizeof(options->max_subdialog_completion_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        (options->max_subdialog_completion_entries != 0u ||
+    return (options->max_subdialog_completion_entries != 0u ||
          options->max_subdialog_completion_bytes != 0u);
 }
 
 static bool session_subdialog_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, max_subdialog_snapshot_bytes) +
-        sizeof(options->max_subdialog_snapshot_bytes);
     const vxml_cmeta_subdialog_adapter_v1 *adapter;
-    if (options == NULL || options->struct_size < tail_size ||
-        options->max_subdialog_snapshot_bytes == 0u)
+    if (options->max_subdialog_snapshot_bytes == 0u)
         return false;
     adapter = options->subdialog;
     return adapter != NULL &&
@@ -161,12 +126,8 @@ static bool session_subdialog_options_valid(
 
 static bool session_record_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, max_record_bytes) +
-        sizeof(options->max_record_bytes);
     const vxml_cmeta_record_adapter_v1 *adapter;
-    if (options == NULL || options->struct_size < tail_size ||
-        options->max_record_bytes == 0u)
+    if (options->max_record_bytes == 0u)
         return false;
     adapter = options->record;
     return adapter != NULL &&
@@ -179,12 +140,7 @@ static bool session_record_options_valid(
 
 static bool session_transfer_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_session_options_v1, transfer_user) +
-        sizeof(options->transfer_user);
     const vxml_cmeta_transfer_adapter_v1 *adapter;
-    if (options == NULL || options->struct_size < tail_size)
-        return false;
     adapter = options->transfer;
     return adapter != NULL &&
         adapter->abi_version == VXML_CMETA_TRANSFER_ADAPTER_ABI_V1 &&
@@ -5073,11 +5029,7 @@ vxml_status vxml_cmeta_session_init_profile(
     profile->collect_mailbox.item_kind = VXML_CMETA_COLLECT_ITEM_FIELD;
     profile->collect_mailbox.choice_index = SIZE_MAX;
     {
-        const size_t prompt_tail =
-            offsetof(vxml_cmeta_session_options_v1, prompt_media_user) +
-            sizeof(options->prompt_media_user);
-        if (options->struct_size >= prompt_tail &&
-            options->prompt_media != NULL) {
+        if (options->prompt_media != NULL) {
             if (!session_prompt_media_options_valid(options)) {
                 status = VXML_INVALID_CONTRACT;
                 goto failure;
@@ -5264,13 +5216,7 @@ vxml_status vxml_cmeta_session_init_profile(
     }
 
     {
-        const size_t subdialog_tail =
-            offsetof(
-                vxml_cmeta_session_options_v1,
-                max_subdialog_snapshot_bytes) +
-            sizeof(options->max_subdialog_snapshot_bytes);
-        if (options->struct_size >= subdialog_tail &&
-            options->subdialog != NULL) {
+        if (options->subdialog != NULL) {
             if (!session_subdialog_options_valid(options)) {
                 status = VXML_INVALID_CONTRACT;
                 goto failure;
@@ -5538,11 +5484,6 @@ vxml_status vxml_cmeta_session_init_profile(
         size_t form_index;
         size_t max_collect_recording_media_type_bytes = 0u;
         bool uses_collect_recording = false;
-        const size_t multi_tail_size =
-            offsetof(
-                vxml_cmeta_session_options_v1,
-                max_collect_result_slots) +
-            sizeof(options->max_collect_result_slots);
         size_t requested_slots = 1u;
         size_t mailbox_allocation_bytes;
         size_t remainder;
@@ -5557,13 +5498,7 @@ vxml_status vxml_cmeta_session_init_profile(
                     form->max_recording_media_type_bytes;
         }
         if (uses_collect_recording) {
-            const size_t recording_tail_size =
-                offsetof(
-                    vxml_cmeta_session_options_v1,
-                    max_collect_recording_bytes) +
-                sizeof(options->max_collect_recording_bytes);
-            if (options->struct_size < recording_tail_size ||
-                options->max_collect_recording_bytes == 0u ||
+            if (options->max_collect_recording_bytes == 0u ||
                 max_collect_recording_media_type_bytes == 0u ||
                 !collect_adapter_has_field_v2(profile->collect_adapter)) {
                 status = VXML_INVALID_CONTRACT;
@@ -5600,8 +5535,7 @@ vxml_status vxml_cmeta_session_init_profile(
                 program->field_count;
         }
 
-        if (options->struct_size >= multi_tail_size &&
-            options->max_collect_result_slots != 0u)
+        if (options->max_collect_result_slots != 0u)
             requested_slots = options->max_collect_result_slots;
         if (root_shape == NULL || root_shape->field_count == 0u) {
             status = VXML_INVALID_CONTRACT;
@@ -5670,11 +5604,6 @@ vxml_status vxml_cmeta_session_init_profile(
         size_t workspace_allocation_bytes;
         size_t value_allocation_bytes;
         size_t field_bytes = 0u;
-        const size_t fetch_audio_tail =
-            offsetof(
-                vxml_cmeta_session_options_v1,
-                data_fetch_audio_user) +
-            sizeof(options->data_fetch_audio_user);
         if (!session_data_options_valid(options) ||
             !measure_external_data_scratch(
                 program,
@@ -5689,11 +5618,8 @@ vxml_status vxml_cmeta_session_init_profile(
         profile->data_resource_user = options->data_resource_user;
         profile->max_data_bytes = options->max_data_bytes;
         profile->max_data_owned_bytes = options->max_data_owned_bytes;
-        if (options->struct_size >= fetch_audio_tail) {
-            profile->data_fetch_audio = options->data_fetch_audio;
-            profile->data_fetch_audio_user =
-                options->data_fetch_audio_user;
-        }
+        profile->data_fetch_audio = options->data_fetch_audio;
+        profile->data_fetch_audio_user = options->data_fetch_audio_user;
         if (program->max_data_namelist_fields != 0u ||
             program->max_data_request_value_bytes != 0u) {
             if (program->max_data_namelist_fields == 0u ||

@@ -92,6 +92,7 @@ typedef struct vxml_cmeta_value_view {
     } data;
 } vxml_cmeta_value_view;
 
+/* Both options records require their exact current ABI and size. */
 typedef struct vxml_cmeta_compile_options_v1 {
     uint32_t abi_version;
     size_t struct_size;
@@ -109,56 +110,56 @@ typedef struct vxml_cmeta_compile_options_v1 {
     size_t max_scope_storage_bytes;
     size_t max_conditional_depth;
 
-    /* Optional append-only external-data admission tail. Zero disables <data>. */
+    /* Optional external-data admission. Zero disables <data>. */
     size_t max_external_data_resources;
     size_t max_data_uri_bytes;
     size_t max_data_bind_depth;
     size_t max_data_bind_items;
 
-    /* Optional append-only directed-field admission tail. */
+    /* Optional directed-field admission. */
     size_t max_fields;
     size_t max_grammar_bytes;
 
-    /* Optional append-only scoped-Event admission tail. */
+    /* Optional scoped-Event admission. */
     size_t max_event_handlers;
     size_t max_event_name_bytes;
 
-    /* Optional append-only literal prompt admission tail. */
+    /* Optional literal prompt admission. */
     size_t max_prompts;
     size_t max_prompt_bytes;
 
-    /* Optional append-only mixed prompt batch bound. Zero keeps V1-only. */
+    /* Optional mixed prompt batch bound. Zero keeps V1-only. */
     size_t max_prompt_segments;
 
-    /* Optional append-only static menu admission tail. Zero disables <menu>. */
+    /* Optional static menu admission. Zero disables <menu>. */
     size_t max_menus;
     size_t max_menu_choices;
     size_t max_menu_choice_bytes;
 
     /*
-     * Optional append-only literal menu navigation target bound.
-     * Required only when a static choice uses @next; event-only menu callers
-     * using the historical menu prefix remain valid.
+     * Optional literal menu navigation target bound.
+     * Required only when a static choice uses @next; event-only menus
+     * do not require this bound.
      */
     size_t max_menu_target_bytes;
 
-    /* Optional append-only explicit menu grammar bound. Zero disables V2 grammar refs. */
+    /* Optional explicit menu grammar bound. Zero disables V2 grammar refs. */
     size_t max_menu_grammar_bytes;
 
-    /* Optional append-only mixed-initiative control bound. Zero disables <initial>. */
+    /* Optional mixed-initiative control bound. Zero disables <initial>. */
     size_t max_initials;
 
-    /* Optional append-only static subdialog bounds. Zero disables <subdialog>. */
+    /* Optional static subdialog bounds. Zero disables <subdialog>. */
     size_t max_subdialogs;
     size_t max_subdialog_uri_bytes;
 
-    /* Optional append-only subdialog parameter compile bounds. */
+    /* Optional subdialog parameter compile bounds. */
     size_t max_subdialog_params;
     size_t max_subdialog_param_name_bytes;
     size_t max_subdialog_param_value_bytes;
 
     /*
-     * Optional append-only static record bounds. Zero max_records disables
+     * Optional static record bounds. Zero max_records disables
      * <record>. Platform-specific maxtime/finalsilence defaults remain
      * provider policy but may never exceed these hard owner ceilings.
      */
@@ -168,7 +169,7 @@ typedef struct vxml_cmeta_compile_options_v1 {
     uint64_t max_record_final_silence_us;
 
     /*
-     * Optional append-only static transfer bounds. Zero max_transfers disables
+     * Optional static transfer bounds. Zero max_transfers disables
      * <transfer>. Platform defaults are not invented by CMeta.
      */
     size_t max_transfers;
@@ -177,20 +178,20 @@ typedef struct vxml_cmeta_compile_options_v1 {
     uint64_t max_transfer_duration_us;
 
     /*
-     * Optional append-only VoiceXML 2.1 recorded-utterance compile bounds.
+     * Optional VoiceXML 2.1 recorded-utterance compile bounds.
      * Zero disables recordutterance policy.
      */
     size_t max_collect_recording_media_type_bytes;
     uint64_t max_collect_recording_duration_us;
 
     /*
-     * Optional append-only VoiceXML 2.1 mark@nameexpr result bound.
+     * Optional VoiceXML 2.1 mark@nameexpr result bound.
      * Zero keeps dynamic mark names disabled; literal mark@name is unchanged.
      */
     size_t max_dynamic_mark_name_bytes;
 
     /*
-     * Optional append-only VoiceXML 2.1 prompt foreach bounds.
+     * Optional VoiceXML 2.1 prompt foreach bounds.
      * Zero max_prompt_foreach keeps <foreach> disabled.
      */
     size_t max_prompt_foreach;
@@ -199,13 +200,13 @@ typedef struct vxml_cmeta_compile_options_v1 {
     size_t max_prompt_expanded_segments;
 
     /*
-     * Optional append-only recursive prompt foreach depth.
+     * Optional recursive prompt foreach depth.
      * Zero preserves the single-level #226 profile.
      */
     size_t max_prompt_foreach_depth;
 
     /*
-     * Optional append-only VoiceXML 2.1 dynamic <data> request bounds.
+     * Optional VoiceXML 2.1 dynamic <data> request bounds.
      * Zero keeps method/namelist/enctype/srcexpr and non-document placement
      * disabled while preserving the earlier static document-level profile.
      */
@@ -213,17 +214,17 @@ typedef struct vxml_cmeta_compile_options_v1 {
     size_t max_data_request_value_bytes;
 
     /*
-     * Optional append-only typed <submit> snapshot bounds.
-     * A complete nonzero tail enables static GET/POST urlencoded submit.
+     * Optional typed <submit> snapshot bounds.
+     * Nonzero bounds enable static GET/POST urlencoded submit.
      */
     size_t max_submit_fields;
     size_t max_submit_value_bytes;
     size_t max_submit_uri_bytes;
 
     /*
-     * Optional append-only multipart/fetch-policy submit bounds.
+     * Optional multipart/fetch-policy submit bounds.
      * A complete nonzero tail enables explicit recording selections plus
-     * fetchtimeout/fetchaudio. Older prefixes remain urlencoded-only.
+     * fetchtimeout/fetchaudio. Zero bounds disable the corresponding features.
      */
     size_t max_submit_recordings;
     size_t max_submit_parts;
@@ -241,54 +242,54 @@ typedef struct vxml_cmeta_session_options_v1 {
     size_t max_transaction_bytes;
     size_t max_execution_steps;
 
-    /* Optional append-only runtime data-resource tail. */
+    /* Optional runtime data-resource configuration. */
     const struct vxml_cmeta_data_resource_adapter_v1 *data_resources;
     void *data_resource_user;
     size_t max_data_bytes;
     size_t max_data_owned_bytes;
 
-    /* Optional append-only directed collect provider tail. */
+    /* Optional directed collect provider. */
     const struct vxml_cmeta_collect_adapter_v1 *collect;
     void *collect_user;
 
-    /* Optional append-only V2 multi-slot completion capacity; zero keeps V1. */
+    /* Optional V2 multi-slot completion capacity; zero keeps V1. */
     size_t max_collect_result_slots;
 
-    /* Optional append-only scoped Event runtime bounds. */
+    /* Optional scoped Event runtime bounds. */
     size_t max_event_counters;
     size_t max_event_name_bytes;
     size_t max_event_dispatch_depth;
 
-    /* Optional append-only prompt-media provider tail. */
+    /* Optional prompt-media provider. */
     const struct vxml_cmeta_prompt_media_adapter_v1 *prompt_media;
     void *prompt_media_user;
 
-    /* Optional append-only subdialog child-owner admission tail. */
+    /* Optional subdialog child-owner admission. */
     const struct vxml_cmeta_subdialog_adapter_v1 *subdialog;
     void *subdialog_user;
     size_t max_subdialog_snapshot_bytes;
 
-    /* Optional append-only child completion mailbox bounds. */
+    /* Optional child completion mailbox bounds. */
     size_t max_subdialog_completion_entries;
     size_t max_subdialog_completion_bytes;
 
-    /* Optional append-only recording provider admission tail. */
+    /* Optional recording provider admission. */
     const struct vxml_cmeta_record_adapter_v1 *record;
     void *record_user;
     size_t max_record_bytes;
 
-    /* Optional append-only transfer provider admission tail. */
+    /* Optional transfer provider admission. */
     const struct vxml_cmeta_transfer_adapter_v1 *transfer;
     void *transfer_user;
 
     /*
-     * Optional append-only VoiceXML 2.1 recorded-utterance owner ceiling.
+     * Optional VoiceXML 2.1 recorded-utterance owner ceiling.
      * Required only when the compiled document enables recordutterance.
      */
     size_t max_collect_recording_bytes;
 
     /*
-     * Optional append-only VoiceXML 2.1 <data> fetch-audio handoff.
+     * Optional VoiceXML 2.1 <data> fetch-audio handoff.
      * Used only when an effective data fetchaudio URI is present.
      */
     const struct vxml_fetch_audio_adapter_v1 *data_fetch_audio;

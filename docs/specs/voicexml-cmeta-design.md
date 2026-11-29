@@ -163,10 +163,10 @@ vxml_status vxml_session_cmeta_exit_at(
     vxml_cmeta_value_view *out_value);
 ```
 
-Every options structure is size-versioned. Unknown ABI versions, undersized
-required prefixes, invalid known fields, and zero hard limits fail before
-publishing an owner. A v1 implementation ignores bytes beyond the complete v1
-structure so a future caller can retain ABI v1 while adding an optional tail.
+Both compiler and session options require the exact current ABI version and
+structure size. Invalid known fields and zero required hard limits fail before
+publishing an owner. Optional features are controlled by explicit bounds and
+provider capabilities rather than historical structure prefixes.
 The root descriptor and every descriptor reachable from it or `semantic_data`
 remain borrowed until program
 destruction. The `semantic_data` pointer array is copied; descriptor objects
@@ -355,7 +355,7 @@ external evaluation, and runtime-missing path semantics remain unchanged.
 
 ## Verification gates
 
-- API/ABI tests cover C11 and C++ inclusion, versioned prefix/tail validation,
+- API/ABI tests cover C11 and C++ inclusion, exact option-layout validation,
   wrong-program initializers, ownership, and zero-handle destruction.
 - Compiler tests cover every admitted element, wrong placement/order,
   unsupported media elements including `value`, exact/one-over limits, typed
