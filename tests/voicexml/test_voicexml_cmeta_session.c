@@ -1466,11 +1466,8 @@ static vxml_cmeta_compile_options_v1 initial_prompt_compile_options(void) {
 typedef struct cmeta_collect_probe {
     vxml_status prepare_status;
     size_t prepare_calls;
-    size_t v2_prepare_calls;
     size_t menu_prepare_calls;
-    size_t menu_v2_prepare_calls;
     size_t initial_prepare_calls;
-    size_t batch_prepare_calls;
     size_t commit_calls;
     size_t discard_calls;
     size_t cancel_calls;
@@ -1518,14 +1515,14 @@ static void cmeta_collect_discard(void *user) {
 
 static vxml_status cmeta_collect_prepare(
     void *user,
-    const vxml_cmeta_collect_request_v1 *request,
+    const vxml_cmeta_collect_request_v2 *request,
     vxml_cmeta_collect_ticket_v1 *out_ticket,
     const char **out_error) {
     cmeta_collect_probe *probe = (cmeta_collect_probe *)user;
     if (out_error != NULL) *out_error = NULL;
     if (probe == NULL || request == NULL || out_ticket == NULL ||
-        request->abi_version != VXML_CMETA_COLLECT_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
+        request->abi_version != VXML_CMETA_COLLECT_REQUEST_ABI_V2 ||
+        request->struct_size != sizeof(*request) ||
         request->field.data == NULL ||
         request->field.size >= sizeof(probe->field) ||
         request->grammar_type.data == NULL ||
@@ -1533,7 +1530,23 @@ static vxml_status cmeta_collect_prepare(
         request->grammar_src.data == NULL ||
         request->grammar_src.size >= sizeof(probe->grammar_src))
         return VXML_INVALID_CONTRACT;
+    if (request->record_utterance &&
+        (request->max_recording_duration_us == UINT64_C(0) ||
+         request->max_recording_bytes == 0u ||
+         (request->required_capabilities &
+          VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE) == 0u ||
+         request->recording_media_type.size >= sizeof(probe->recording_media_type) ||
+         (request->recording_media_type.size != 0u &&
+          request->recording_media_type.data == NULL)))
+        return VXML_INVALID_CONTRACT;
     ++probe->prepare_calls;
+    probe->record_utterance = request->record_utterance;
+    probe->max_recording_duration_us = request->max_recording_duration_us;
+    probe->max_recording_bytes = request->max_recording_bytes;
+    memset(probe->recording_media_type, 0, sizeof(probe->recording_media_type));
+    if (request->recording_media_type.size != 0u)
+        memcpy(probe->recording_media_type, request->recording_media_type.data,
+               request->recording_media_type.size);
     *out_ticket = (vxml_cmeta_collect_ticket_v1){0};
     if (probe->prepare_status != VXML_OK)
         return probe->prepare_status;
@@ -1561,125 +1574,7 @@ static vxml_status cmeta_collect_prepare(
     return VXML_OK;
 }
 
-static vxml_status cmeta_collect_prepare_v2(
-    void *user,
-    const vxml_cmeta_collect_request_v2 *request,
-    vxml_cmeta_collect_ticket_v1 *out_ticket,
-    const char **out_error) {
-    cmeta_collect_probe *probe = (cmeta_collect_probe *)user;
-    vxml_cmeta_collect_request_v1 base = {0};
-    vxml_status status;
-    if (out_error != NULL) *out_error = NULL;
-    if (probe == NULL || request == NULL || out_ticket == NULL ||
-        request->abi_version != VXML_CMETA_COLLECT_REQUEST_ABI_V2 ||
-        request->struct_size < sizeof(*request) ||
-        !request->record_utterance ||
-        request->max_recording_duration_us == UINT64_C(0) ||
-        request->max_recording_bytes == 0u ||
-        (request->required_capabilities &
-         VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE) == 0u ||
-        request->recording_media_type.size >=
-            sizeof(probe->recording_media_type))
-        return VXML_INVALID_CONTRACT;
-    ++probe->v2_prepare_calls;
-    probe->record_utterance = request->record_utterance;
-    probe->max_recording_duration_us =
-        request->max_recording_duration_us;
-    probe->max_recording_bytes = request->max_recording_bytes;
-    memset(
-        probe->recording_media_type, 0,
-        sizeof(probe->recording_media_type));
-    if (request->recording_media_type.size != 0u) {
-        if (request->recording_media_type.data == NULL)
-            return VXML_INVALID_CONTRACT;
-        memcpy(
-            probe->recording_media_type,
-            request->recording_media_type.data,
-            request->recording_media_type.size);
-    }
-    base = (vxml_cmeta_collect_request_v1){
-        .abi_version = VXML_CMETA_COLLECT_REQUEST_ABI_V1,
-        .struct_size = sizeof(vxml_cmeta_collect_request_v1),
-        .generation = request->generation,
-        .required_capabilities = request->required_capabilities,
-        .field = request->field,
-        .grammar_type = request->grammar_type,
-        .grammar_src = request->grammar_src,
-        .has_timeout = request->has_timeout,
-        .timeout_us = request->timeout_us
-    };
-    status = cmeta_collect_prepare(
-        user, &base, out_ticket, out_error);
-    return status;
-}
-
 static vxml_status cmeta_collect_prepare_menu(
-    void *user,
-    const vxml_cmeta_menu_collect_request_v1 *request,
-    vxml_cmeta_collect_ticket_v1 *out_ticket,
-    const char **out_error) {
-    cmeta_collect_probe *probe = (cmeta_collect_probe *)user;
-    size_t choice_index;
-    if (out_error != NULL) *out_error = NULL;
-    if (probe == NULL || request == NULL || out_ticket == NULL ||
-        request->abi_version != VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
-        request->choices == NULL ||
-        request->choice_count == 0u ||
-        request->choice_count > 16u ||
-        (request->required_capabilities &
-         VXML_CMETA_COLLECT_CAP_MENU_CHOICE) == 0u)
-        return VXML_INVALID_CONTRACT;
-    ++probe->menu_prepare_calls;
-    *out_ticket = (vxml_cmeta_collect_ticket_v1){0};
-    if (probe->prepare_status != VXML_OK)
-        return probe->prepare_status;
-    if (probe->reserved || probe->active)
-        return VXML_INVALID_STATE;
-
-    probe->item_kind = VXML_CMETA_COLLECT_ITEM_MENU;
-    probe->menu_choice_count = request->choice_count;
-    memset(probe->menu_dtmf, 0, sizeof(probe->menu_dtmf));
-    memset(probe->menu_speech, 0, sizeof(probe->menu_speech));
-    memset(probe->field, 0, sizeof(probe->field));
-    memset(probe->grammar_type, 0, sizeof(probe->grammar_type));
-    memset(probe->grammar_src, 0, sizeof(probe->grammar_src));
-    for (choice_index = 0u;
-         choice_index < request->choice_count;
-         ++choice_index) {
-        const vxml_cmeta_menu_choice_v1 *choice =
-            &request->choices[choice_index];
-        if ((choice->dtmf.data == NULL) != (choice->dtmf.size == 0u) ||
-            (choice->speech.data == NULL) != (choice->speech.size == 0u) ||
-            choice->dtmf.size >= sizeof(probe->menu_dtmf[choice_index]) ||
-            choice->speech.size >=
-                sizeof(probe->menu_speech[choice_index]) ||
-            (choice->dtmf.size == 0u && choice->speech.size == 0u))
-            return VXML_INVALID_CONTRACT;
-        if (choice->dtmf.size != 0u)
-            memcpy(
-                probe->menu_dtmf[choice_index],
-                choice->dtmf.data, choice->dtmf.size);
-        probe->menu_dtmf[choice_index][choice->dtmf.size] = '\0';
-        if (choice->speech.size != 0u)
-            memcpy(
-                probe->menu_speech[choice_index],
-                choice->speech.data, choice->speech.size);
-        probe->menu_speech[choice_index][choice->speech.size] = '\0';
-    }
-    probe->generation = request->generation;
-    probe->has_timeout = false;
-    probe->timeout_us = 0u;
-    probe->reserved = true;
-    *out_ticket = (vxml_cmeta_collect_ticket_v1){
-        .commit = cmeta_collect_commit,
-        .discard = cmeta_collect_discard,
-        .user = probe};
-    return VXML_OK;
-}
-
-
-static vxml_status cmeta_collect_prepare_menu_v2(
     void *user,
     const vxml_cmeta_menu_collect_request_v2 *request,
     vxml_cmeta_collect_ticket_v1 *out_ticket,
@@ -1689,7 +1584,7 @@ static vxml_status cmeta_collect_prepare_menu_v2(
     if (out_error != NULL) *out_error = NULL;
     if (probe == NULL || request == NULL || out_ticket == NULL ||
         request->abi_version != VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V2 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->choices == NULL || request->choice_count == 0u ||
         request->choice_count > 16u ||
         request->speech_policy_count > 16u ||
@@ -1701,7 +1596,7 @@ static vxml_status cmeta_collect_prepare_menu_v2(
         (request->required_capabilities &
          VXML_CMETA_COLLECT_CAP_MENU_CHOICE) == 0u)
         return VXML_INVALID_CONTRACT;
-    ++probe->menu_v2_prepare_calls;
+    ++probe->menu_prepare_calls;
     *out_ticket = (vxml_cmeta_collect_ticket_v1){0};
     if (probe->prepare_status != VXML_OK)
         return probe->prepare_status;
@@ -1719,6 +1614,11 @@ static vxml_status cmeta_collect_prepare_menu_v2(
     memset(probe->menu_grammar_choice, 0, sizeof(probe->menu_grammar_choice));
     memset(probe->menu_grammar_type, 0, sizeof(probe->menu_grammar_type));
     memset(probe->menu_grammar_src, 0, sizeof(probe->menu_grammar_src));
+    memset(probe->field, 0, sizeof(probe->field));
+    memset(probe->grammar_type, 0, sizeof(probe->grammar_type));
+    memset(probe->grammar_src, 0, sizeof(probe->grammar_src));
+    probe->has_timeout = false;
+    probe->timeout_us = 0u;
 
     for (index = 0u; index < request->choice_count; ++index) {
         const vxml_cmeta_menu_choice_v1 *choice = &request->choices[index];
@@ -1777,7 +1677,7 @@ static vxml_status cmeta_collect_prepare_initial(
     if (out_error != NULL) *out_error = NULL;
     if (probe == NULL || request == NULL || out_ticket == NULL ||
         request->abi_version != VXML_CMETA_INITIAL_COLLECT_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->grammar_type.data == NULL ||
         request->grammar_type.size == 0u ||
         request->grammar_type.size >= sizeof(probe->grammar_type) ||
@@ -1835,24 +1735,22 @@ static void cmeta_collect_recording_release(
     ++probe->recording_release_calls;
 }
 
-static vxml_cmeta_collect_adapter_v1 cmeta_collect_adapter(
+static vxml_cmeta_collect_adapter_v2 cmeta_collect_adapter(
     uint64_t capabilities) {
-    return (vxml_cmeta_collect_adapter_v1){
-        .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V1,
-        .struct_size = sizeof(vxml_cmeta_collect_adapter_v1),
+    return (vxml_cmeta_collect_adapter_v2){
+        .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V2,
+        .struct_size = sizeof(vxml_cmeta_collect_adapter_v2),
         .capabilities = capabilities,
         .prepare = cmeta_collect_prepare,
         .cancel = cmeta_collect_cancel,
         .prepare_menu = cmeta_collect_prepare_menu,
-        .prepare_menu_v2 = cmeta_collect_prepare_menu_v2,
         .prepare_initial = cmeta_collect_prepare_initial,
-        .prepare_v2 = cmeta_collect_prepare_v2,
         .quiesce = cmeta_collect_quiesce};
 }
 
 static vxml_cmeta_session_options_v1 field_session_options(
     const vxml_cmeta_session_root *root,
-    const vxml_cmeta_collect_adapter_v1 *adapter,
+    const vxml_cmeta_collect_adapter_v2 *adapter,
     cmeta_collect_probe *probe) {
     vxml_cmeta_session_options_v1 options = session_options(root);
     options.collect = adapter;
@@ -1862,7 +1760,7 @@ static vxml_cmeta_session_options_v1 field_session_options(
 
 static vxml_cmeta_session_options_v1 recorded_utterance_session_options(
     const vxml_cmeta_session_root *root,
-    const vxml_cmeta_collect_adapter_v1 *adapter,
+    const vxml_cmeta_collect_adapter_v2 *adapter,
     cmeta_collect_probe *probe,
     size_t max_recording_bytes) {
     vxml_cmeta_session_options_v1 options =
@@ -1873,7 +1771,7 @@ static vxml_cmeta_session_options_v1 recorded_utterance_session_options(
 
 static vxml_cmeta_session_options_v1 initial_session_options(
     const vxml_cmeta_session_root *root,
-    const vxml_cmeta_collect_adapter_v1 *adapter,
+    const vxml_cmeta_collect_adapter_v2 *adapter,
     cmeta_collect_probe *probe) {
     vxml_cmeta_session_options_v1 options =
         field_session_options(root, adapter, probe);
@@ -2074,7 +1972,7 @@ prompt_nested_foreach_compile_options(void) {
 
 static vxml_cmeta_session_options_v1 event_session_options(
     const vxml_cmeta_session_root *root,
-    const vxml_cmeta_collect_adapter_v1 *adapter,
+    const vxml_cmeta_collect_adapter_v2 *adapter,
     cmeta_collect_probe *probe) {
     vxml_cmeta_session_options_v1 options =
         field_session_options(root, adapter, probe);
@@ -2086,7 +1984,7 @@ static vxml_cmeta_session_options_v1 event_session_options(
 
 static vxml_cmeta_session_options_v1 initial_event_session_options(
     const vxml_cmeta_session_root *root,
-    const vxml_cmeta_collect_adapter_v1 *adapter,
+    const vxml_cmeta_collect_adapter_v2 *adapter,
     cmeta_collect_probe *probe) {
     vxml_cmeta_session_options_v1 options =
         initial_session_options(root, adapter, probe);
@@ -2179,7 +2077,7 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<grammar type='application/srgs+xml' src='a'/>"
             "<filled><exit expr='value'/></filled></field></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = prompt_compile_options();
-        const vxml_cmeta_collect_adapter_v1 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
+        const vxml_cmeta_collect_adapter_v2 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         const vxml_cmeta_prompt_media_adapter_v2 player = cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options = event_session_options(&root, &collector, &collect);
         const vxml_cmeta_name_view undefined[] = {{"value", 5u}};
@@ -2225,7 +2123,7 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<catch event='done'><exit/></catch><menu id='main' dtmf='true'>"
             "<choice event='done'/></menu></vxml>";
         const vxml_cmeta_compile_options_v1 compile = menu_compile_options();
-        const vxml_cmeta_collect_adapter_v1 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_MENU_CHOICE);
+        const vxml_cmeta_collect_adapter_v2 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_MENU_CHOICE);
         const vxml_cmeta_session_options_v1 options = event_session_options(&root, &collector, &collect);
         check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL, &compile, &program, NULL), VXML_OK);
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
@@ -2248,7 +2146,7 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<field name='other'><grammar type='application/srgs+xml' src='b'/></field>"
             "<filled mode='all' namelist='value other'><exit expr='value + other'/></filled></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = initial_compile_options();
-        const vxml_cmeta_collect_adapter_v1 collector = cmeta_collect_adapter(
+        const vxml_cmeta_collect_adapter_v2 collector = cmeta_collect_adapter(
             VXML_CMETA_COLLECT_CAP_SRGS_XML | VXML_CMETA_COLLECT_CAP_INITIAL_MULTI);
         vxml_cmeta_session_options_v1 options = initial_session_options(&root, &collector, &collect);
         const vxml_cmeta_name_view undefined[] = {{"value", 5u}, {"other", 5u}};
@@ -2277,7 +2175,7 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<grammar type='application/srgs+xml' src='a'/>"
             "<catch event='error.noresource'><exit expr='7'/></catch></field></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = prompt_compile_options();
-        const vxml_cmeta_collect_adapter_v1 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
+        const vxml_cmeta_collect_adapter_v2 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         const vxml_cmeta_prompt_media_adapter_v2 player = cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options = event_session_options(&root, &collector, &collect);
         const vxml_cmeta_name_view undefined[] = {{"value", 5u}};
@@ -2300,7 +2198,7 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<form><field name='value'><grammar type='application/srgs+xml' srcexpr='text'/>"
             "<catch event='error.semantic'><exit/></catch></field></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = event_compile_options();
-        const vxml_cmeta_collect_adapter_v1 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
+        const vxml_cmeta_collect_adapter_v2 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options = event_session_options(&root, &collector, &collect);
         const vxml_cmeta_name_view undefined[] = {{"value", 5u}};
         options.initially_undefined = undefined;
@@ -4842,7 +4740,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {
             .value = 1, .other = 1, .late = 0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_INITIAL_MULTI);
@@ -4900,7 +4798,6 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
         check_equal(probe.prepare_calls, (size_t)0u);
         check_equal(probe.menu_prepare_calls, (size_t)0u);
-        check_equal(probe.menu_v2_prepare_calls, (size_t)0u);
         check_equal(probe.initial_prepare_calls, (size_t)1u);
         check_equal(probe.item_kind, VXML_CMETA_COLLECT_ITEM_INITIAL);
         check_equal(vxml_session_cmeta_collect_commit(&session), VXML_OK);
@@ -4950,7 +4847,7 @@ spec("VoiceXML CMeta session execution") {
             initial_compile_options();
         const vxml_cmeta_session_root root = {.value = 1};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             initial_session_options(&root, &adapter, &probe);
@@ -4990,8 +4887,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(probe.initial_prepare_calls, (size_t)0u);
 
         adapter.capabilities |= VXML_CMETA_COLLECT_CAP_INITIAL_MULTI;
-        adapter.struct_size =
-            offsetof(vxml_cmeta_collect_adapter_v1, prepare_initial);
+        adapter.prepare_initial = NULL;
         vxml_session_destroy(&session);
         session = (vxml_session){0};
         options = initial_session_options(&root, &adapter, &probe);
@@ -5010,7 +4906,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_UNSUPPORTED_FEATURE);
         check_equal(probe.initial_prepare_calls, (size_t)0u);
 
-        adapter.struct_size = sizeof(adapter);
+        adapter.prepare_initial = cmeta_collect_prepare_initial;
         vxml_session_destroy(&session);
         session = (vxml_session){0};
         options = initial_session_options(&root, &adapter, &probe);
@@ -5059,7 +4955,7 @@ spec("VoiceXML CMeta session execution") {
             initial_event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_INITIAL_MULTI);
@@ -5173,7 +5069,7 @@ spec("VoiceXML CMeta session execution") {
             .flag = true
         };
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_INITIAL_MULTI);
@@ -5291,7 +5187,7 @@ spec("VoiceXML CMeta session execution") {
             initial_event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_INITIAL_MULTI);
@@ -5340,7 +5236,7 @@ spec("VoiceXML CMeta session execution") {
             initial_event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_INITIAL_MULTI);
@@ -5397,14 +5293,14 @@ spec("VoiceXML CMeta session execution") {
         cmeta_collect_probe unsupported_probe = {
             .prepare_status = VXML_OK};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 unsupported_adapter =
+        vxml_cmeta_collect_adapter_v2 unsupported_adapter =
             cmeta_collect_adapter(0u);
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_MENU_CHOICE);
         vxml_cmeta_session_options_v1 options;
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_menu_collect_request_v1 request = {0};
+        vxml_cmeta_menu_collect_request_v2 request = {0};
         vxml_cmeta_collect_completion_v1 field_completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1)};
@@ -5416,11 +5312,6 @@ spec("VoiceXML CMeta session execution") {
         uint64_t first_generation;
         int field_value = 9;
         vxml_cmeta_value_view read = {0};
-
-        unsupported_adapter.struct_size =
-            offsetof(vxml_cmeta_collect_adapter_v1, cancel) +
-            sizeof(unsupported_adapter.cancel);
-        unsupported_adapter.prepare_menu = NULL;
 
         check_equal(
             vxml_compile_cmeta(
@@ -5448,7 +5339,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_get_state(&session), VXML_SESSION_RUNNING);
         check_equal(
-            vxml_session_cmeta_menu_collect_request(&session, &request),
+            vxml_session_cmeta_menu_collect_request_v2(&session, &request),
             VXML_OK);
         check_equal(
             request.required_capabilities,
@@ -5495,9 +5386,9 @@ spec("VoiceXML CMeta session execution") {
         check_true(progressed);
         check_equal(vxml_session_get_state(&session), VXML_SESSION_RUNNING);
 
-        request = (vxml_cmeta_menu_collect_request_v1){0};
+        request = (vxml_cmeta_menu_collect_request_v2){0};
         check_equal(
-            vxml_session_cmeta_menu_collect_request(&session, &request),
+            vxml_session_cmeta_menu_collect_request_v2(&session, &request),
             VXML_OK);
         check_true(request.generation != first_generation);
         check_equal(
@@ -5555,13 +5446,13 @@ spec("VoiceXML CMeta session execution") {
         for (index = 0u; index < sizeof(sources) / sizeof(sources[0]);
              ++index) {
             cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-            vxml_cmeta_collect_adapter_v1 adapter =
+            vxml_cmeta_collect_adapter_v2 adapter =
                 cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_MENU_CHOICE);
             vxml_cmeta_session_options_v1 options =
                 field_session_options(&root, &adapter, &probe);
             vxml_program program = {0};
             vxml_session session = {0};
-            vxml_cmeta_menu_collect_request_v1 request = {0};
+            vxml_cmeta_menu_collect_request_v2 request = {0};
             vxml_cmeta_menu_completion_v1 completion = {
                 .abi_version = VXML_CMETA_MENU_COMPLETION_ABI_V1,
                 .struct_size = sizeof(vxml_cmeta_menu_completion_v1),
@@ -5579,7 +5470,7 @@ spec("VoiceXML CMeta session execution") {
                 VXML_OK);
             check_equal(vxml_session_start(&session), VXML_OK);
             check_equal(
-                vxml_session_cmeta_menu_collect_request(&session, &request),
+                vxml_session_cmeta_menu_collect_request_v2(&session, &request),
                 VXML_OK);
             check_equal(
                 vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
@@ -5621,7 +5512,7 @@ spec("VoiceXML CMeta session execution") {
                     &session, &completion),
                 VXML_CMETA_COLLECT_INGRESS_STALE);
             check_equal(
-                vxml_session_cmeta_menu_collect_request(
+                vxml_session_cmeta_menu_collect_request_v2(
                     &session, &request),
                 VXML_INVALID_STATE);
 
@@ -5642,16 +5533,16 @@ spec("VoiceXML CMeta session execution") {
         const vxml_cmeta_session_root root = {.value = 1};
         cmeta_collect_probe missing_probe = {.prepare_status = VXML_OK};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 missing_adapter =
+        vxml_cmeta_collect_adapter_v2 missing_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_MENU_CHOICE);
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_MENU_CHOICE |
                 VXML_CMETA_COLLECT_CAP_MENU_SPEECH_EXACT);
         vxml_cmeta_session_options_v1 options;
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_menu_collect_request_v1 request = {0};
+        vxml_cmeta_menu_collect_request_v2 request = {0};
 
         check_equal(
             vxml_compile_cmeta(
@@ -5666,7 +5557,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
-            vxml_session_cmeta_menu_collect_request(&session, &request),
+            vxml_session_cmeta_menu_collect_request_v2(&session, &request),
             VXML_OK);
         check_equal(
             request.required_capabilities,
@@ -5688,14 +5579,14 @@ spec("VoiceXML CMeta session execution") {
         check_equal(missing_probe.menu_prepare_calls, (size_t)0u);
         vxml_session_destroy(&session);
 
-        request = (vxml_cmeta_menu_collect_request_v1){0};
+        request = (vxml_cmeta_menu_collect_request_v2){0};
         options = event_session_options(&root, &adapter, &probe);
         check_equal(
             vxml_session_init_cmeta(&session, &program, &options),
             VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
-            vxml_session_cmeta_menu_collect_request(&session, &request),
+            vxml_session_cmeta_menu_collect_request_v2(&session, &request),
             VXML_OK);
         check_equal(
             vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
@@ -5708,7 +5599,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("routes approximate menu speech only through the V2 provider tail") {
+    it("routes approximate menu speech through the exact capable provider") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><menu accept='approximate'>"
@@ -5720,25 +5611,22 @@ spec("VoiceXML CMeta session execution") {
         cmeta_collect_probe old_probe = {.prepare_status = VXML_OK};
         cmeta_collect_probe missing_probe = {.prepare_status = VXML_OK};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 old_adapter =
+        vxml_cmeta_collect_adapter_v2 old_adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_MENU_CHOICE |
                 VXML_CMETA_COLLECT_CAP_MENU_SPEECH_APPROXIMATE);
-        vxml_cmeta_collect_adapter_v1 missing_adapter =
+        vxml_cmeta_collect_adapter_v2 missing_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_MENU_CHOICE);
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_MENU_CHOICE |
                 VXML_CMETA_COLLECT_CAP_MENU_SPEECH_APPROXIMATE);
         vxml_cmeta_session_options_v1 options;
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_menu_collect_request_v1 v1 = {0};
         vxml_cmeta_menu_collect_request_v2 v2 = {0};
 
-        old_adapter.struct_size =
-            offsetof(vxml_cmeta_collect_adapter_v1, prepare_menu_v2);
-        old_adapter.prepare_menu_v2 = NULL;
+        old_adapter.struct_size = sizeof(old_adapter) - 1u;
 
         check_equal(
             vxml_compile_cmeta(
@@ -5748,11 +5636,26 @@ spec("VoiceXML CMeta session execution") {
 
         options = event_session_options(&root, &old_adapter, &old_probe);
         check_equal(
+            vxml_session_init_cmeta(&session, &program, &options),
+            VXML_INVALID_CONTRACT);
+        check_null(session.impl);
+        check_equal(old_probe.menu_prepare_calls, (size_t)0u);
+
+        options = event_session_options(
+            &root, &missing_adapter, &missing_probe);
+        check_equal(
             vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
-            vxml_session_cmeta_menu_collect_request(&session, &v1),
+            vxml_session_cmeta_collect_prepare(&session, NULL),
             VXML_UNSUPPORTED_FEATURE);
+        check_equal(missing_probe.menu_prepare_calls, (size_t)0u);
+        vxml_session_destroy(&session);
+
+        options = event_session_options(&root, &adapter, &probe);
+        check_equal(
+            vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
             vxml_session_cmeta_menu_collect_request_v2(&session, &v2),
             VXML_OK);
@@ -5767,32 +5670,8 @@ spec("VoiceXML CMeta session execution") {
             VXML_CMETA_MENU_ACCEPT_APPROXIMATE);
         check_equal(v2.grammar_count, (size_t)0u);
         check_equal(
-            vxml_session_cmeta_collect_prepare(&session, NULL),
-            VXML_UNSUPPORTED_FEATURE);
-        check_equal(old_probe.menu_prepare_calls, (size_t)0u);
-        check_equal(old_probe.menu_v2_prepare_calls, (size_t)0u);
-        vxml_session_destroy(&session);
-
-        options = event_session_options(
-            &root, &missing_adapter, &missing_probe);
-        check_equal(
-            vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
-        check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(
-            vxml_session_cmeta_collect_prepare(&session, NULL),
-            VXML_UNSUPPORTED_FEATURE);
-        check_equal(missing_probe.menu_prepare_calls, (size_t)0u);
-        check_equal(missing_probe.menu_v2_prepare_calls, (size_t)0u);
-        vxml_session_destroy(&session);
-
-        options = event_session_options(&root, &adapter, &probe);
-        check_equal(
-            vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
-        check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(
             vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
-        check_equal(probe.menu_prepare_calls, (size_t)0u);
-        check_equal(probe.menu_v2_prepare_calls, (size_t)1u);
+        check_equal(probe.menu_prepare_calls, (size_t)1u);
         check_equal(probe.menu_choice_count, (size_t)1u);
         check_equal(probe.menu_speech[0], "sports news");
         check_equal(probe.menu_policy_count, (size_t)1u);
@@ -5818,7 +5697,7 @@ spec("VoiceXML CMeta session execution") {
             menu_v2_compile_options();
         const vxml_cmeta_session_root root = {.value = 1};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_MENU_CHOICE |
                 VXML_CMETA_COLLECT_CAP_MENU_GRAMMAR_EXTERNAL);
@@ -5855,8 +5734,7 @@ spec("VoiceXML CMeta session execution") {
 
         check_equal(
             vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
-        check_equal(probe.menu_prepare_calls, (size_t)0u);
-        check_equal(probe.menu_v2_prepare_calls, (size_t)1u);
+        check_equal(probe.menu_prepare_calls, (size_t)1u);
         check_equal(probe.menu_grammar_count, (size_t)1u);
         check_equal(probe.menu_grammar_choice[0], (size_t)0u);
         check_equal(
@@ -5881,7 +5759,7 @@ spec("VoiceXML CMeta session execution") {
         const vxml_cmeta_name_view undefined[] = {
             {"value", sizeof("value") - 1u}};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_MENU_CHOICE);
@@ -5889,7 +5767,7 @@ spec("VoiceXML CMeta session execution") {
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         vxml_cmeta_menu_completion_v1 completion = {
             .abi_version = VXML_CMETA_MENU_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_menu_completion_v1),
@@ -5908,7 +5786,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
-            vxml_session_cmeta_collect_request(&session, &request),
+            vxml_session_cmeta_collect_request_v2(&session, &request),
             VXML_OK);
         check_equal(
             vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
@@ -5936,7 +5814,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6005,7 +5883,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6148,7 +6026,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6162,7 +6040,7 @@ spec("VoiceXML CMeta session execution") {
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 collect_request = {0};
+        vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_collect_completion_v1 collect_completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
@@ -6186,7 +6064,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &collect_request),
                     VXML_OK);
         first_generation = collect_request.generation;
@@ -6241,9 +6119,9 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_get_state(&session),
                     VXML_SESSION_RUNNING);
 
-        collect_request = (vxml_cmeta_collect_request_v1){0};
+        collect_request = (vxml_cmeta_collect_request_v2){0};
         batch = (vxml_cmeta_prompt_media_batch_request_v1){0};
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &collect_request),
                     VXML_OK);
         check_true(collect_request.generation != first_generation);
@@ -6299,7 +6177,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6310,7 +6188,7 @@ spec("VoiceXML CMeta session execution") {
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 collect_request = {0};
+        vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_prompt_media_batch_request_v1 media_request = {0};
         vxml_cmeta_prompt_media_completion_v1 completion = {
             .abi_version =
@@ -6332,7 +6210,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &collect_request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_prompt_media_batch_request(
@@ -6399,7 +6277,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6410,7 +6288,7 @@ spec("VoiceXML CMeta session execution") {
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 collect_request = {0};
+        vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_prompt_media_batch_request_v1 media_request = {0};
         vxml_cmeta_prompt_media_completion_v1 completion = {
             .abi_version =
@@ -6434,7 +6312,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &collect_request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_prompt_media_batch_request(
@@ -6489,7 +6367,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6583,7 +6461,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_LIMIT_EXCEEDED};
@@ -6687,7 +6565,7 @@ spec("VoiceXML CMeta session execution") {
              ++index) {
             cmeta_collect_probe collect_probe = {
                 .prepare_status = VXML_OK};
-            vxml_cmeta_collect_adapter_v1 collect_adapter =
+            vxml_cmeta_collect_adapter_v2 collect_adapter =
                 cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
             cmeta_prompt_media_probe media_probe = {
                 .prepare_status = VXML_OK};
@@ -6772,7 +6650,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6836,7 +6714,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -6931,7 +6809,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -7011,7 +6889,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &collect_adapter, &collect_probe);
@@ -7062,13 +6940,13 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {.flag = true};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
 
         options.initially_undefined = undefined;
         options.initially_undefined_count = 1u;
@@ -7081,7 +6959,7 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
 
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_true(request.has_timeout);
         check_equal(request.timeout_us, UINT64_C(250000));
@@ -7093,7 +6971,7 @@ spec("VoiceXML CMeta session execution") {
                         &session), VXML_OK);
 
         check_equal(vxml_session_cmeta_noinput(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_true(request.has_timeout);
         check_equal(request.timeout_us, UINT64_C(1500000));
@@ -7123,13 +7001,13 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
 
         options.initially_undefined = undefined;
         options.initially_undefined_count = 1u;
@@ -7141,13 +7019,13 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
 
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_false(request.has_timeout);
         check_equal(request.timeout_us, UINT64_C(0));
 
         check_equal(vxml_session_cmeta_noinput(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_true(request.has_timeout);
         check_equal(request.timeout_us, UINT64_C(0));
@@ -7170,7 +7048,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -7262,7 +7140,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -7328,7 +7206,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -7415,7 +7293,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -7426,7 +7304,7 @@ spec("VoiceXML CMeta session execution") {
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 collect_request = {0};
+        vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_collect_completion_v1 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
@@ -7450,7 +7328,7 @@ spec("VoiceXML CMeta session execution") {
                         &session), VXML_OK);
         check_true(media_probe.active);
 
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &collect_request), VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
                         &session, NULL), VXML_OK);
@@ -7488,7 +7366,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -7557,7 +7435,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -7644,7 +7522,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {.flag = true};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -7717,7 +7595,7 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {.flag = false};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -7771,14 +7649,14 @@ spec("VoiceXML CMeta session execution") {
             prompt_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_prompt_view_v1 prompt = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         vxml_cmeta_collect_completion_v1 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
@@ -7802,7 +7680,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(prompt.prompt_count, (unsigned)2u);
         check_equal(prompt.count, (unsigned)2u);
 
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
                         &session, NULL), VXML_OK);
@@ -7846,7 +7724,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -7921,13 +7799,13 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int collected = 7;
         vxml_cmeta_collect_completion_v1 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
@@ -7951,7 +7829,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(field_recovery_count(
                         &session, 0u, "noinput"), (unsigned)2u);
 
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
                         &session, NULL), VXML_OK);
@@ -7970,8 +7848,8 @@ spec("VoiceXML CMeta session execution") {
         check_equal(field_recovery_count(
                         &session, 0u, "noinput"), (unsigned)0u);
 
-        request = (vxml_cmeta_collect_request_v1){0};
-        check_equal(vxml_session_cmeta_collect_request(
+        request = (vxml_cmeta_collect_request_v2){0};
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(request.field.size, sizeof("other") - 1u);
         check_equal(memcmp(
@@ -7997,7 +7875,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8050,7 +7928,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8102,7 +7980,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8157,7 +8035,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8218,7 +8096,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8277,7 +8155,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8331,7 +8209,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8379,7 +8257,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8424,7 +8302,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8476,7 +8354,7 @@ spec("VoiceXML CMeta session execution") {
             event_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &adapter, &probe);
@@ -8517,13 +8395,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {.late = 3};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int value = 7;
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
@@ -8547,7 +8425,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
                         &session, NULL), VXML_OK);
@@ -8590,13 +8468,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {.late = 40};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         vxml_cmeta_collect_result_slot_v1 slot = {0};
         vxml_cmeta_collect_completion_v2 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
@@ -8620,7 +8498,7 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
 
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(request.field.size, sizeof("value") - 1u);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -8644,8 +8522,8 @@ spec("VoiceXML CMeta session execution") {
             session_data(&session)->committed_root.storage;
         check_equal(committed->late, 40);
 
-        request = (vxml_cmeta_collect_request_v1){0};
-        check_equal(vxml_session_cmeta_collect_request(
+        request = (vxml_cmeta_collect_request_v2){0};
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(request.field.size, sizeof("other") - 1u);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -8690,13 +8568,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {.late = 0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int value = 4;
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
@@ -8718,7 +8596,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
                         &session, NULL), VXML_OK);
@@ -8755,13 +8633,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {.other = 2};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int value = 9;
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
@@ -8784,7 +8662,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
                         &session, NULL), VXML_OK);
@@ -8828,13 +8706,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {.other = 2};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int value = 7;
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
@@ -8858,7 +8736,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request), VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
                         &session, NULL), VXML_OK);
@@ -8901,13 +8779,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int value = 11;
         int other = 22;
         const vxml_cmeta_collect_result_slot_v1 slots[] = {
@@ -8943,7 +8821,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -8992,13 +8870,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int value = 3;
         int other = 4;
         bool wrong = true;
@@ -9022,7 +8900,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -9089,13 +8967,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         int value = 1;
         int other = 2;
         const vxml_cmeta_collect_result_slot_v1 slots[] = {
@@ -9120,7 +8998,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -9151,14 +9029,14 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 first_request = {0};
-        vxml_cmeta_collect_request_v1 second_request = {0};
+        vxml_cmeta_collect_request_v2 first_request = {0};
+        vxml_cmeta_collect_request_v2 second_request = {0};
         vxml_cmeta_collect_completion_v1 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
@@ -9178,7 +9056,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &first_request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -9216,7 +9094,7 @@ spec("VoiceXML CMeta session execution") {
             11);
         check_equal(runtime->committed_root.bound[0], (unsigned char)1u);
 
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &second_request),
                     VXML_OK);
         check_true(second_request.generation != first_request.generation);
@@ -9270,13 +9148,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         vxml_cmeta_collect_completion_v1 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1)};
@@ -9295,7 +9173,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -9359,13 +9237,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         vxml_cmeta_collect_completion_v1 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
@@ -9382,7 +9260,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_collect_prepare(
@@ -9424,13 +9302,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {.flag = true};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
 
         options.initially_undefined = undefined;
         options.initially_undefined_count =
@@ -9446,11 +9324,11 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_get_state(&session),
                     VXML_SESSION_RUNNING);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(request.abi_version,
-                    VXML_CMETA_COLLECT_REQUEST_ABI_V1);
+                    VXML_CMETA_COLLECT_REQUEST_ABI_V2);
         check_true(request.generation != 0u);
         check_equal(request.required_capabilities,
                     VXML_CMETA_COLLECT_CAP_SRGS_XML);
@@ -9514,7 +9392,7 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
@@ -9557,13 +9435,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {.value = 7, .other = 0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
 
         options.initially_undefined = undefined;
         options.initially_undefined_count = 1u;
@@ -9575,7 +9453,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(request.field.size, sizeof("other") - 1u);
@@ -9601,13 +9479,13 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
 
         options.initially_undefined = undefined;
         options.initially_undefined_count = 2u;
@@ -9619,7 +9497,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_collect_request(
+        check_equal(vxml_session_cmeta_collect_request_v2(
                         &session, &request),
                     VXML_OK);
         check_equal(request.field.size, sizeof("other") - 1u);
@@ -9673,7 +9551,7 @@ spec("VoiceXML CMeta session execution") {
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {
             .prepare_status = VXML_CLOSED};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
@@ -9716,7 +9594,7 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         const vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(0u);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
@@ -13899,7 +13777,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {
             .value = 1, .other = 2, .late = 0, .flag = false};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE |
@@ -13913,7 +13791,6 @@ spec("VoiceXML CMeta session execution") {
         };
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 legacy_request = {0};
         vxml_cmeta_collect_request_v2 request = {0};
         vxml_cmeta_collect_utterance_result_view_v1 result = {0};
         int first_value = 7;
@@ -13961,10 +13838,6 @@ spec("VoiceXML CMeta session execution") {
             VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
-            vxml_session_cmeta_collect_request(
-                &session, &legacy_request),
-            VXML_UNSUPPORTED_FEATURE);
-        check_equal(
             vxml_session_cmeta_collect_request_v2(
                 &session, &request),
             VXML_OK);
@@ -13990,7 +13863,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             vxml_session_cmeta_collect_prepare(&session, NULL),
             VXML_OK);
-        check_equal(probe.v2_prepare_calls, (size_t)1u);
+        check_equal(probe.prepare_calls, (size_t)1u);
         check_true(probe.record_utterance);
         check_equal(
             strcmp(probe.recording_media_type, "audio/wav"), 0);
@@ -14107,7 +13980,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {
             .value = 1, .other = 2, .late = 0, .flag = false};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE);
@@ -14208,7 +14081,7 @@ spec("VoiceXML CMeta session execution") {
             .value = 1, .other = 2, .late = 0, .flag = false,
             .total = 0u};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE |
@@ -14323,7 +14196,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {
             .value = 1, .other = 2, .late = 0, .flag = false};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE |
@@ -14543,7 +14416,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {
             .value = 1, .other = 2, .late = 0, .flag = false};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE |
@@ -14711,7 +14584,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -15005,7 +14878,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -15179,7 +15052,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -15300,7 +15173,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -15422,7 +15295,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -15531,7 +15404,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -15645,7 +15518,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -15858,7 +15731,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_INVALID_STATE};
@@ -15943,7 +15816,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -16035,7 +15908,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -16114,7 +15987,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -16213,7 +16086,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -16345,7 +16218,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -16367,7 +16240,7 @@ spec("VoiceXML CMeta session execution") {
             .struct_size = sizeof(vxml_cmeta_prompt_media_completion_v2),
             .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED,
             .failure = VXML_CMETA_PROMPT_MEDIA_FAILURE_NONE};
-        vxml_cmeta_collect_request_v1 collect_request = {0};
+        vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_collect_completion_v1 collect_completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
@@ -16460,7 +16333,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(value_view.data.uint_value, UINT64_C(45));
 
         check_equal(
-            vxml_session_cmeta_collect_request(
+            vxml_session_cmeta_collect_request_v2(
                 &session, &collect_request),
             VXML_OK);
         check_equal(
@@ -16567,7 +16440,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -16589,7 +16462,7 @@ spec("VoiceXML CMeta session execution") {
             .abi_version = VXML_CMETA_PROMPT_BARGE_ABI_V2,
             .struct_size = sizeof(vxml_cmeta_prompt_barge_v2),
             .signal_type = VXML_CMETA_PROMPT_BARGEIN_SPEECH};
-        vxml_cmeta_collect_request_v1 collect_request = {0};
+        vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_collect_completion_v1 collect_completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
@@ -16679,7 +16552,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(value_view.data.uint_value, UINT64_C(35));
 
         check_equal(
-            vxml_session_cmeta_collect_request(
+            vxml_session_cmeta_collect_request_v2(
                 &session, &collect_request),
             VXML_OK);
         check_equal(
@@ -16748,7 +16621,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe collect_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 collect_adapter =
+        vxml_cmeta_collect_adapter_v2 collect_adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
@@ -17226,14 +17099,14 @@ spec("VoiceXML CMeta session execution") {
             field_compile_options();
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         vxml_cmeta_session_options_v1 options =
             field_session_options(&root, &adapter, &probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_collect_request_v1 first_request = {0};
-        vxml_cmeta_collect_request_v1 second_request = {0};
+        vxml_cmeta_collect_request_v2 first_request = {0};
+        vxml_cmeta_collect_request_v2 second_request = {0};
         int recognized = 7;
         vxml_cmeta_collect_completion_v1 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
@@ -17258,7 +17131,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_start(&session), VXML_OK);
 
         check_equal(
-            vxml_session_cmeta_collect_request(
+            vxml_session_cmeta_collect_request_v2(
                 &session, &first_request),
             VXML_OK);
         check_equal(
@@ -17294,7 +17167,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_SESSION_RUNNING);
 
         check_equal(
-            vxml_session_cmeta_collect_request(
+            vxml_session_cmeta_collect_request_v2(
                 &session, &second_request),
             VXML_OK);
         check_true(
@@ -17337,7 +17210,7 @@ spec("VoiceXML CMeta session execution") {
             initial_compile_options();
         vxml_cmeta_session_root root = {0};
         cmeta_collect_probe probe = {.prepare_status = VXML_OK};
-        vxml_cmeta_collect_adapter_v1 adapter =
+        vxml_cmeta_collect_adapter_v2 adapter =
             cmeta_collect_adapter(
                 VXML_CMETA_COLLECT_CAP_SRGS_XML |
                 VXML_CMETA_COLLECT_CAP_INITIAL_MULTI);
@@ -17478,7 +17351,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_cmeta_session_root root = {0};
             cmeta_collect_probe probe = {
                 .prepare_status = VXML_OK};
-            vxml_cmeta_collect_adapter_v1 adapter =
+            vxml_cmeta_collect_adapter_v2 adapter =
                 cmeta_collect_adapter(
                     VXML_CMETA_COLLECT_CAP_SRGS_XML);
             vxml_cmeta_session_options_v1 options =

@@ -16,10 +16,8 @@ extern "C" {
 
 #define VXML_CMETA_COMPILE_OPTIONS_ABI_V1 1u
 #define VXML_CMETA_SESSION_OPTIONS_ABI_V1 1u
-#define VXML_CMETA_COLLECT_ADAPTER_ABI_V1 1u
-#define VXML_CMETA_COLLECT_REQUEST_ABI_V1 1u
+#define VXML_CMETA_COLLECT_ADAPTER_ABI_V2 2u
 #define VXML_CMETA_COLLECT_REQUEST_ABI_V2 2u
-#define VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V1 1u
 #define VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V2 2u
 #define VXML_CMETA_INITIAL_COLLECT_REQUEST_ABI_V1 1u
 #define VXML_CMETA_COLLECT_COMPLETION_ABI_V1 1u
@@ -248,7 +246,7 @@ typedef struct vxml_cmeta_session_options_v1 {
     size_t max_data_owned_bytes;
 
     /* Optional directed collect provider. */
-    const struct vxml_cmeta_collect_adapter_v1 *collect;
+    const struct vxml_cmeta_collect_adapter_v2 *collect;
     void *collect_user;
 
     /* Optional V2 multi-slot completion capacity; zero keeps V1. */
@@ -613,30 +611,8 @@ typedef struct vxml_cmeta_menu_choice_v1 {
     vxml_cmeta_name_view speech;
 } vxml_cmeta_menu_choice_v1;
 
-typedef struct vxml_cmeta_collect_request_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    uint64_t generation;
-    uint64_t required_capabilities;
-    vxml_cmeta_name_view field;
-    vxml_cmeta_name_view grammar_type;
-    vxml_cmeta_name_view grammar_src;
-
-    /*
-     * Append-only selected-prompt input timing.
-     *
-     * has_timeout distinguishes an absent timeout from an explicit 0ms.
-     * timeout_us is immutable compile-time policy; TurboSCXML does not create
-     * a timer or consult a clock on this path.
-     */
-    bool has_timeout;
-    uint64_t timeout_us;
-} vxml_cmeta_collect_request_v1;
-
-/*
- * Separate caller-owned V2 field request. V1 remains byte-for-byte stable.
- * recording_media_type is empty when the platform may choose its default
- * supported VoiceXML recording format.
+/* Complete directed-field request. Recording policy is explicit; a false
+ * record_utterance carries no recording request. Views are callback-borrowed.
  */
 typedef struct vxml_cmeta_collect_request_v2 {
     uint32_t abi_version;
@@ -653,22 +629,6 @@ typedef struct vxml_cmeta_collect_request_v2 {
     uint64_t max_recording_duration_us;
     size_t max_recording_bytes;
 } vxml_cmeta_collect_request_v2;
-
-/**
- * Menu-specific collect request.
- *
- * This is intentionally separate from vxml_cmeta_collect_request_v1 because
- * that type is also a caller-owned output struct. Extending it would make an
- * old binary caller's allocation smaller than a new library write.
- */
-typedef struct vxml_cmeta_menu_collect_request_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    uint64_t generation;
-    uint64_t required_capabilities;
-    const vxml_cmeta_menu_choice_v1 *choices;
-    size_t choice_count;
-} vxml_cmeta_menu_collect_request_v1;
 
 typedef enum vxml_cmeta_menu_accept_mode {
     VXML_CMETA_MENU_ACCEPT_EXACT = 1,
@@ -694,9 +654,7 @@ typedef struct vxml_cmeta_menu_grammar_ref_v1 {
     vxml_cmeta_name_view src;
 } vxml_cmeta_menu_grammar_ref_v1;
 
-/*
- * V2 is a separate caller-owned output object. V1 stays byte-for-byte stable.
- */
+/* Complete menu request; optional speech-policy and grammar side tables. */
 typedef struct vxml_cmeta_menu_collect_request_v2 {
     uint32_t abi_version;
     size_t struct_size;
@@ -713,8 +671,7 @@ typedef struct vxml_cmeta_menu_collect_request_v2 {
 /**
  * Mixed-initiative initial collect request.
  *
- * Separate caller-owned object: historical field/menu request sizes remain
- * byte-for-byte stable.
+ * INITIAL has its own form-level grammar contract, distinct from FIELD/MENU.
  */
 typedef struct vxml_cmeta_initial_collect_request_v1 {
     uint32_t abi_version;
@@ -725,68 +682,33 @@ typedef struct vxml_cmeta_initial_collect_request_v1 {
     vxml_cmeta_name_view grammar_src;
 } vxml_cmeta_initial_collect_request_v1;
 
-typedef struct vxml_cmeta_collect_adapter_v1 {
+typedef struct vxml_cmeta_collect_adapter_v2 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t capabilities;
+    /** Directed FIELD, with or without recorded-utterance capture. */
     vxml_status (*prepare)(
         void *user,
-        const vxml_cmeta_collect_request_v1 *request,
+        const vxml_cmeta_collect_request_v2 *request,
         vxml_cmeta_collect_ticket_v1 *out_ticket,
         const char **out_error);
-    /**
-     * No-fail/nonblocking cancellation of one previously committed generation.
-     * The provider must ignore an already-settled generation.
-     */
+    /** No-fail/nonblocking cancellation of one committed generation. */
     void (*cancel)(void *user, uint64_t generation);
-
-    /*
-     * Optional append-only menu admission tail. Historical adapters end after
-     * cancel and remain valid for directed fields.
-     */
+    /** MENU admission, required when menu capability is used. */
     vxml_status (*prepare_menu)(
-        void *user,
-        const vxml_cmeta_menu_collect_request_v1 *request,
-        vxml_cmeta_collect_ticket_v1 *out_ticket,
-        const char **out_error);
-
-    /*
-     * Optional append-only V2 menu admission tail. Required only for
-     * approximate speech policy or explicit external grammar rows.
-     */
-    vxml_status (*prepare_menu_v2)(
         void *user,
         const vxml_cmeta_menu_collect_request_v2 *request,
         vxml_cmeta_collect_ticket_v1 *out_ticket,
         const char **out_error);
-
-    /*
-     * Optional append-only mixed-initiative form-level grammar admission.
-     * Historical field/menu adapter prefixes remain valid.
-     */
+    /** INITIAL admission, required for mixed-initiative grammar. */
     vxml_status (*prepare_initial)(
         void *user,
         const vxml_cmeta_initial_collect_request_v1 *request,
         vxml_cmeta_collect_ticket_v1 *out_ticket,
         const char **out_error);
-
-    /*
-     * Optional append-only VoiceXML 2.1 directed-field admission. Required
-     * only when the selected field requests recorded utterance capture.
-     */
-    vxml_status (*prepare_v2)(
-        void *user,
-        const vxml_cmeta_collect_request_v2 *request,
-        vxml_cmeta_collect_ticket_v1 *out_ticket,
-        const char **out_error);
-
-    /*
-     * Optional V2 owner barrier. Required for recorded-utterance capture.
-     * Returns only after no callback for generation can still enter the
-     * Session, matching the owned record-result handoff contract.
-     */
+    /** Generation barrier required for recorded-utterance capture. */
     void (*quiesce)(void *user, uint64_t generation);
-} vxml_cmeta_collect_adapter_v1;
+} vxml_cmeta_collect_adapter_v2;
 
 typedef enum vxml_cmeta_collect_ingress_result {
     VXML_CMETA_COLLECT_INGRESS_ACCEPTED = 0,
@@ -1216,11 +1138,6 @@ vxml_status vxml_session_cmeta_transfer_run_ready(
     vxml_session *session,
     bool *out_progressed);
 
-/** Borrow the currently selected directed-field collect request. */
-vxml_status vxml_session_cmeta_collect_request(
-    const vxml_session *session,
-    vxml_cmeta_collect_request_v1 *out_request);
-
 /**
  * Borrow the currently selected directed-field request including VoiceXML 2.1
  * recorded-utterance policy. Returns VXML_UNSUPPORTED_FEATURE when the active
@@ -1230,14 +1147,8 @@ vxml_status vxml_session_cmeta_collect_request_v2(
     const vxml_session *session,
     vxml_cmeta_collect_request_v2 *out_request);
 
-/** Borrow the currently selected static-menu collect request. */
-vxml_status vxml_session_cmeta_menu_collect_request(
-    const vxml_session *session,
-    vxml_cmeta_menu_collect_request_v1 *out_request);
-
 /**
- * Borrow the active menu including V2 speech-policy / external-grammar side tables.
- * V1 callers remain valid for menus that require no V2-only semantics.
+ * Borrow the active menu including any speech-policy / external-grammar side tables.
  */
 vxml_status vxml_session_cmeta_menu_collect_request_v2(
     const vxml_session *session,

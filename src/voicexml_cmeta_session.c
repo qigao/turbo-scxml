@@ -89,14 +89,11 @@ static bool session_prompt_media_options_valid(
 
 static bool session_collect_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t adapter_prefix_size =
-        offsetof(vxml_cmeta_collect_adapter_v1, cancel) +
-        sizeof(((vxml_cmeta_collect_adapter_v1 *)0)->cancel);
-    const vxml_cmeta_collect_adapter_v1 *adapter;
+    const vxml_cmeta_collect_adapter_v2 *adapter;
     adapter = options->collect;
     return adapter != NULL &&
-        adapter->abi_version == VXML_CMETA_COLLECT_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= adapter_prefix_size &&
+        adapter->abi_version == VXML_CMETA_COLLECT_ADAPTER_ABI_V2 &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->prepare != NULL &&
         adapter->cancel != NULL;
 }
@@ -144,47 +141,6 @@ static bool session_transfer_options_valid(
         adapter->struct_size >= sizeof(*adapter) &&
         adapter->prepare != NULL &&
         adapter->cancel != NULL &&
-        adapter->quiesce != NULL;
-}
-
-static bool collect_adapter_has_menu(
-    const vxml_cmeta_collect_adapter_v1 *adapter) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_collect_adapter_v1, prepare_menu) +
-        sizeof(((vxml_cmeta_collect_adapter_v1 *)0)->prepare_menu);
-    return adapter != NULL &&
-        adapter->struct_size >= tail_size &&
-        adapter->prepare_menu != NULL;
-}
-
-static bool collect_adapter_has_menu_v2(
-    const vxml_cmeta_collect_adapter_v1 *adapter) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_collect_adapter_v1, prepare_menu_v2) +
-        sizeof(((vxml_cmeta_collect_adapter_v1 *)0)->prepare_menu_v2);
-    return adapter != NULL &&
-        adapter->struct_size >= tail_size &&
-        adapter->prepare_menu_v2 != NULL;
-}
-
-static bool collect_adapter_has_initial(
-    const vxml_cmeta_collect_adapter_v1 *adapter) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_collect_adapter_v1, prepare_initial) +
-        sizeof(((vxml_cmeta_collect_adapter_v1 *)0)->prepare_initial);
-    return adapter != NULL &&
-        adapter->struct_size >= tail_size &&
-        adapter->prepare_initial != NULL;
-}
-
-static bool collect_adapter_has_field_v2(
-    const vxml_cmeta_collect_adapter_v1 *adapter) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_collect_adapter_v1, quiesce) +
-        sizeof(((vxml_cmeta_collect_adapter_v1 *)0)->quiesce);
-    return adapter != NULL &&
-        adapter->struct_size >= tail_size &&
-        adapter->prepare_v2 != NULL &&
         adapter->quiesce != NULL;
 }
 
@@ -1302,7 +1258,7 @@ static void collect_quiesce_generation(
     uint64_t generation) {
     if (session == NULL || generation == UINT64_C(0) ||
         session->collect_adapter == NULL ||
-        !collect_adapter_has_field_v2(session->collect_adapter) ||
+        session->collect_adapter->quiesce == NULL ||
         session->collect_quiesced_generation == generation)
         return;
     session->collect_adapter->quiesce(
@@ -5497,7 +5453,7 @@ vxml_status vxml_cmeta_session_init_profile(
         if (uses_collect_recording) {
             if (options->max_collect_recording_bytes == 0u ||
                 max_collect_recording_media_type_bytes == 0u ||
-                !collect_adapter_has_field_v2(profile->collect_adapter)) {
+                profile->collect_adapter->quiesce == NULL) {
                 status = VXML_INVALID_CONTRACT;
                 goto failure;
             }
@@ -8133,9 +8089,9 @@ static vxml_status collect_raise_semantic(
         ? VXML_SEMANTIC_ERROR : event_status;
 }
 
-static vxml_status collect_request_from_impl(
+static vxml_status collect_request_v2_from_impl(
     const vxml_session_impl *impl,
-    vxml_cmeta_collect_request_v1 *out_request) {
+    vxml_cmeta_collect_request_v2 *out_request) {
     const vxml_cmeta_program_data *program;
     vxml_cmeta_session_data *profile;
     const vxml_cmeta_field_row *field;
@@ -8145,7 +8101,7 @@ static vxml_status collect_request_from_impl(
     unsigned prompt_count = 0u;
     vxml_status status;
     if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    *out_request = (vxml_cmeta_collect_request_v1){0};
+    *out_request = (vxml_cmeta_collect_request_v2){0};
     if (impl == NULL || impl->state != VXML_SESSION_RUNNING ||
         impl->program == NULL || impl->program->profile_data == NULL ||
         impl->profile_data == NULL)
@@ -8176,9 +8132,9 @@ static vxml_status collect_request_from_impl(
         field->grammar_src, field->grammar_src_size,
         form->scope, &grammar_uri);
     if (status != VXML_OK) return status;
-    *out_request = (vxml_cmeta_collect_request_v1){
-        .abi_version = VXML_CMETA_COLLECT_REQUEST_ABI_V1,
-        .struct_size = sizeof(vxml_cmeta_collect_request_v1),
+    *out_request = (vxml_cmeta_collect_request_v2){
+        .abi_version = VXML_CMETA_COLLECT_REQUEST_ABI_V2,
+        .struct_size = sizeof(vxml_cmeta_collect_request_v2),
         .generation = profile->collect_generation,
         .required_capabilities = field->required_capabilities,
         .field = field != NULL
@@ -8189,39 +8145,7 @@ static vxml_status collect_request_from_impl(
         .has_timeout = prompt != NULL ? prompt->has_timeout : false,
         .timeout_us = prompt != NULL ? prompt->timeout_us : UINT64_C(0)
     };
-    return VXML_OK;
-}
-
-static vxml_status collect_request_v2_from_impl(
-    const vxml_session_impl *impl,
-    vxml_cmeta_collect_request_v2 *out_request) {
-    const vxml_cmeta_program_data *program;
-    const vxml_cmeta_session_data *profile;
-    const vxml_cmeta_form_row *form;
-    vxml_cmeta_collect_request_v1 base = {0};
-    vxml_status status;
-    if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    *out_request = (vxml_cmeta_collect_request_v2){0};
-    status = collect_request_from_impl(impl, &base);
-    if (status != VXML_OK) return status;
-    program = (const vxml_cmeta_program_data *)impl->program->profile_data;
-    profile = (const vxml_cmeta_session_data *)impl->profile_data;
-    if (profile->active_form >= program->form_count ||
-        program->forms == NULL)
-        return VXML_INVALID_STRUCTURE;
-    form = &program->forms[profile->active_form];
-    *out_request = (vxml_cmeta_collect_request_v2){
-        .abi_version = VXML_CMETA_COLLECT_REQUEST_ABI_V2,
-        .struct_size = sizeof(vxml_cmeta_collect_request_v2),
-        .generation = base.generation,
-        .required_capabilities = base.required_capabilities,
-        .field = base.field,
-        .grammar_type = base.grammar_type,
-        .grammar_src = base.grammar_src,
-        .has_timeout = base.has_timeout,
-        .timeout_us = base.timeout_us,
-        .record_utterance = form->record_utterance
-    };
+    out_request->record_utterance = form->record_utterance;
     if (form->record_utterance) {
         out_request->required_capabilities |=
             VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE;
@@ -8246,76 +8170,6 @@ static vxml_status collect_request_v2_from_impl(
     return VXML_OK;
 }
 
-static vxml_status menu_collect_request_from_impl(
-    const vxml_session_impl *impl,
-    vxml_cmeta_menu_collect_request_v1 *out_request) {
-    const vxml_cmeta_program_data *program;
-    const vxml_cmeta_session_data *profile;
-    const vxml_cmeta_menu_row *menu;
-    uint64_t required_capabilities =
-        VXML_CMETA_COLLECT_CAP_MENU_CHOICE;
-    size_t choice_offset;
-    if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    *out_request = (vxml_cmeta_menu_collect_request_v1){0};
-    if (impl == NULL || impl->state != VXML_SESSION_RUNNING ||
-        impl->program == NULL || impl->program->profile_data == NULL ||
-        impl->profile_data == NULL)
-        return VXML_INVALID_STATE;
-    program = (const vxml_cmeta_program_data *)impl->program->profile_data;
-    profile = (vxml_cmeta_session_data *)impl->profile_data;
-    if (profile->active_field != VXML_CMETA_NO_INDEX ||
-        profile->active_initial != VXML_CMETA_NO_INDEX ||
-        profile->active_menu == VXML_CMETA_NO_INDEX ||
-        profile->active_menu >= program->menu_count ||
-        program->menus == NULL ||
-        program->menu_choices == NULL ||
-        profile->collect_generation == 0u)
-        return VXML_INVALID_STATE;
-    menu = &program->menus[profile->active_menu];
-    if (menu->form != profile->active_form ||
-        menu->choice_count == 0u ||
-        !range_valid(
-            menu->first_choice, menu->choice_count,
-            program->menu_choice_count) ||
-        !range_valid(
-            menu->first_speech_policy, menu->speech_policy_count,
-            program->menu_speech_policy_count) ||
-        !range_valid(
-            menu->first_grammar, menu->grammar_count,
-            program->menu_grammar_count))
-        return VXML_INVALID_STRUCTURE;
-    if (menu->speech_policy_count != 0u ||
-        menu->grammar_count != 0u)
-        return VXML_UNSUPPORTED_FEATURE;
-    for (choice_offset = 0u;
-         choice_offset < menu->choice_count;
-         ++choice_offset) {
-        const vxml_cmeta_menu_choice_v1 *choice =
-            &program->menu_choices[
-                menu->first_choice + choice_offset];
-        if ((choice->dtmf.data == NULL) !=
-                (choice->dtmf.size == 0u) ||
-            (choice->speech.data == NULL) !=
-                (choice->speech.size == 0u) ||
-            (choice->dtmf.size == 0u &&
-             choice->speech.size == 0u))
-            return VXML_INVALID_STRUCTURE;
-        if (choice->speech.size != 0u)
-            required_capabilities |=
-                VXML_CMETA_COLLECT_CAP_MENU_SPEECH_EXACT;
-    }
-    *out_request = (vxml_cmeta_menu_collect_request_v1){
-        .abi_version = VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V1,
-        .struct_size = sizeof(vxml_cmeta_menu_collect_request_v1),
-        .generation = profile->collect_generation,
-        .required_capabilities = required_capabilities,
-        .choices = &program->menu_choices[menu->first_choice],
-        .choice_count = menu->choice_count
-    };
-    return VXML_OK;
-}
-
-
 static vxml_status menu_collect_request_v2_from_impl(
     const vxml_session_impl *impl,
     vxml_cmeta_menu_collect_request_v2 *out_request) {
@@ -8337,6 +8191,7 @@ static vxml_status menu_collect_request_v2_from_impl(
     program = (const vxml_cmeta_program_data *)impl->program->profile_data;
     profile = (const vxml_cmeta_session_data *)impl->profile_data;
     if (profile->active_field != VXML_CMETA_NO_INDEX ||
+        profile->active_initial != VXML_CMETA_NO_INDEX ||
         profile->active_menu == VXML_CMETA_NO_INDEX ||
         profile->active_menu >= program->menu_count ||
         program->menus == NULL ||
@@ -8539,32 +8394,6 @@ static vxml_status collect_query_end(
     return status;
 }
 
-vxml_status vxml_session_cmeta_collect_request(
-    const vxml_session *session,
-    vxml_cmeta_collect_request_v1 *out_request) {
-    const vxml_session_impl *impl = cmeta_session(session);
-    if (out_request != NULL)
-        *out_request = (vxml_cmeta_collect_request_v1){0};
-    if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    if (impl == NULL) return VXML_INVALID_CONTRACT;
-    {
-        const vxml_cmeta_program_data *program =
-            (const vxml_cmeta_program_data *)impl->program->profile_data;
-        const vxml_cmeta_session_data *profile =
-            (const vxml_cmeta_session_data *)impl->profile_data;
-        if (profile != NULL && program != NULL &&
-            profile->active_form < program->form_count &&
-            program->forms != NULL &&
-            program->forms[profile->active_form].record_utterance)
-            return VXML_UNSUPPORTED_FEATURE;
-    }
-    bool preview;
-    vxml_status status = collect_query_begin(impl, &preview);
-    if (status != VXML_OK) return status;
-    status = collect_request_from_impl(impl, out_request);
-    return collect_query_end(impl, preview, status);
-}
-
 vxml_status vxml_session_cmeta_collect_request_v2(
     const vxml_session *session,
     vxml_cmeta_collect_request_v2 *out_request) {
@@ -8578,17 +8407,6 @@ vxml_status vxml_session_cmeta_collect_request_v2(
     if (status != VXML_OK) return status;
     status = collect_request_v2_from_impl(impl, out_request);
     return collect_query_end(impl, preview, status);
-}
-
-vxml_status vxml_session_cmeta_menu_collect_request(
-    const vxml_session *session,
-    vxml_cmeta_menu_collect_request_v1 *out_request) {
-    const vxml_session_impl *impl = cmeta_session(session);
-    if (out_request != NULL)
-        *out_request = (vxml_cmeta_menu_collect_request_v1){0};
-    if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    if (impl == NULL) return VXML_INVALID_CONTRACT;
-    return menu_collect_request_from_impl(impl, out_request);
 }
 
 vxml_status vxml_session_cmeta_menu_collect_request_v2(
@@ -8635,86 +8453,40 @@ static vxml_status collect_prepare_request(
              request.required_capabilities) !=
             request.required_capabilities)
             return VXML_UNSUPPORTED_FEATURE;
-        if (!collect_adapter_has_initial(profile->collect_adapter))
+        if (profile->collect_adapter->prepare_initial == NULL)
             return VXML_UNSUPPORTED_FEATURE;
         status = profile->collect_adapter->prepare_initial(
             profile->collect_user, &request, &ticket, &provider_error);
     } else if (profile->active_menu != VXML_CMETA_NO_INDEX) {
-        const vxml_cmeta_program_data *program =
-            (const vxml_cmeta_program_data *)impl->program->profile_data;
-        const vxml_cmeta_menu_row *menu;
-        if (profile->active_menu >= program->menu_count ||
-            program->menus == NULL)
-            return VXML_INVALID_STRUCTURE;
-        menu = &program->menus[profile->active_menu];
-        if (menu->speech_policy_count != 0u ||
-            menu->grammar_count != 0u) {
-            vxml_cmeta_menu_collect_request_v2 request = {0};
-            status = menu_collect_request_v2_from_impl(impl, &request);
-            if (status != VXML_OK) return status;
-            if ((profile->collect_adapter->capabilities &
-                 request.required_capabilities) !=
-                request.required_capabilities)
-                return VXML_UNSUPPORTED_FEATURE;
-            if (!collect_adapter_has_menu_v2(profile->collect_adapter))
-                return VXML_UNSUPPORTED_FEATURE;
-            status = profile->collect_adapter->prepare_menu_v2(
-                profile->collect_user, &request, &ticket, &provider_error);
-        } else {
-            vxml_cmeta_menu_collect_request_v1 request = {0};
-            status = menu_collect_request_from_impl(impl, &request);
-            if (status != VXML_OK) return status;
-            if ((profile->collect_adapter->capabilities &
-                 request.required_capabilities) !=
-                request.required_capabilities)
-                return VXML_UNSUPPORTED_FEATURE;
-            if (!collect_adapter_has_menu(profile->collect_adapter))
-                return VXML_UNSUPPORTED_FEATURE;
-            status = profile->collect_adapter->prepare_menu(
-                profile->collect_user, &request, &ticket, &provider_error);
-        }
+        vxml_cmeta_menu_collect_request_v2 request = {0};
+        status = menu_collect_request_v2_from_impl(impl, &request);
+        if (status != VXML_OK) return status;
+        if ((profile->collect_adapter->capabilities &
+             request.required_capabilities) != request.required_capabilities ||
+            profile->collect_adapter->prepare_menu == NULL)
+            return VXML_UNSUPPORTED_FEATURE;
+        status = profile->collect_adapter->prepare_menu(
+            profile->collect_user, &request, &ticket, &provider_error);
     } else {
         const vxml_cmeta_program_data *program =
             (const vxml_cmeta_program_data *)impl->program->profile_data;
-        const vxml_cmeta_form_row *form;
+        vxml_cmeta_collect_request_v2 request = {0};
         if (profile->active_field >= program->field_count ||
             profile->active_form >= program->form_count ||
             program->fields == NULL || program->forms == NULL ||
             !collect_fixed_scalar_data(
                 program->fields[profile->active_field].field_data))
             return VXML_UNSUPPORTED_FEATURE;
-        form = &program->forms[profile->active_form];
-        if (form->record_utterance) {
-            vxml_cmeta_collect_request_v2 request = {0};
-            status = collect_request_v2_from_impl(impl, &request);
-            if (status != VXML_OK) {
-                *request_error = true;
-                return status;
-            }
-            if ((profile->collect_adapter->capabilities &
-                 request.required_capabilities) !=
-                request.required_capabilities)
-                return VXML_UNSUPPORTED_FEATURE;
-            if (!collect_adapter_has_field_v2(profile->collect_adapter))
-                return VXML_UNSUPPORTED_FEATURE;
-            status = profile->collect_adapter->prepare_v2(
-                profile->collect_user, &request, &ticket, &provider_error);
-        } else {
-            vxml_cmeta_collect_request_v1 request = {0};
-            status = collect_request_from_impl(impl, &request);
-            if (status != VXML_OK) {
-                *request_error = true;
-                return status;
-            }
-            if ((profile->collect_adapter->capabilities &
-                 request.required_capabilities) !=
-                request.required_capabilities)
-                return VXML_UNSUPPORTED_FEATURE;
-            if (profile->collect_adapter->prepare == NULL)
-                return VXML_INVALID_CONTRACT;
-            status = profile->collect_adapter->prepare(
-                profile->collect_user, &request, &ticket, &provider_error);
+        status = collect_request_v2_from_impl(impl, &request);
+        if (status != VXML_OK) {
+            *request_error = true;
+            return status;
         }
+        if ((profile->collect_adapter->capabilities &
+             request.required_capabilities) != request.required_capabilities)
+            return VXML_UNSUPPORTED_FEATURE;
+        status = profile->collect_adapter->prepare(
+            profile->collect_user, &request, &ticket, &provider_error);
     }
 
     cmeta_publish_redacted_provider_error(

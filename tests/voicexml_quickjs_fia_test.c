@@ -178,7 +178,7 @@ static void cancel_collect(void *user, uint64_t generation) {
     check_equal(generation, probe->generation);
     ++probe->cancels;
 }
-static vxml_status prepare_collect(void *user, const vxml_cmeta_collect_request_v1 *request,
+static vxml_status prepare_collect(void *user, const vxml_cmeta_collect_request_v2 *request,
     vxml_cmeta_collect_ticket_v1 *ticket, const char **error) {
     collect_probe *probe = user;
     (void)error;
@@ -194,12 +194,12 @@ static vxml_status prepare_collect(void *user, const vxml_cmeta_collect_request_
 static vxml_status prepare_initial_collect(void *user,
     const vxml_cmeta_initial_collect_request_v1 *request,
     vxml_cmeta_collect_ticket_v1 *ticket, const char **error) {
-    const vxml_cmeta_collect_request_v1 field = {
+    const vxml_cmeta_collect_request_v2 field = {
         .generation = request->generation, .grammar_src = request->grammar_src};
     return prepare_collect(user, &field, ticket, error);
 }
-static const vxml_cmeta_collect_adapter_v1 collect_adapter = {
-    .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V1, .struct_size = sizeof(collect_adapter),
+static const vxml_cmeta_collect_adapter_v2 collect_adapter = {
+    .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V2, .struct_size = sizeof(collect_adapter),
     .capabilities = VXML_CMETA_COLLECT_CAP_SRGS_XML,
     .prepare = prepare_collect, .cancel = cancel_collect};
 
@@ -399,21 +399,20 @@ spec("Internal QuickJS and CMeta FIA composition") {
             "</field></form>" VXML_END, &program), VXML_OK);
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        vxml_cmeta_collect_request_v1 request = {0};
-        vxml_cmeta_collect_request_v2 request_v2 = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         for (unsigned i = 0u; i < 2u; ++i) {
-            check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_OK);
+            check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_OK);
             check_equal(request.grammar_src.data, "digits6", request.grammar_src.size);
             check_equal(committed(&session)->other, 5);
         }
         check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
         check_equal(collect.uri, "digits6");
         check_equal(committed(&session)->other, 5);
-        check_equal(vxml_session_cmeta_collect_request_v2(&session, &request_v2), VXML_OK);
-        check_equal(request_v2.grammar_src.data, "digits6", request_v2.grammar_src.size);
+        check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_OK);
+        check_equal(request.grammar_src.data, "digits6", request.grammar_src.size);
         check_equal(vxml_session_cmeta_collect_commit(&session), VXML_OK);
         check_equal(committed(&session)->other, 6);
-        check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_OK);
         check_equal(request.grammar_src.data, "digits6", request.grammar_src.size);
         check_equal(committed(&session)->other, 6);
         check_equal(collect.commits, (size_t)1u);
@@ -474,9 +473,9 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(committed(&session)->other, 6);
-        vxml_cmeta_collect_request_v1 request = {0};
+        vxml_cmeta_collect_request_v2 request = {0};
         for (unsigned i = 0u; i < 2u; ++i) {
-            check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_OK);
+            check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_OK);
             check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
             check_equal(vxml_session_cmeta_collect_discard(&session), VXML_OK);
             check_equal(committed(&session)->other, 6);
@@ -659,8 +658,8 @@ spec("Internal QuickJS and CMeta FIA composition") {
             "</field></form>" VXML_END, &program), VXML_OK);
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        vxml_cmeta_collect_request_v1 request = {0};
-        check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_OK);
+        vxml_cmeta_collect_request_v2 request = {0};
+        check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_OK);
         check_equal(request.grammar_src.data, "digits7", request.grammar_src.size);
         check_equal(committed(&session)->other, 5);
         check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
@@ -706,8 +705,8 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_cmeta_prompt_media_prepare(&session, NULL), VXML_OK);
-        vxml_cmeta_collect_request_v1 request = {0};
-        check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_INVALID_STATE);
+        vxml_cmeta_collect_request_v2 request = {0};
+        check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_INVALID_STATE);
         check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_INVALID_STATE);
         check_equal(vxml_session_cmeta_prompt_media_commit(&session), VXML_OK);
         check_equal(committed(&session)->other, 6);
@@ -727,8 +726,8 @@ spec("Internal QuickJS and CMeta FIA composition") {
             "</field></form>" VXML_END, &program), VXML_OK);
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        vxml_cmeta_collect_request_v1 request = {0};
-        check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_SEMANTIC_ERROR);
+        vxml_cmeta_collect_request_v2 request = {0};
+        check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_SEMANTIC_ERROR);
         check_equal(committed(&session)->other, 5);
         check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_SEMANTIC_ERROR);
         check_equal(exit_value(&session).data.sint, (int64_t)5);
@@ -753,7 +752,7 @@ spec("Internal QuickJS and CMeta FIA composition") {
     it("stages form-level initial grammar expressions and retains their admitted URI") {
         attach_media(&options, &prompt, &collect);
         /* Session borrows this table through after_each teardown. */
-        static vxml_cmeta_collect_adapter_v1 adapter;
+        static vxml_cmeta_collect_adapter_v2 adapter;
         adapter = collect_adapter;
         adapter.capabilities |= VXML_CMETA_COLLECT_CAP_INITIAL_MULTI;
         adapter.prepare_initial = prepare_initial_collect;
@@ -802,8 +801,8 @@ spec("Internal QuickJS and CMeta FIA composition") {
             check_equal(compile(sources[i], &program), VXML_OK);
             check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
             check_equal(vxml_session_start(&session), VXML_OK);
-            vxml_cmeta_collect_request_v1 request = {0};
-            check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_SEMANTIC_ERROR);
+            vxml_cmeta_collect_request_v2 request = {0};
+            check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_SEMANTIC_ERROR);
             check_null(request.grammar_src.data);
             check_equal(committed(&session)->other, 5);
             check_equal(collect.prepares, (size_t)0u);
@@ -814,7 +813,7 @@ spec("Internal QuickJS and CMeta FIA composition") {
     it("rolls back grammar effects when the provider lacks the required capability") {
         attach_media(&options, &prompt, &collect);
         /* Session borrows this table through after_each teardown. */
-        static vxml_cmeta_collect_adapter_v1 adapter;
+        static vxml_cmeta_collect_adapter_v2 adapter;
         adapter = collect_adapter;
         adapter.capabilities = 0u;
         options.collect = &adapter;
@@ -880,8 +879,8 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(initialized, VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         const vxml_cmeta_session_data *runtime = ((vxml_session_impl *)session.impl)->profile_data;
-        vxml_cmeta_collect_request_v1 request = {0};
-        check_equal(vxml_session_cmeta_collect_request(&session, &request), VXML_OK);
+        vxml_cmeta_collect_request_v2 request = {0};
+        check_equal(vxml_session_cmeta_collect_request_v2(&session, &request), VXML_OK);
         check_equal(request.grammar_src.data, "application:grammar", request.grammar_src.size);
         check_equal(((const fia_owned_root *)runtime->committed_root.storage)->text, "application");
         check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
@@ -2070,7 +2069,7 @@ spec("External scripts inside the QuickJS FIA transaction") {
         attach_media(&options, &prompt, &collect);
         script.status = VXML_SCRIPT_RESOURCE_PROVIDER_ERROR;
         /* Session borrows this table through after_each teardown. */
-        static vxml_cmeta_collect_adapter_v1 adapter;
+        static vxml_cmeta_collect_adapter_v2 adapter;
         adapter = collect_adapter;
         adapter.capabilities |= VXML_CMETA_COLLECT_CAP_INITIAL_MULTI;
         adapter.prepare_initial = prepare_initial_collect;

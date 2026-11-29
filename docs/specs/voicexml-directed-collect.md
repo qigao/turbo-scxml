@@ -60,7 +60,7 @@ The host explicitly drives provider admission:
 
 ```text
 vxml_session_start()
-    -> vxml_session_cmeta_collect_request()
+    -> vxml_session_cmeta_collect_request_v2()
     -> vxml_session_cmeta_collect_prepare()
          provider reservation only
     -> vxml_session_cmeta_collect_commit()
@@ -68,7 +68,8 @@ vxml_session_start()
        vxml_session_cmeta_collect_discard()
 ```
 
-The adapter is a borrowed versioned C contract. Capability mismatch is checked
+The exact V2 adapter is a borrowed C contract. The complete FIELD request
+includes explicit recorded-utterance policy, even when capture is disabled. Capability mismatch is checked
 before `prepare()` and therefore cannot publish a provider reservation.
 
 A successful provider prepare returns a no-fail commit/discard ticket. The

@@ -27,13 +27,10 @@ traverse the array using `sizeof(vxml_cmeta_menu_choice_v1)`.
 
 ## Collect ABI
 
-The historical `vxml_cmeta_collect_request_v1` is unchanged byte-for-byte.
-This matters because it is also a caller-owned output object; growing it would
-let a new library overwrite an old caller's smaller allocation.
-
-Menus instead use `vxml_cmeta_menu_collect_request_v1` and an append-only
-`prepare_menu` callback at the end of `vxml_cmeta_collect_adapter_v1`.
-Historical adapters remain valid through the old `cancel` prefix.
+The complete `vxml_cmeta_menu_collect_request_v2` covers DTMF, exact
+and approximate generated speech, and external grammar references.
+The exact `vxml_cmeta_collect_adapter_v2` has one typed `prepare_menu`
+callback for every menu. FIELD and INITIAL remain distinct request types.
 
 A menu request always requires `VXML_CMETA_COLLECT_CAP_MENU_CHOICE`. If any
 choice carries an automatically generated exact speech phrase, the request also
@@ -76,10 +73,9 @@ The static profile accepts exactly one literal `choice@event` or
   view and is bounded by `max_menu_choice_bytes`;
 - `accept="exact"` is supported at menu or choice scope; choice scope
   overrides the menu setting;
-- `accept="approximate"` fails closed because equivalent subphrase grammars
-  may be language/platform dependent and require a future explicit capability;
-- explicit child `<grammar>`, dynamic targets, and messages remain deferred
-  rather than approximated;
+- `accept="approximate"` requires the explicit approximate-speech capability;
+- external grammar references require the explicit grammar capability;
+  dynamic targets and messages remain deferred rather than approximated;
 - literal next targets have an independent `max_menu_target_bytes` bound;
   event-only menus do not require that bound;
 - a local `#fragment` must name one valid dialog NCName.
@@ -119,10 +115,8 @@ Pure DTMF menus do not require the speech capability. A menu with at least one
 non-empty `speech` view requires
 `VXML_CMETA_COLLECT_CAP_MENU_SPEECH_EXACT` in addition to MENU_CHOICE.
 
-Approximate matching is deliberately not expanded in core. VoiceXML permits
-platform/language-dependent approximate grammar generation, so a future
-profile must make that capability and per-choice acceptance mode explicit
-without changing the stable choice-array stride.
+Approximate matching is not expanded in core. The provider owns the
+platform/language-dependent approximation policy and advertises its capability.
 
 
 ## V2 speech policy and explicit grammar
@@ -146,22 +140,10 @@ speech_policy[] = { choice_index, APPROXIMATE }
 grammar_ref[]   = { choice_index, media_type, src }
 ```
 
-Absence of a speech-policy row means exact generated speech. This keeps
-exact-only menus on the V1 provider path.
+Absence of a speech-policy row means exact generated speech. Every menu
+uses one complete request and one `prepare_menu` callback.
 
-A menu uses `prepare_menu_v2` only when at least one V2 row exists:
-
-```text
-DTMF / exact generated speech only
-    -> prepare_menu(V1)
-
-approximate generated speech
-or explicit external grammar
-    -> prepare_menu_v2(V2)
-```
-
-The runtime checks required capabilities before invoking either provider
-callback:
+The runtime checks the required capabilities before calling the provider:
 
 - `VXML_CMETA_COLLECT_CAP_MENU_SPEECH_EXACT`
 - `VXML_CMETA_COLLECT_CAP_MENU_SPEECH_APPROXIMATE`
@@ -175,6 +157,5 @@ The first explicit grammar profile accepts only external
 automatic generated speech for that choice. URI acquisition remains outside
 CMeta; no network dependency enters VoiceXML core.
 
-V1 request/choice/adapter prefixes remain byte-for-byte compatible. V2 request
-objects are separate caller-owned structs, and V2 metadata is represented only
-through side tables.
+The choice array remains fixed stride. All providers use the exact current
+adapter and request layout, with speech-policy and grammar side tables.
