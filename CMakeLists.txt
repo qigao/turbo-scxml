@@ -694,7 +694,7 @@ if(TURBOSCXML_ENABLE_COMPONENT)
     FILES include/scxml/component.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scxml)
   install(
-    FILES include/voicexml/component_resource.h
+    FILES include/voicexml/component_resource.h include/voicexml/provider.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/voicexml)
 endif()
 if(TURBOSCXML_ENABLE_HOST)
