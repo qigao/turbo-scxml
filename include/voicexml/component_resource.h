@@ -3,6 +3,7 @@
 
 #include <scxml/component.h>
 #include <voicexml/resource.h>
+#include <voicexml/script_resource.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,6 +25,18 @@ extern "C" {
  * calls with adapter operations or copy a live lease.
  */
 const vxml_dialog_document_adapter_v1 *vxml_component_document_adapter(void);
+
+/**
+ * Borrow a dedicated, live text Resource binding as the script adapter user.
+ * The canonical provider supplies decoded UTF-8 text. Only UTF-8 (ASCII
+ * case-insensitive) is admitted; the ScriptResource resolver owns URI
+ * normalization. No script cache, transcoding or execution is introduced.
+ *
+ * Keep the binding and scope live until all script leases are closed and
+ * borrowing sessions/adapters are retired. Do not share one active binding
+ * between document acquisition and script acquisition.
+ */
+const vxml_script_resource_adapter_v1 *vxml_component_script_adapter(void);
 
 #ifdef __cplusplus
 }

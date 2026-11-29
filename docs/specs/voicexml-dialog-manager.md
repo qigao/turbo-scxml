@@ -133,6 +133,21 @@ Component provider. Use the existing transport-specific adapter for
 any unsupported fetch policy. No duplicate provider registry or actor
 is introduced.
 
+### Component script adapter
+
+The same header and Component target expose
+`vxml_component_script_adapter()`. Bind a dedicated text Resource
+Provider for script acquisition and pass that binding as the adapter user
+to the existing `vxml_script_resource_acquire()` and
+`vxml_script_resource_close()` API in `TurboSCXML::VoiceXMLScriptResource`.
+The resolver owns URI normalization and the existing script resource
+layer rejects fragments. Only UTF-8 is admitted. The Component adapter
+maps resource bounds and invalid data to the existing script status
+domain, retains exactly one active lease, and introduces no script
+cache or interpreter. Retire script borrowers and close their leases
+before destroying the binding or releasing its scope. QuickJS execution
+and its configured limits remain with the existing language runtime.
+
 ## Progress
 
 `run_ready()` performs the expensive/fallible work:

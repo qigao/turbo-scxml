@@ -281,6 +281,7 @@ if(TURBOSCXML_ENABLE_COMPONENT)
     voicexml_component_dialog_test
     voicexml_component_dialog_test.c
     LIBS TurboSCXML::Component TurboSCXML::VoiceXMLDialogManager
+      TurboSCXML::VoiceXMLScriptResource
     DEFINITIONS
       VOICE_RESOURCE_DSO_ONE="$<TARGET_FILE:voicexml_component_resource_dso_1>"
       VOICE_RESOURCE_DSO_TWO="$<TARGET_FILE:voicexml_component_resource_dso_2>")

@@ -28,6 +28,8 @@ typedef struct voice_resource_state {
     int anchor;
     const char *uri;
     size_t uri_size;
+    const char *body;
+    size_t body_size;
     size_t open_count;
     size_t close_count;
     size_t outstanding;
@@ -73,13 +75,15 @@ static scxml_resource_status voice_resource_open(
     if (state == NULL || uri == NULL || out == NULL ||
         uri_size != state->uri_size ||
         memcmp(uri, state->uri, uri_size) != 0 ||
-        sizeof(voice_document) - 1u > max_bytes || state->outstanding != 0u)
+        state->outstanding != 0u)
         return SCXML_RESOURCE_FAILED;
+    if (state->body_size > max_bytes)
+        return SCXML_RESOURCE_LIMIT_EXCEEDED;
     ++state->open_count;
     ++state->outstanding;
     *out = (scxml_text_resource){
-        .data = voice_document,
-        .size = sizeof(voice_document) - 1u,
+        .data = state->body,
+        .size = state->body_size,
         .lease = state
     };
     return SCXML_RESOURCE_OK;
@@ -138,6 +142,8 @@ static void voice_resource_init(
     state->anchor = anchor;
     state->uri = uri;
     state->uri_size = strlen(uri);
+    state->body = voice_document;
+    state->body_size = sizeof(voice_document) - 1u;
     state->interfaces = (cmeta_object_interface_provider){
         sizeof(cmeta_object_interface_provider),
         state, voice_component_project
@@ -1006,7 +1012,7 @@ spec("VoiceXML/CCXML Component resource generation") {
 
         check_equal(scxml_component_text_resource_provider_open(
             &binding, source, sizeof(source) - 1u, sizeof(voice_document) - 2u,
-            &data, &size), SCXML_RESOURCE_FAILED);
+            &data, &size), SCXML_RESOURCE_LIMIT_EXCEEDED);
         check_null(data);
         check_equal(size, (size_t)0u);
         check_equal(state.open_count, (size_t)0u);
@@ -1135,6 +1141,132 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_OK);
         check_equal(salts_service_host_runtime_close(&runtime, &previous),
                     SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generation.generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
+    }
+
+    it("resolves and leases Component script text without caching or executing it") {
+        static const char base[] = "https://voice.example/app/root.vxml";
+        static const char uri[] = "https://voice.example/app/scripts/dialog.js";
+        static const char relative[] = "scripts/dialog.js";
+        static const char body[] = "var result = 42;";
+        voice_resource_state state = {0};
+        voice_generation generation = {0};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_component_scope scope = {0};
+        scxml_component_text_resource_provider document_binding = {0};
+        scxml_component_text_resource_provider script_binding = {0};
+        vxml_document_store resolver = {0};
+        vxml_script_request_v1 request = VXML_SCRIPT_REQUEST_V1_INIT;
+        vxml_script_source first = {0}, rejected = {0}, second = {0};
+        const vxml_script_resource_adapter_v1 *scripts =
+            vxml_component_script_adapter();
+        const vxml_document_store_config_v1 store_config = {
+            .abi_version = VXML_DOCUMENT_STORE_CONFIG_ABI_V1,
+            .struct_size = sizeof(vxml_document_store_config_v1),
+            .application_uri = base,
+            .application_uri_size = sizeof(base) - 1u,
+            .capacity = 1u,
+            .max_uri_bytes = 255u,
+            .max_document_bytes = 1024u,
+            .max_cache_bytes = 4096u,
+            .voice_limits = vxml_default_limits(),
+            .documents = vxml_component_document_adapter(),
+            .document_user = &document_binding
+        };
+
+        voice_resource_init(&state, 100, uri);
+        state.body = body;
+        state.body_size = sizeof(body) - 1u;
+        check_equal(voice_generation_build(&generation, &state, UINT64_C(72)),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &generation.generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(scxml_component_scope_acquire(&scope, &runtime), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_text_resource_provider_bind(
+            &document_binding, &scope, VOICE_STATIC_COMPONENT, UINT64_C(0)),
+            SCXML_COMPONENT_OK);
+        check_equal(scxml_component_text_resource_provider_bind(
+            &script_binding, &scope, VOICE_STATIC_COMPONENT, UINT64_C(0)),
+            SCXML_COMPONENT_OK);
+        check_equal(scope.binding_count, (size_t)2u);
+        check_equal(vxml_document_store_init(&resolver, &store_config), VXML_DOCUMENT_STORE_OK);
+
+        request.base_document_uri = base;
+        request.base_document_uri_size = sizeof(base) - 1u;
+        request.reference = relative;
+        request.reference_size = sizeof(relative) - 1u;
+        request.max_uri_bytes = 255u;
+        request.max_source_bytes = sizeof(body) - 1u;
+        request.charset = "latin1";
+        request.charset_size = sizeof("latin1") - 1u;
+        check_equal(vxml_script_resource_acquire(
+            &resolver, scripts, &script_binding, &request, &rejected),
+            VXML_SCRIPT_RESOURCE_UNSUPPORTED_CHARSET);
+        check_null(rejected.lease);
+        check_equal(scripts->open(
+            &script_binding, uri, sizeof(uri) - 1u,
+            "latin1", sizeof("latin1") - 1u, sizeof(body), &rejected),
+            VXML_SCRIPT_RESOURCE_UNSUPPORTED_CHARSET);
+        check_null(rejected.lease);
+        request.charset = "utf-8";
+        request.charset_size = sizeof("utf-8") - 1u;
+        request.max_source_bytes = sizeof(body) - 2u;
+        check_equal(vxml_script_resource_acquire(
+            &resolver, scripts, &script_binding, &request, &rejected),
+            VXML_SCRIPT_RESOURCE_LIMIT_EXCEEDED);
+        check_null(rejected.lease);
+        check_equal(state.open_count, (size_t)0u);
+
+        request.max_source_bytes = sizeof(body) - 1u;
+        check_equal(vxml_script_resource_acquire(
+            &resolver, scripts, &script_binding, &request, &first),
+            VXML_SCRIPT_RESOURCE_OK);
+        check_not_null(first.lease);
+        check_equal(first.size, sizeof(body) - 1u);
+        check_true(memcmp(first.data, body, first.size) == 0);
+        check_equal(state.open_count, (size_t)1u);
+        check_equal(state.close_count, (size_t)0u);
+        check_equal(vxml_script_resource_acquire(
+            &resolver, scripts, &script_binding, &request, &rejected),
+            VXML_SCRIPT_RESOURCE_PROVIDER_ERROR);
+        check_null(rejected.lease);
+        check_equal(scxml_component_text_resource_provider_destroy(&script_binding),
+                    SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_BUSY);
+        check_equal(vxml_script_resource_close(scripts, &script_binding, &first),
+                    VXML_SCRIPT_RESOURCE_OK);
+        check_null(first.lease);
+        check_equal(vxml_script_resource_close(scripts, &script_binding, &first),
+                    VXML_SCRIPT_RESOURCE_OK);
+        check_equal(state.close_count, (size_t)1u);
+
+        /* The same URI is acquired again, not returned by a second cache. */
+        request.charset = NULL;
+        request.charset_size = 0u;
+        check_equal(vxml_script_resource_acquire(
+            &resolver, scripts, &script_binding, &request, &second),
+            VXML_SCRIPT_RESOURCE_OK);
+        check_equal(state.open_count, (size_t)2u);
+        check_equal(salts_service_host_runtime_close(&runtime, &previous),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generation.generation),
+                    SALTS_SERVICE_HOST_BUSY);
+        check_true(memcmp(second.data, body, second.size) == 0);
+        check_equal(vxml_script_resource_close(scripts, &script_binding, &second),
+                    VXML_SCRIPT_RESOURCE_OK);
+        check_equal(state.close_count, (size_t)2u);
+        check_equal(state.outstanding, (size_t)0u);
+        check_equal(vxml_document_store_destroy(&resolver), VXML_DOCUMENT_STORE_OK);
+        check_equal(scxml_component_text_resource_provider_destroy(&document_binding),
+                    SCXML_COMPONENT_OK);
+        check_equal(scxml_component_text_resource_provider_destroy(&script_binding),
+                    SCXML_COMPONENT_OK);
+        check_equal(scope.binding_count, (size_t)0u);
+        check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_OK);
         check_equal(salts_service_host_generation_drain(&runtime, &generation.generation),
                     SALTS_SERVICE_HOST_OK);
         check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
