@@ -40,7 +40,7 @@ The existing dynamic-string mechanism used by `createcall` and `redirect`
 also owns dialog source expressions; no new evaluator or public ABI is added.
 The Program owns the decoded source text under `max_name_bytes`. Each Session
 compiles one handle per dynamic action and destroys it on admission rollback
-or final destruction. Literal sources still accept the legacy datamodel prefix.
+or final destruction. Literal sources do not require expression callbacks.
 
 Dispatch is synchronous and single-owner. Each execution evaluates the source
 against the current datamodel (including staged foreach scope). The returned
@@ -53,7 +53,7 @@ Provider refusal and ID writeback failure keep the existing rollback protocol.
 
 This extends the supported typed subset of the standard's `src` expression.
 Applications may migrate individual literal sources to typed paths; reverting
-to literals restores compatibility with older runtimes. Arbitrary ECMAScript
+to literals removes the requirement for expression callbacks. Arbitrary ECMAScript
 and string coercion remain outside this profile.
 
 ## Provider contract
@@ -75,7 +75,7 @@ setup, resource limits, and asynchronous `dialog.prepared`,
 
 ## Datamodel and transaction contract
 
-Session initialization requires the existing write-capable datamodel prefix
+Session initialization requires write callbacks in the exact current datamodel table
 and validates `dialogid` once. Dispatch prepares the provider reservation and
 then stages its returned ID through `prepare_assign_string`. It swaps the two
 tickets so the ID write commits before provider publication. Any refusal,
@@ -100,7 +100,6 @@ compatibility, real CMeta lifecycle behavior, and the supported build/install
 matrix.
 
 Dynamic sources add executable witnesses in `ccxml_program_test` (entity
-decoding and exact storage limits), `ccxml_session_test` (reevaluation, legacy
-prefix admission, handle cleanup, invalid results and rollback), and
+decoding and exact storage limits), `ccxml_session_test` (reevaluation, exact layout admission, handle cleanup, invalid results and rollback), and
 `ccxml_cmeta_test` (root state changes and staged foreach iteration). The
 DialogManager integration also runs direct start with a dynamic source.

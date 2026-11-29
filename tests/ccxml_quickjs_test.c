@@ -430,6 +430,10 @@ spec("CCXML QuickJS-NG expression adapter") {
     it("evaluates JavaScript concatenation against current state and event fields") {
         static const char source[] = "id + '/' + (count + 1) + '/' + event$.connectionid + '.vxml'";
         ccxml_string_view value = {0};
+        config.struct_size = sizeof(config) + 1u;
+        check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_INVALID_ARGUMENT);
+        check_null(owner.impl);
+        config.struct_size = sizeof(config);
         check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
         check_equal(adapter->compile_string_expression(&owner, source, sizeof(source)-1u,
             &expression, &error), SCXML_ADAPTER_ACCEPTED);

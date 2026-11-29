@@ -300,7 +300,7 @@ ccxml_status ccxml_quickjs_datamodel_init(ccxml_quickjs_datamodel *datamodel,
     const cmeta_data_struct_shape *shape;
     if (datamodel == NULL || datamodel->impl != NULL || config == NULL ||
         config->abi_version != CCXML_QUICKJS_DATAMODEL_CONFIG_ABI_V1 ||
-        config->struct_size < sizeof(*config) || config->max_expressions == 0u)
+        config->struct_size != sizeof(*config) || config->max_expressions == 0u)
         return CCXML_INVALID_ARGUMENT;
     limits = (quickjs_sandbox_options){
         .max_source_bytes = config->max_expression_bytes,

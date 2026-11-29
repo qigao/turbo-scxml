@@ -35,8 +35,7 @@ It remains valid through the immediately following telephony prepare call;
 the provider must copy bytes it retains. The core never treats the location or
 expression source text as a conference identifier.
 
-The existing writeback prefix remains valid for create-conference-only
-programs after the table grows. The CMeta implementation resolves readable
+Create-conference-only programs may omit unused read callbacks. The CMeta implementation resolves readable
 string fields through the configured bounded root and returns a view obtained
 through CMeta buffer operations without allocating or mutating state.
 

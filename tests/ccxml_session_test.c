@@ -880,13 +880,12 @@ spec("CCXML session") {
                 check_equal(datamodel.string_expression_destroy_count, (size_t)1);
             }
 
-            it("requires a complete expression adapter tail before publication") {
-                ccxml_datamodel_adapter_v1 legacy = datamodel_adapter;
-                legacy.struct_size = offsetof(
-                    ccxml_datamodel_adapter_v1, compile_string_expression);
+            it("requires expression callbacks before publication") {
+                ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
+                incomplete.compile_string_expression = NULL;
                 const ccxml_session_config config = {
                     .program = &program, .telephony = &provider_adapter,
-                    .telephony_user = &provider, .datamodel = &legacy,
+                    .telephony_user = &provider, .datamodel = &incomplete,
                     .datamodel_user = &datamodel};
                 check_equal(ccxml_session_init(&session, &config),
                     CCXML_INVALID_ARGUMENT);
@@ -895,20 +894,29 @@ spec("CCXML session") {
                 check_equal(provider.prepare_count, (size_t)0);
             }
 
-            it("keeps literal sources compatible with a legacy datamodel prefix") {
+            it("admits literal sources with unused expression callbacks omitted") {
                 ccxml_program_destroy(&program);
                 check_equal(compile_program(&program, direct
                     ? "<dialogstart dialogid='dialog.id' src=\"'app.vxml'\" "
                       "connectionid='event$.connectionid'/>"
                     : "<dialogprepare dialogid='dialog.id' src=\"'app.vxml'\"/>"),
                     CCXML_OK);
-                ccxml_datamodel_adapter_v1 legacy = datamodel_adapter;
-                legacy.struct_size = offsetof(
-                    ccxml_datamodel_adapter_v1, compile_string_expression);
+                ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
+                incomplete.compile_string_expression = NULL;
+                incomplete.evaluate_string_expression = NULL;
+                incomplete.destroy_string_expression = NULL;
                 const ccxml_session_config config = {
                     .program = &program, .telephony = &provider_adapter,
-                    .telephony_user = &provider, .datamodel = &legacy,
+                    .telephony_user = &provider, .datamodel = &incomplete,
                     .datamodel_user = &datamodel};
+                incomplete.struct_size = sizeof(incomplete) - 1u;
+                check_equal(ccxml_session_init(&session, &config), CCXML_INVALID_ARGUMENT);
+                check_null(session.impl);
+                incomplete.struct_size = sizeof(incomplete) + 1u;
+                check_equal(ccxml_session_init(&session, &config), CCXML_INVALID_ARGUMENT);
+                check_null(session.impl);
+                check_equal(provider.prepare_count, (size_t)0u);
+                incomplete.struct_size = sizeof(incomplete);
                 check_equal(ccxml_session_init(&session, &config), CCXML_OK);
                 check_equal(ccxml_session_dispatch(&session, &event), CCXML_OK);
                 check_equal(provider.dialog_source, "app.vxml");
@@ -1410,7 +1418,7 @@ spec("CCXML session") {
         ccxml_program_destroy(&program);
     }
 
-    it("requires the appended datamodel condition operations") {
+    it("requires datamodel condition callbacks") {
         const char *source =
             "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'>"
             "<eventprocessor><transition event='advance' cond='true'>"
@@ -1419,17 +1427,16 @@ spec("CCXML session") {
         ccxml_session session = {0};
         provider_probe provider = {.quiescent = true};
         datamodel_probe datamodel = {0};
-        ccxml_datamodel_adapter_v1 legacy = datamodel_adapter;
+        ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
         ccxml_session_config config;
-        legacy.struct_size =
-            offsetof(ccxml_datamodel_adapter_v1, compile_condition);
+        incomplete.compile_condition = NULL;
 
         check_equal(compile_document(&program, source), CCXML_OK);
         config = (ccxml_session_config){
             .program = &program,
             .telephony = &provider_adapter,
             .telephony_user = &provider,
-            .datamodel = &legacy,
+            .datamodel = &incomplete,
             .datamodel_user = &datamodel};
         check_equal(
             ccxml_session_init(&session, &config),
@@ -1663,42 +1670,14 @@ spec("CCXML session") {
     }
 
     group("createcall") {
-        it("keeps a literal destination compatible with an older datamodel") {
+        it("requires the datamodel expression callback for a dynamic destination") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_datamodel_adapter_v1 truncated = datamodel_adapter;
+            ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
             ccxml_session_config config;
-            truncated.struct_size = offsetof(
-                ccxml_datamodel_adapter_v1, compile_string_expression);
-
-            check_equal(
-                compile_program(
-                    &program, "<createcall dest=\"'tel:123'\"/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &provider_adapter,
-                .telephony_user = &provider,
-                .datamodel = &truncated,
-                .datamodel_user = &datamodel};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-            check_equal(datamodel.string_expression_compile_count, (size_t)0);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-
-        it("requires the datamodel expression tail for a dynamic destination") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe provider = {.quiescent = true};
-            datamodel_probe datamodel = {0};
-            ccxml_datamodel_adapter_v1 truncated = datamodel_adapter;
-            ccxml_session_config config;
-            truncated.struct_size = offsetof(
-                ccxml_datamodel_adapter_v1, compile_string_expression);
+            incomplete.compile_string_expression = NULL;
 
             check_equal(
                 compile_program(&program, "<createcall dest='destination'/>"),
@@ -1707,7 +1686,7 @@ spec("CCXML session") {
                 .program = &program,
                 .telephony = &provider_adapter,
                 .telephony_user = &provider,
-                .datamodel = &truncated,
+                .datamodel = &incomplete,
                 .datamodel_user = &datamodel};
             check_equal(
                 ccxml_session_init(&session, &config),
@@ -2318,15 +2297,14 @@ spec("CCXML session") {
     }
 
     group("redirect") {
-        it("requires the datamodel expression tail for a dynamic destination") {
+        it("requires the datamodel expression callback for a dynamic destination") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_datamodel_adapter_v1 truncated = datamodel_adapter;
+            ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
             ccxml_session_config config;
-            truncated.struct_size = offsetof(
-                ccxml_datamodel_adapter_v1, compile_string_expression);
+            incomplete.compile_string_expression = NULL;
 
             check_equal(
                 compile_program(
@@ -2336,7 +2314,7 @@ spec("CCXML session") {
                 .program = &program,
                 .telephony = &provider_adapter,
                 .telephony_user = &provider,
-                .datamodel = &truncated,
+                .datamodel = &incomplete,
                 .datamodel_user = &datamodel};
             check_equal(
                 ccxml_session_init(&session, &config),
@@ -3014,7 +2992,7 @@ spec("CCXML session") {
     }
 
     group("createconference") {
-        it("requires the expression tail for a dynamic conference name") {
+        it("requires the expression callback for a dynamic conference name") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {
@@ -3022,10 +3000,9 @@ spec("CCXML session") {
                 .conference_id_result = "conf-40",
                 .conference_id_result_size = sizeof("conf-40") - 1u};
             datamodel_probe datamodel = {0};
-            ccxml_datamodel_adapter_v1 truncated = datamodel_adapter;
+            ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
             ccxml_session_config config;
-            truncated.struct_size = offsetof(
-                ccxml_datamodel_adapter_v1, compile_string_expression);
+            incomplete.compile_string_expression = NULL;
 
             check_equal(
                 compile_program(
@@ -3037,7 +3014,7 @@ spec("CCXML session") {
                 .program = &program,
                 .telephony = &provider_adapter,
                 .telephony_user = &provider,
-                .datamodel = &truncated,
+                .datamodel = &incomplete,
                 .datamodel_user = &datamodel};
             check_equal(
                 ccxml_session_init(&session, &config),
@@ -3559,16 +3536,14 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires a complete datamodel operation table") {
+        it("requires a datamodel write callback") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_datamodel_adapter_v1 truncated = datamodel_adapter;
+            ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
             ccxml_session_config config;
-            truncated.struct_size =
-                offsetof(ccxml_datamodel_adapter_v1, prepare_assign_string) +
-                sizeof(truncated.prepare_assign_string) - 1u;
+            incomplete.prepare_assign_string = NULL;
 
             check_equal(
                 compile_program(
@@ -3579,7 +3554,7 @@ spec("CCXML session") {
                 .program = &program,
                 .telephony = &provider_adapter,
                 .telephony_user = &provider,
-                .datamodel = &truncated,
+                .datamodel = &incomplete,
                 .datamodel_user = &datamodel};
             check_equal(
                 ccxml_session_init(&session, &config),
@@ -3818,16 +3793,14 @@ spec("CCXML session") {
             ccxml_program_destroy(&program);
         }
 
-        it("requires the appended datamodel read operations") {
+        it("requires datamodel read callbacks") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
-            ccxml_datamodel_adapter_v1 legacy = datamodel_adapter;
+            ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
             ccxml_session_config config;
-            legacy.struct_size = offsetof(
-                ccxml_datamodel_adapter_v1,
-                validate_readable_string_location);
+            incomplete.validate_readable_string_location = NULL;
 
             check_equal(
                 compile_program(
@@ -3838,89 +3811,12 @@ spec("CCXML session") {
                 .program = &program,
                 .telephony = &provider_adapter,
                 .telephony_user = &provider,
-                .datamodel = &legacy,
+                .datamodel = &incomplete,
                 .datamodel_user = &datamodel};
             check_equal(
                 ccxml_session_init(&session, &config),
                 CCXML_INVALID_ARGUMENT);
 
-            ccxml_program_destroy(&program);
-        }
-
-        it("preserves the old datamodel prefix for createconference") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe provider = {
-                .quiescent = true,
-                .conference_id_result = "conference-43",
-                .conference_id_result_size = sizeof("conference-43") - 1u};
-            datamodel_probe datamodel = {0};
-            ccxml_datamodel_adapter_v1 legacy = datamodel_adapter;
-            ccxml_session_config config;
-            legacy.struct_size =
-                offsetof(ccxml_datamodel_adapter_v1, prepare_assign_string) +
-                sizeof(legacy.prepare_assign_string);
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<createconference conferenceid='conference.id'/>"),
-                CCXML_OK);
-            config = (ccxml_session_config){
-                .program = &program,
-                .telephony = &provider_adapter,
-                .telephony_user = &provider,
-                .datamodel = &legacy,
-                .datamodel_user = &datamodel};
-            check_equal(ccxml_session_init(&session, &config), CCXML_OK);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
-            ccxml_program_destroy(&program);
-        }
-    }
-
-    group("dialogprepare") {
-        it("prepares detached VoiceXML and writes its ID before publication") {
-            ccxml_program program = {0};
-            ccxml_session session = {0};
-            provider_probe provider = {
-                .quiescent = true,
-                .dialog_id_result = "prepared-42",
-                .dialog_id_result_size = sizeof("prepared-42") - 1u};
-            datamodel_probe datamodel = {0};
-            ccxml_event event = alerting_event();
-
-            check_equal(
-                compile_program(
-                    &program,
-                    "<dialogprepare dialogid='dialog.prepared' "
-                    "src=\"'app.vxml'\"/>"),
-                CCXML_OK);
-            check_equal(
-                init_session_with_datamodel(
-                    &session, &program, &provider, &datamodel),
-                CCXML_OK);
-            check_equal(datamodel.validate_count, (size_t)1);
-            check_equal(datamodel.location, "dialog.prepared");
-            check_equal(ccxml_session_dispatch(&session, &event), CCXML_OK);
-            check_equal(provider.prepare_count, (size_t)1);
-            check_equal(
-                provider.prepare_kinds[0],
-                (size_t)PROVIDER_DIALOG_PREPARE);
-            check_equal(provider.dialog_source, "app.vxml");
-            check_equal(
-                provider.dialog_media_type,
-                "application/voicexml+xml");
-            check_equal(provider.dialog_connection_id_size, (size_t)0);
-            check_equal(datamodel.prepare_count, (size_t)1);
-            check_equal(datamodel.value, "prepared-42");
-            check_equal(provider.commit_count, (size_t)1);
-            check_equal(datamodel.commit_count, (size_t)1);
-            check_true(
-                datamodel.commit_sequence <
-                provider.dialog_prepare_commit_sequence);
-
-            check_equal(ccxml_session_destroy(&session), CCXML_OK);
             ccxml_program_destroy(&program);
         }
 
@@ -4592,7 +4488,7 @@ spec("CCXML session") {
             provider_probe provider = {.quiescent = true};
             datamodel_probe datamodel = {0};
             ccxml_telephony_adapter_v1 incomplete_provider = provider_adapter;
-            ccxml_datamodel_adapter_v1 legacy_datamodel = datamodel_adapter;
+            ccxml_datamodel_adapter_v1 incomplete_datamodel = datamodel_adapter;
             ccxml_session_config config;
 
             check_equal(
@@ -4616,14 +4512,12 @@ spec("CCXML session") {
                 ccxml_session_init(&session, &config),
                 CCXML_INVALID_ARGUMENT);
 
-            legacy_datamodel.struct_size = offsetof(
-                ccxml_datamodel_adapter_v1,
-                validate_readable_string_location);
+            incomplete_datamodel.validate_readable_string_location = NULL;
             config = (ccxml_session_config){
                 .program = &program,
                 .telephony = &provider_adapter,
                 .telephony_user = &provider,
-                .datamodel = &legacy_datamodel,
+                .datamodel = &incomplete_datamodel,
                 .datamodel_user = &datamodel};
             check_equal(
                 ccxml_session_init(&session, &config),

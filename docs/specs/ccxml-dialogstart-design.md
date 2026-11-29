@@ -54,7 +54,7 @@ delivery.
 
 ## Datamodel and transaction contract
 
-Session initialization requires the existing write-capable datamodel prefix
+Session initialization requires write callbacks in the exact current datamodel table
 and validates `dialogid` once. Dispatch rejects a missing, empty, or
 NUL-containing current event connection ID before provider prepare.
 It also performs this check before evaluating a dynamic source. Dynamic
@@ -85,6 +85,6 @@ callback compatibility, CMeta end-to-end writeback, and the supported
 build/install matrix.
 
 The dynamic-source variants additionally cover connection validation before
-evaluation, current CMeta root and foreach values, legacy literal admission,
+evaluation, current CMeta root and foreach values, literal admission without expression callbacks,
 expression-handle cleanup, and transactional rollback. The real DialogManager
 integration runs both literal and dynamic sources under Event backpressure.
