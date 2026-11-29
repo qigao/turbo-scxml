@@ -236,6 +236,43 @@ static const vxml_dialog_document_adapter_v1 voice_documents = {
     .close = voice_document_close
 };
 
+/* Production Component binding used by a normal VoiceXML document adapter.
+ * The adapter maps media admission and status; the binding owns the lease. */
+static vxml_dialog_manager_status voice_scoped_document_open(
+    void *user, const char *source, size_t source_size,
+    const char *media, size_t media_size, size_t max_bytes,
+    vxml_dialog_document *out) {
+    static const char expected_media[] = "application/voicexml+xml";
+    scxml_component_text_resource_provider *binding =
+        (scxml_component_text_resource_provider *)user;
+    const char *data = NULL;
+    size_t size = 0u;
+    if (media == NULL || media_size != sizeof(expected_media) - 1u ||
+        memcmp(media, expected_media, media_size) != 0)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
+    if (scxml_component_text_resource_provider_open(
+            binding, source, source_size, max_bytes, &data, &size) !=
+        SCXML_RESOURCE_OK)
+        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
+    *out = (vxml_dialog_document){.data = data, .size = size, .lease = binding};
+    return VXML_DIALOG_MANAGER_OK;
+}
+
+static void voice_scoped_document_close(
+    void *user, vxml_dialog_document *document) {
+    scxml_component_text_resource_provider *binding =
+        (scxml_component_text_resource_provider *)user;
+    (void)scxml_component_text_resource_provider_close(binding);
+    *document = (vxml_dialog_document){0};
+}
+
+static const vxml_dialog_document_adapter_v1 voice_scoped_documents = {
+    .abi_version = VXML_DIALOG_DOCUMENT_ADAPTER_ABI_V1,
+    .struct_size = sizeof(vxml_dialog_document_adapter_v1),
+    .open = voice_scoped_document_open,
+    .close = voice_scoped_document_close
+};
+
 static vxml_dialog_event_sink_status voice_publish(
     void *user, const vxml_dialog_event_v1 *event) {
     voice_events *sink = (voice_events *)user;
@@ -955,6 +992,118 @@ spec("VoiceXML Host Active Object terminal ownership") {
 }
 
 spec("VoiceXML/CCXML Component resource generation") {
+    it("pins a public text resource binding through DialogManager progress and refuses active destruction") {
+        static const char source[] = "mem:voice-public-resource";
+        static const char media[] = "application/voicexml+xml";
+        static const char connection[] = "call";
+        voice_resource_state state = {0};
+        voice_generation generation = {0};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_component_scope scope = {0};
+        scxml_component_text_resource_provider binding = {0};
+        vxml_dialog_manager manager = {0};
+        voice_telephony upstream = {0};
+        voice_events events = {0};
+        vxml_dialog_manager_config_v1 config =
+            vxml_dialog_manager_default_config_v1();
+        const ccxml_telephony_adapter_v1 *adapter =
+            vxml_dialog_manager_ccxml_adapter();
+        const ccxml_dialog_start_request request = {
+            .source = source, .source_size = sizeof(source) - 1u,
+            .media_type = media, .media_type_size = sizeof(media) - 1u,
+            .connection_id = connection,
+            .connection_id_size = sizeof(connection) - 1u
+        };
+        ccxml_string_view dialog = {0};
+        cflow_statechart_effect_ticket ticket = {0};
+        const char *error = NULL;
+        const char *data = NULL;
+        const char *second_data = NULL;
+        size_t size = 0u, second_size = 0u, progressed = 0u;
+
+        voice_resource_init(&state, 100, source);
+        check_equal(voice_generation_build(&generation, &state, UINT64_C(71)),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &generation.generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(scxml_component_scope_acquire(&scope, &runtime), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_text_resource_provider_bind(
+            &binding, &scope, VOICE_STATIC_COMPONENT, UINT64_C(1)),
+            SCXML_COMPONENT_CAPABILITY_MISMATCH);
+        check_false(binding.live);
+        check_equal(scope.binding_count, (size_t)0u);
+        check_equal(scxml_component_text_resource_provider_bind(
+            &binding, &scope, VOICE_STATIC_COMPONENT, UINT64_C(0)),
+            SCXML_COMPONENT_OK);
+        check_equal(scope.binding_count, (size_t)1u);
+        check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_BUSY);
+
+        check_equal(scxml_component_text_resource_provider_open(
+            &binding, source, sizeof(source) - 1u, sizeof(voice_document) - 2u,
+            &data, &size), SCXML_RESOURCE_FAILED);
+        check_null(data);
+        check_equal(size, (size_t)0u);
+        check_equal(state.open_count, (size_t)0u);
+        check_equal(scxml_component_text_resource_provider_open(
+            &binding, source, sizeof(source) - 1u, sizeof(voice_document) - 1u,
+            &data, &size), SCXML_RESOURCE_OK);
+        check_not_null(data);
+        check_equal(size, sizeof(voice_document) - 1u);
+        check_true(memcmp(data, voice_document, size) == 0);
+        check_equal(scxml_component_text_resource_provider_open(
+            &binding, source, sizeof(source) - 1u, sizeof(voice_document) - 1u,
+            &second_data, &second_size), SCXML_RESOURCE_FAILED);
+        check_null(second_data);
+        check_equal(second_size, (size_t)0u);
+        check_equal(state.open_count, (size_t)1u);
+        check_equal(scxml_component_text_resource_provider_destroy(&binding),
+                    SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_text_resource_provider_close(&binding),
+                    SCXML_COMPONENT_OK);
+        check_equal(scxml_component_text_resource_provider_close(&binding),
+                    SCXML_COMPONENT_INVALID_ARGUMENT);
+        check_equal(state.close_count, (size_t)1u);
+        check_equal(state.outstanding, (size_t)0u);
+
+        config.capacity = 1u;
+        config.documents = &voice_scoped_documents;
+        config.document_user = &binding;
+        config.upstream = &voice_upstream;
+        config.upstream_user = &upstream;
+        config.events = &voice_sink;
+        config.event_user = &events;
+        check_equal(vxml_dialog_manager_init(&manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(adapter->prepare_dialog_start(
+            vxml_dialog_manager_ccxml_user(&manager), &request, &dialog, &ticket, &error),
+            SCXML_ADAPTER_ACCEPTED);
+        check_not_null(ticket.commit);
+        ticket.commit(ticket.user);
+        check_equal(state.open_count, (size_t)1u);
+        check_equal(vxml_dialog_manager_run_ready(&manager, 1u, &progressed),
+                    VXML_DIALOG_MANAGER_OK);
+        check_equal(progressed, (size_t)1u);
+        check_equal(events.count, (size_t)2u);
+        check_equal(events.names[0], "dialog.started");
+        check_equal(events.names[1], "dialog.exit");
+        check_equal(state.open_count, (size_t)2u);
+        check_equal(state.close_count, (size_t)2u);
+        check_equal(state.outstanding, (size_t)0u);
+        check_false(binding.active);
+        voice_manager_close_destroy(&manager, &upstream);
+        check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_text_resource_provider_destroy(&binding),
+                    SCXML_COMPONENT_OK);
+        check_equal(scope.binding_count, (size_t)0u);
+        check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_runtime_close(&runtime, &previous),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generation.generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
+    }
+
     it("uses one independent bounded Host Actor for owner-affine DialogManager progress") {
         static const char source[] = "mem:voice-actor";
         static const char media[] = "application/voicexml+xml";

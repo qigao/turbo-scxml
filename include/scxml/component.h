@@ -42,6 +42,21 @@ typedef struct scxml_component_invoke_provider {
     bool live;
 } scxml_component_invoke_provider;
 
+/**
+ * Address-stable, single-owner binding of a canonical text Resource Interface.
+ * A live binding pins its Scope even while no document is open. Exactly one
+ * resource may be outstanding; close it before destroying the binding.
+ * Zero-initialize before bind; do not copy, move or access concurrently.
+ */
+typedef struct scxml_component_text_resource_provider {
+    scxml_component_scope *scope;
+    uint64_t generation_id;
+    scxml_text_resource_provider provider;
+    scxml_text_resource resource;
+    bool live;
+    bool active;
+} scxml_component_text_resource_provider;
+
 const char *scxml_component_status_string(scxml_component_status status);
 
 scxml_component_status scxml_component_scope_acquire(
@@ -83,6 +98,30 @@ void *scxml_component_invoke_provider_user(
 
 scxml_component_status scxml_component_invoke_provider_destroy(
     scxml_component_invoke_provider *provider);
+
+scxml_component_status scxml_component_text_resource_provider_bind(
+    scxml_component_text_resource_provider *provider,
+    scxml_component_scope *scope,
+    const char *component_id,
+    uint64_t required_capabilities);
+
+/**
+ * Open one synchronous bounded resource. On success the borrowed bytes
+ * remain valid until close; the upstream lease stays inside the binding.
+ * Failure publishes no bytes. An already-active binding refuses another open
+ * without calling the provider. No transport or media policy is inferred.
+ */
+scxml_resource_status scxml_component_text_resource_provider_open(
+    scxml_component_text_resource_provider *provider,
+    const char *uri, size_t uri_size, size_t max_bytes,
+    const char **out_data, size_t *out_size);
+
+scxml_component_status scxml_component_text_resource_provider_close(
+    scxml_component_text_resource_provider *provider);
+
+/** BUSY while a resource is open. The caller first retires every borrower. */
+scxml_component_status scxml_component_text_resource_provider_destroy(
+    scxml_component_text_resource_provider *provider);
 
 #ifdef __cplusplus
 }
