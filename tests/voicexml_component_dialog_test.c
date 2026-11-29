@@ -1,5 +1,6 @@
 #include <scxml/component.h>
 #include <voicexml/dialog_manager.h>
+#include <voicexml/document_store.h>
 #include <voicexml/component_resource.h>
 #ifdef VXML_COMPONENT_TEST_QUICKJS
 #include <voicexml/quickjs.h>
@@ -68,6 +69,7 @@ typedef struct voice_generation {
 } voice_generation;
 
 typedef struct voice_resource_borrow {
+    vxml_document_store store; /* fixture owns it until manager close */
     scxml_component_scope *scope; /* borrowed, address-stable */
     uint64_t generation_id;
     scxml_text_resource_provider provider;
@@ -433,25 +435,40 @@ static vxml_dialog_manager_status voice_manager_init(
     voice_resource_borrow *document,
     voice_telephony *upstream,
     voice_events *events) {
-    vxml_dialog_manager_config_v1 config =
-        vxml_dialog_manager_default_config_v1();
+    const vxml_document_store_config_v1 store_config = {
+        .abi_version = VXML_DOCUMENT_STORE_CONFIG_ABI_V1,
+        .struct_size = sizeof(store_config),
+        .application_uri = "https://voice.example/root.vxml",
+        .application_uri_size = sizeof("https://voice.example/root.vxml") - 1u,
+        .capacity = 1u, .max_uri_bytes = 255u,
+        .max_document_bytes = 1024u, .max_cache_bytes = 4096u,
+        .voice_limits = vxml_default_limits(),
+        .documents = &voice_documents, .document_user = document};
+    if (vxml_document_store_init(&document->store, &store_config) != VXML_DOCUMENT_STORE_OK)
+        return VXML_DIALOG_MANAGER_ALLOCATION_FAILED;
+    vxml_dialog_manager_config_v4 config = vxml_dialog_manager_default_config_v4();
     config.capacity = 1u;
-    config.documents = &voice_documents;
-    config.document_user = document;
+    config.max_navigation_hops = 0u;
+    config.document_store = &document->store;
     config.upstream = &voice_upstream;
     config.upstream_user = upstream;
     config.events = &voice_sink;
     config.event_user = events;
-    return vxml_dialog_manager_init(manager, &config);
+    const vxml_dialog_manager_status status = vxml_dialog_manager_init_v4(manager, &config);
+    if (status != VXML_DIALOG_MANAGER_OK)
+        check_equal(vxml_document_store_destroy(&document->store), VXML_DOCUMENT_STORE_OK);
+    return status;
 }
 
 static void voice_manager_close_destroy(
-    vxml_dialog_manager *manager, voice_telephony *upstream) {
+    vxml_dialog_manager *manager, voice_telephony *upstream,
+    vxml_document_store *store) {
     vxml_dialog_manager_close(manager);
     upstream->quiescent = true;
     check_true(vxml_dialog_manager_is_quiescent(manager));
     check_equal(vxml_dialog_manager_destroy(manager),
                 VXML_DIALOG_MANAGER_OK);
+    check_equal(vxml_document_store_destroy(store), VXML_DOCUMENT_STORE_OK);
 }
 
 /* One bounded test datamodel location. Prepare owns a private copy; commit
@@ -530,7 +547,7 @@ static ccxml_status voice_controller_init(
     static const char source[] =
         "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'>"
         "<eventprocessor><transition event='prepare'>"
-        "<dialogprepare dialogid='dialog.id' src=\"'mem:voice-static'\"/>"
+        "<dialogprepare dialogid='dialog.id' src=\"'mem:/voice-static'\"/>"
         "</transition><transition event='start'>"
         "<dialogstart prepareddialogid='dialog.id' connectionid='event$.connectionid'/>"
         "</transition><transition event='terminate'>"
@@ -541,9 +558,9 @@ static ccxml_status voice_controller_init(
         "</transition><transition event='terminate-fail'>"
         "<dialogterminate dialogid='dialog.id'/><accept/>"
         "</transition><transition event='prepare-fail'>"
-        "<dialogprepare dialogid='dialog.id' src=\"'mem:voice-static'\"/><accept/>"
+        "<dialogprepare dialogid='dialog.id' src=\"'mem:/voice-static'\"/><accept/>"
         "</transition><transition event='direct'>"
-        "<dialogstart dialogid='dialog.id' src=\"'mem:voice-static'\" "
+        "<dialogstart dialogid='dialog.id' src=\"'mem:/voice-static'\" "
         "connectionid='event$.connectionid'/>"
         "</transition></eventprocessor></ccxml>";
     ccxml_diagnostic diagnostic = {0};
@@ -700,7 +717,7 @@ typedef struct voice_actor_owner_fixture {
 } voice_actor_owner_fixture;
 
 static bool voice_actor_owner_init(voice_actor_owner_fixture *f) {
-    static const char source[] = "mem:voice-actor-terminal";
+    static const char source[] = "mem:/voice-actor-terminal";
     static const char media[] = "application/voicexml+xml";
     static const char connection[] = "terminal-call";
     static const cflow_machine_state states[] = {
@@ -814,6 +831,9 @@ static bool voice_actor_owner_cleanup(voice_actor_owner_fixture *f) {
         ok = vxml_dialog_manager_destroy(&f->manager) ==
              VXML_DIALOG_MANAGER_OK && ok;
     }
+    if (f->document.store.impl != NULL)
+        ok = vxml_document_store_destroy(&f->document.store) ==
+             VXML_DOCUMENT_STORE_OK && ok;
     if (f->scope.live)
         ok = scxml_component_scope_release(&f->scope) == SCXML_COMPONENT_OK && ok;
     if (f->runtime.initialized && f->runtime.current != NULL)
@@ -1069,8 +1089,9 @@ spec("VoiceXML/CCXML Component resource generation") {
         vxml_dialog_manager manager = {0};
         voice_telephony upstream = {0};
         voice_events events = {0};
-        vxml_dialog_manager_config_v1 config =
-            vxml_dialog_manager_default_config_v1();
+        vxml_document_store manager_store = {0};
+        vxml_dialog_manager_config_v4 config =
+            vxml_dialog_manager_default_config_v4();
         const ccxml_telephony_adapter_v1 *adapter =
             vxml_dialog_manager_ccxml_adapter();
         const ccxml_dialog_start_request request = {
@@ -1155,14 +1176,25 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_null(document.lease);
         check_equal(state.close_count, (size_t)2u);
 
+        const vxml_document_store_config_v1 manager_store_config = {
+            .abi_version = VXML_DOCUMENT_STORE_CONFIG_ABI_V1,
+            .struct_size = sizeof(manager_store_config),
+            .application_uri = source,
+            .application_uri_size = sizeof(source) - 1u,
+            .capacity = 1u, .max_uri_bytes = 255u,
+            .max_document_bytes = 1024u, .max_cache_bytes = 4096u,
+            .voice_limits = vxml_default_limits(),
+            .documents = documents, .document_user = &binding};
+        check_equal(vxml_document_store_init(&manager_store, &manager_store_config),
+                    VXML_DOCUMENT_STORE_OK);
         config.capacity = 1u;
-        config.documents = vxml_component_document_adapter();
-        config.document_user = &binding;
+        config.max_navigation_hops = 0u;
+        config.document_store = &manager_store;
         config.upstream = &voice_upstream;
         config.upstream_user = &upstream;
         config.events = &voice_sink;
         config.event_user = &events;
-        check_equal(vxml_dialog_manager_init(&manager, &config), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_init_v4(&manager, &config), VXML_DIALOG_MANAGER_OK);
         check_equal(adapter->prepare_dialog_start(
             vxml_dialog_manager_ccxml_user(&manager), &request, &dialog, &ticket, &error),
             SCXML_ADAPTER_ACCEPTED);
@@ -1179,7 +1211,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(state.close_count, (size_t)3u);
         check_equal(state.outstanding, (size_t)0u);
         check_false(binding.active);
-        voice_manager_close_destroy(&manager, &upstream);
+        voice_manager_close_destroy(&manager, &upstream, &manager_store);
 
         /* A Store uses the same public adapter and owns its compiled bytes.
            The canonical text Interface cannot accept a per-fetch timeout. */
@@ -1555,7 +1587,7 @@ spec("VoiceXML/CCXML Component resource generation") {
     }
 
     it("uses one independent bounded Host Actor for owner-affine DialogManager progress") {
-        static const char source[] = "mem:voice-actor";
+        static const char source[] = "mem:/voice-actor";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "actor-call";
         voice_resource_state resource = {0};
@@ -1738,7 +1770,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         cflow_executor_destroy(&actor_executor);
         cflow_machine_destroy(&machine);
 
-        voice_manager_close_destroy(&manager, &upstream);
+        voice_manager_close_destroy(&manager, &upstream, &document.store);
         check_equal(upstream.close_count, (size_t)1u);
         check_equal(scxml_component_scope_release(&scope),
                     SCXML_COMPONENT_OK);
@@ -1752,7 +1784,7 @@ spec("VoiceXML/CCXML Component resource generation") {
     }
 
     it("retains old static Provider resource through an in-flight Host Actor while a new dialog generation starts") {
-        static const char source[] = "mem:voice-static";
+        static const char source[] = "mem:/voice-static";
         static const char media[] = "application/voicexml+xml";
         static const char old_call[] = "actor-old";
         static const char next_call[] = "actor-new";
@@ -1977,7 +2009,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         /* Retire the old Actor and manager before releasing the Scope. */
         check_equal(salts_service_host_generation_drain(
             &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
-        voice_manager_close_destroy(&managers[0], &upstream[0]);
+        voice_manager_close_destroy(&managers[0], &upstream[0], &documents[0].store);
         check_equal(scxml_component_scope_release(&scopes[0]),
                     SCXML_COMPONENT_OK);
         check_equal(salts_service_host_generation_drain(
@@ -1985,7 +2017,7 @@ spec("VoiceXML/CCXML Component resource generation") {
             SALTS_SERVICE_HOST_OK);
         check_equal(resources[1].open_count, (size_t)1u);
         check_equal(resources[1].close_count, (size_t)1u);
-        voice_manager_close_destroy(&managers[1], &upstream[1]);
+        voice_manager_close_destroy(&managers[1], &upstream[1], &documents[1].store);
         check_equal(scxml_component_scope_release(&scopes[1]),
                     SCXML_COMPONENT_OK);
         check_equal(salts_service_host_runtime_close(
@@ -2001,8 +2033,8 @@ spec("VoiceXML/CCXML Component resource generation") {
     }
 
     it("pins the prepared dialog to gN while gN+1 starts independently") {
-        static const char source_old[] = "mem:voice-gN";
-        static const char source_next[] = "mem:voice-gN1";
+        static const char source_old[] = "mem:/voice-gN";
+        static const char source_next[] = "mem:/voice-gN1";
         static const char media[] = "application/voicexml+xml";
         static const char call_old[] = "call-old";
         static const char call_next[] = "call-next";
@@ -2124,7 +2156,7 @@ spec("VoiceXML/CCXML Component resource generation") {
             &runtime, &generations[0].generation),
             SALTS_SERVICE_HOST_BUSY);
 
-        voice_manager_close_destroy(&managers[0], &upstream[0]);
+        voice_manager_close_destroy(&managers[0], &upstream[0], &documents[0].store);
         check_equal(upstream[0].close_count, (size_t)1u);
         check_equal(scxml_component_scope_release(&scopes[0]),
                     SCXML_COMPONENT_OK);
@@ -2150,7 +2182,7 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(states[1].outstanding, (size_t)0u);
         check_equal(states[0].open_count, (size_t)1u);
 
-        voice_manager_close_destroy(&managers[1], &upstream[1]);
+        voice_manager_close_destroy(&managers[1], &upstream[1], &documents[1].store);
         check_equal(upstream[1].close_count, (size_t)1u);
         check_equal(scxml_component_scope_release(&scopes[1]),
                     SCXML_COMPONENT_OK);
@@ -2192,7 +2224,7 @@ spec("VoiceXML/CCXML Component resource generation") {
             memset(controllers, 0, sizeof(controllers));
 
             for (i = 0u; i < 2u; ++i) {
-                voice_resource_init(&resources[i], (int)((i + 1u) * 100u), "mem:voice-static");
+                voice_resource_init(&resources[i], (int)((i + 1u) * 100u), "mem:/voice-static");
                 check_equal(voice_generation_build(
                     &generations[i], &resources[i], UINT64_C(21) + (uint64_t)i),
                     SALTS_SERVICE_HOST_OK);
@@ -2227,7 +2259,7 @@ spec("VoiceXML/CCXML Component resource generation") {
                 tstr_freep(&controllers[i].dialog_id);
                 tstr_freep(&controllers[i].staged_id);
                 if (managers[i].impl != NULL)
-                    voice_manager_close_destroy(&managers[i], &upstream[i]);
+                    voice_manager_close_destroy(&managers[i], &upstream[i], &documents[i].store);
                 if (scopes[i].live)
                     check_equal(scxml_component_scope_release(&scopes[i]), SCXML_COMPONENT_OK);
             }
@@ -2353,7 +2385,7 @@ spec("VoiceXML/CCXML Component resource generation") {
 
             upstream[0].quiescent = true;
             check_equal(ccxml_session_destroy(&controllers[0].session), CCXML_OK);
-            voice_manager_close_destroy(&managers[0], &upstream[0]);
+            voice_manager_close_destroy(&managers[0], &upstream[0], &documents[0].store);
             check_equal(upstream[0].close_count, (size_t)1u);
             check_equal(salts_service_host_generation_drain(
                 &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
@@ -2462,8 +2494,8 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(events[0].count, (size_t)3u);
             check_equal(events[0].names[2], "dialog.prepared");
             check_equal(events[0].dialog_ids[2], controllers[0].dialog_id);
-            check_equal(resources[0].open_count, (size_t)2u);
-            check_equal(resources[0].close_count, (size_t)2u);
+            check_equal(resources[0].open_count, (size_t)1u);
+            check_equal(resources[0].close_count, (size_t)1u);
             check_equal(salts_service_host_generation_drain(
                 &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
         }
@@ -2526,16 +2558,16 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(resources[0].open_count, (size_t)1u);
             check_equal(resources[0].close_count, (size_t)1u);
 
-            /* A second prepared dialog is terminated through the same controller,
-               using a fresh ID; terminate must not reopen its source. */
+            /* The second prepared dialog has a fresh ID but shares the cached
+               Program; prepare and terminate must not reopen its source. */
             check_equal(voice_controller_dispatch(&controllers[0], "prepare"), CCXML_OK);
             check_equal(controllers[0].commits, (size_t)2u);
             check_not_equal(events[0].dialog_ids[0], controllers[0].dialog_id);
             check_equal(vxml_dialog_manager_run_ready(
                 &managers[0], 1u, &progressed), VXML_DIALOG_MANAGER_OK);
             check_equal(events[0].names[3], "dialog.prepared");
-            check_equal(resources[0].open_count, (size_t)2u);
-            check_equal(resources[0].close_count, (size_t)2u);
+            check_equal(resources[0].open_count, (size_t)1u);
+            check_equal(resources[0].close_count, (size_t)1u);
             check_equal(voice_controller_dispatch(&controllers[0], "terminate"), CCXML_OK);
             check_equal(vxml_dialog_manager_run_ready(
                 &managers[0], 1u, &progressed), VXML_DIALOG_MANAGER_OK);
@@ -2544,8 +2576,8 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_equal(events[0].dialog_ids[3], controllers[0].dialog_id);
             check_equal(events[0].dialog_ids[4], controllers[0].dialog_id);
             check_equal(controllers[0].discards, (size_t)0u);
-            check_equal(resources[0].open_count, (size_t)2u);
-            check_equal(resources[0].close_count, (size_t)2u);
+            check_equal(resources[0].open_count, (size_t)1u);
+            check_equal(resources[0].close_count, (size_t)1u);
             check_equal(resources[1].open_count, (size_t)0u);
             check_equal(resources[1].close_count, (size_t)0u);
 
@@ -2556,11 +2588,11 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_not_null(controllers[0].session.impl);
             check_equal(upstream[0].close_count, (size_t)1u);
             check_equal(voice_controller_dispatch(&controllers[0], "prepare"), CCXML_CLOSED);
-            check_equal(resources[0].open_count, (size_t)2u);
-            check_equal(resources[0].close_count, (size_t)2u);
+            check_equal(resources[0].open_count, (size_t)1u);
+            check_equal(resources[0].close_count, (size_t)1u);
             upstream[0].quiescent = true;
             check_equal(ccxml_session_destroy(&controllers[0].session), CCXML_OK);
-            voice_manager_close_destroy(&managers[0], &upstream[0]);
+            voice_manager_close_destroy(&managers[0], &upstream[0], &documents[0].store);
             check_equal(upstream[0].close_count, (size_t)1u);
             check_equal(salts_service_host_generation_drain(
                 &runtime, &generations[0].generation), SALTS_SERVICE_HOST_BUSY);
@@ -2585,7 +2617,7 @@ spec("VoiceXML/CCXML Component resource generation") {
             check_false(documents[1].active);
             upstream[1].quiescent = true;
             check_equal(ccxml_session_destroy(&controllers[1].session), CCXML_OK);
-            voice_manager_close_destroy(&managers[1], &upstream[1]);
+            voice_manager_close_destroy(&managers[1], &upstream[1], &documents[1].store);
             check_equal(upstream[1].close_count, (size_t)1u);
             check_equal(scxml_component_scope_release(&scopes[1]),
                         SCXML_COMPONENT_OK);

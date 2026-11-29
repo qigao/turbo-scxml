@@ -183,7 +183,7 @@ static vxml_dialog_manager_status document_open(
     size_t max_bytes,
     vxml_dialog_document *out_document) {
     document_probe *probe = (document_probe *)user;
-    static const char default_source[] = "mem:voice";
+    static const char default_source[] = "mem:/voice";
     static const char expected_media[] = "application/voicexml+xml";
     const char *expected_source;
     size_t expected_source_size;
@@ -275,24 +275,6 @@ static const vxml_dialog_event_sink_v1 event_sink = {
     .abi_version = VXML_DIALOG_EVENT_SINK_ABI_V1,
     .struct_size = sizeof(vxml_dialog_event_sink_v1),
     .try_publish = event_publish};
-
-static vxml_dialog_manager_status manager_init(
-    vxml_dialog_manager *manager,
-    size_t capacity,
-    upstream_probe *upstream,
-    document_probe *documents,
-    event_probe *events) {
-    vxml_dialog_manager_config_v1 config =
-        vxml_dialog_manager_default_config_v1();
-    config.capacity = capacity;
-    config.upstream = &upstream_adapter;
-    config.upstream_user = upstream;
-    config.documents = &document_adapter;
-    config.document_user = documents;
-    config.events = &event_sink;
-    config.event_user = events;
-    return vxml_dialog_manager_init(manager, &config);
-}
 
 static vxml_document_store_status store_init(
     vxml_document_store *store,
@@ -918,7 +900,7 @@ static void manager_close_destroy(
 
 spec("VoiceXML dialog manager") {
     it("prepares then starts one dialog without doing work in ticket commit") {
-        static const char source[] = "mem:voice";
+        static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "call-7";
         upstream_probe upstream = {0};
@@ -926,6 +908,7 @@ spec("VoiceXML dialog manager") {
             .status = VXML_DIALOG_MANAGER_OK};
         event_probe events = {0};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         ccxml_dialog_prepare_request prepare = {
             .source = source,
@@ -939,10 +922,10 @@ spec("VoiceXML dialog manager") {
         size_t processed = 0u;
         vxml_dialog_manager_stats stats = {0};
 
-        check_equal(
-            manager_init(
-                &manager, 2u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 2u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 2u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
 
         check_equal(
@@ -999,11 +982,12 @@ spec("VoiceXML dialog manager") {
         check_equal(stats.active, (size_t)0u);
 
         manager_close_destroy(&manager, &upstream);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
         check_equal(upstream.close_calls, (size_t)1u);
     }
 
     it("direct start shares the same compile and session path") {
-        static const char source[] = "mem:voice";
+        static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "call-direct";
         upstream_probe upstream = {0};
@@ -1011,6 +995,7 @@ spec("VoiceXML dialog manager") {
             .status = VXML_DIALOG_MANAGER_OK};
         event_probe events = {0};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         const ccxml_dialog_start_request request = {
             .source = source,
@@ -1024,10 +1009,10 @@ spec("VoiceXML dialog manager") {
         const char *error = NULL;
         size_t processed = 0u;
 
-        check_equal(
-            manager_init(
-                &manager, 1u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 1u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 1u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
         check_equal(
             adapter->prepare_dialog_start(
@@ -1048,10 +1033,11 @@ spec("VoiceXML dialog manager") {
         check_equal(events.rows[0].dialog_id, events.rows[1].dialog_id);
 
         manager_close_destroy(&manager, &upstream);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
     it("keeps terminal publication pending when the Event sink is full without reopening the document") {
-        static const char source[] = "mem:voice";
+        static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "call-full";
         upstream_probe upstream = {0};
@@ -1059,6 +1045,7 @@ spec("VoiceXML dialog manager") {
             .status = VXML_DIALOG_MANAGER_OK};
         event_probe events = {.full = true};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         const ccxml_dialog_start_request request = {
             .source = source,
@@ -1072,10 +1059,10 @@ spec("VoiceXML dialog manager") {
         size_t processed = 0u;
         vxml_dialog_manager_stats stats = {0};
 
-        check_equal(
-            manager_init(
-                &manager, 1u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 1u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 1u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
         check_equal(
             adapter->prepare_dialog_start(
@@ -1104,10 +1091,11 @@ spec("VoiceXML dialog manager") {
         check_equal(events.rows[1].name, "dialog.exit");
 
         manager_close_destroy(&manager, &upstream);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
     it("publishes error.dialog.start and releases the row when document acquisition fails") {
-        static const char source[] = "mem:voice";
+        static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "call-error";
         upstream_probe upstream = {0};
@@ -1115,6 +1103,7 @@ spec("VoiceXML dialog manager") {
             .status = VXML_DIALOG_MANAGER_DOCUMENT_ERROR};
         event_probe events = {0};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         const ccxml_dialog_start_request request = {
             .source = source,
@@ -1128,10 +1117,10 @@ spec("VoiceXML dialog manager") {
         size_t processed = 0u;
         vxml_dialog_manager_stats stats = {0};
 
-        check_equal(
-            manager_init(
-                &manager, 1u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 1u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 1u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
         check_equal(
             adapter->prepare_dialog_start(
@@ -1154,16 +1143,18 @@ spec("VoiceXML dialog manager") {
         check_equal(stats.active, (size_t)0u);
 
         manager_close_destroy(&manager, &upstream);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
     it("reserves fixed capacity and discard makes the row reusable") {
-        static const char source[] = "mem:voice";
+        static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         upstream_probe upstream = {0};
         document_probe documents = {
             .status = VXML_DIALOG_MANAGER_OK};
         event_probe events = {0};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         const ccxml_dialog_prepare_request request = {
             .source = source,
@@ -1177,10 +1168,10 @@ spec("VoiceXML dialog manager") {
         cflow_statechart_effect_ticket first = {0};
         cflow_statechart_effect_ticket second = {0};
 
-        check_equal(
-            manager_init(
-                &manager, 1u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 1u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 1u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
         check_equal(
             adapter->prepare_dialog_prepare(
@@ -1208,6 +1199,7 @@ spec("VoiceXML dialog manager") {
         second.discard(second.user);
 
         manager_close_destroy(&manager, &upstream);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
     it("raises hangup before destroying a running dialog and surfaces handler failure") {
@@ -1315,13 +1307,14 @@ spec("VoiceXML dialog manager") {
     }
 
     it("terminates a prepared dialog without refetching its source") {
-        static const char source[] = "mem:voice";
+        static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         upstream_probe upstream = {0};
         document_probe documents = {
             .status = VXML_DIALOG_MANAGER_OK};
         event_probe events = {0};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         const ccxml_dialog_prepare_request prepare = {
             .source = source,
@@ -1333,10 +1326,10 @@ spec("VoiceXML dialog manager") {
         cflow_statechart_effect_ticket ticket = {0};
         size_t processed = 0u;
 
-        check_equal(
-            manager_init(
-                &manager, 1u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 1u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 1u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
         check_equal(
             adapter->prepare_dialog_prepare(
@@ -1369,6 +1362,7 @@ spec("VoiceXML dialog manager") {
         check_equal(events.rows[1].name, "dialog.exit");
 
         manager_close_destroy(&manager, &upstream);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
     it("forwards upstream non-dialog refusal without manufacturing a ticket") {
@@ -1377,6 +1371,7 @@ spec("VoiceXML dialog manager") {
             .status = VXML_DIALOG_MANAGER_OK};
         event_probe events = {0};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         const ccxml_accept_request accept = {
             .connection_id = "call-refused",
@@ -1384,10 +1379,10 @@ spec("VoiceXML dialog manager") {
         cflow_statechart_effect_ticket ticket = {0};
         const char *error = NULL;
 
-        check_equal(
-            manager_init(
-                &manager, 1u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 1u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 1u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
         check_equal(
             adapter->prepare_accept(
@@ -1400,6 +1395,7 @@ spec("VoiceXML dialog manager") {
         check_not_null(error);
 
         manager_close_destroy(&manager, &upstream);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
     it("forwards non-dialog telephony and composes close quiescence exactly once") {
@@ -1408,16 +1404,17 @@ spec("VoiceXML dialog manager") {
             .status = VXML_DIALOG_MANAGER_OK};
         event_probe events = {0};
         vxml_dialog_manager manager = {0};
+        vxml_document_store store = {0};
         const ccxml_telephony_adapter_v1 *adapter;
         const ccxml_accept_request accept = {
             .connection_id = "call-1",
             .connection_id_size = sizeof("call-1") - 1u};
         cflow_statechart_effect_ticket ticket = {0};
 
-        check_equal(
-            manager_init(
-                &manager, 1u, &upstream, &documents, &events),
-            VXML_DIALOG_MANAGER_OK);
+        check_equal(store_init(&store, &documents, 1u),
+                    VXML_DOCUMENT_STORE_OK);
+        check_equal(manager_init_store_only(&manager, 1u, &upstream, &store, &events),
+                    VXML_DIALOG_MANAGER_OK);
         adapter = vxml_dialog_manager_ccxml_adapter();
         check_equal(
             adapter->prepare_accept(
@@ -1442,6 +1439,7 @@ spec("VoiceXML dialog manager") {
         check_equal(
             vxml_dialog_manager_destroy(&manager),
             VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
     it("Store-only direct start reuses one cached immutable program across sequential dialogs") {

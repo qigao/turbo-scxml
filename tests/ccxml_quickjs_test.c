@@ -155,7 +155,8 @@ static vxml_dialog_manager_status open_document(void *user, const char *source,
         "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
         "<form><block><exit/></block></form></vxml>";
     (void)media; (void)media_size;
-    if (size != sizeof("app7.vxml")-1u || memcmp(source, "app7.vxml", size) != 0 ||
+    static const char expected[] = "https://voice.example/app7.vxml";
+    if (size != sizeof(expected)-1u || memcmp(source, expected, size) != 0 ||
         sizeof(document)-1u > max_bytes) return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
     ++((dialog_probe *)user)->opened;
     *out = (vxml_dialog_document){.data = document, .size = sizeof(document)-1u, .lease = user};
@@ -1245,15 +1246,26 @@ spec("CCXML QuickJS-NG expression adapter") {
                 "connectionid='event$.connectionid'/><accept/>"
                 "</transition></eventprocessor></ccxml>";
             ccxml_diagnostic diagnostic = {0};
-            vxml_dialog_manager_config_v1 manager_config = vxml_dialog_manager_default_config_v1();
+            const vxml_document_store_config_v1 store_config = {
+                .abi_version = VXML_DOCUMENT_STORE_CONFIG_ABI_V1,
+                .struct_size = sizeof(store_config),
+                .application_uri = "https://voice.example/root.vxml",
+                .application_uri_size = sizeof("https://voice.example/root.vxml") - 1u,
+                .capacity = 1u, .max_uri_bytes = 255u,
+                .max_document_bytes = 1024u, .max_cache_bytes = 2048u,
+                .voice_limits = vxml_default_limits(),
+                .documents = &documents, .document_user = &provider};
+            check_equal(vxml_document_store_init(&voice.store, &store_config),
+                VXML_DOCUMENT_STORE_OK);
+            vxml_dialog_manager_config_v4 manager_config = vxml_dialog_manager_default_config_v4();
             manager_config.capacity = 1u;
+            manager_config.max_navigation_hops = 0u;
             manager_config.upstream = &telephony;
             manager_config.upstream_user = &provider;
-            manager_config.documents = &documents;
-            manager_config.document_user = &provider;
+            manager_config.document_store = &voice.store;
             manager_config.events = &events;
             manager_config.event_user = &provider;
-            check_equal(vxml_dialog_manager_init(&manager, &manager_config), VXML_DIALOG_MANAGER_OK);
+            check_equal(vxml_dialog_manager_init_v4(&manager, &manager_config), VXML_DIALOG_MANAGER_OK);
             check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
             check_equal(ccxml_compile(&program, source, sizeof(source)-1u,
                 NULL, &diagnostic), CCXML_OK);
