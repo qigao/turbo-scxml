@@ -630,7 +630,7 @@ static bool voice_actor_progress(
             sleep_ms(1u);
         if (!atomic_load_explicit(
                 &probe->gate_release, memory_order_acquire)) {
-            *out_error = "VoiceXML DSO Host Actor gate timed out";
+            *out_error = "VoiceXML Host Actor gate timed out";
             return false;
         }
     }
