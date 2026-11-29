@@ -5,7 +5,6 @@
 #include "quickjs_sandbox.h"
 
 #include <cmeta/data.h>
-#include <cmeta/declared_type.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -25,36 +24,6 @@ typedef struct quickjs_cmeta_limits {
 
 typedef struct quickjs_cmeta_bridge quickjs_cmeta_bridge;
 
-typedef struct quickjs_cmeta_collection_adapter {
-    bool (*schema_supported)(
-        const cmeta_data_desc *root,
-        const cmeta_data_desc *descriptor,
-        const cmeta_declared_type *declared_type,
-        size_t depth,
-        const quickjs_cmeta_limits *limits,
-        size_t *properties,
-        void *user);
-#if TURBOSCXML_HAS_QUICKJS
-    JSValue (*import_collection)(
-        quickjs_cmeta_bridge *bridge,
-        const cmeta_data_desc *descriptor,
-        const cmeta_type_desc *storage_type,
-        const cmeta_declared_type *declared_type,
-        const void *object,
-        size_t depth,
-        void *user);
-    bool (*export_collection)(
-        quickjs_cmeta_bridge *bridge,
-        const cmeta_data_desc *descriptor,
-        const cmeta_type_desc *storage_type,
-        const cmeta_declared_type *declared_type,
-        JSValueConst value,
-        void *object,
-        size_t depth,
-        void *user);
-#endif
-} quickjs_cmeta_collection_adapter;
-
 struct quickjs_cmeta_bridge {
 #if TURBOSCXML_HAS_QUICKJS
     JSContext *context;
@@ -62,8 +31,6 @@ struct quickjs_cmeta_bridge {
     quickjs_cmeta_limits limits;
     const cmeta_data_desc *root;
     size_t properties;
-    const quickjs_cmeta_collection_adapter *collections;
-    void *collection_user;
 };
 
 typedef struct quickjs_cmeta_state_scratch {
@@ -75,41 +42,29 @@ typedef struct quickjs_cmeta_state_scratch {
 bool quickjs_cmeta_limits_valid(
     const quickjs_cmeta_limits *limits);
 
-const quickjs_cmeta_collection_adapter *
-quickjs_cmeta_default_collection_adapter(void);
-
 bool quickjs_cmeta_schema_supported(
     const cmeta_data_desc *root,
     const quickjs_cmeta_limits *limits,
-    const quickjs_cmeta_collection_adapter *collections,
-    void *collection_user,
     size_t supplemental_properties);
 
+/* Admission for one typed FIA lexical binding, using the same schema walk. */
 bool quickjs_cmeta_value_schema_supported(
-    const cmeta_data_desc *root,
     const cmeta_data_desc *descriptor,
-    const cmeta_declared_type *declared_type,
     size_t depth,
     const quickjs_cmeta_limits *limits,
-    const quickjs_cmeta_collection_adapter *collections,
-    void *collection_user,
-    bool inside_collection,
     size_t *properties);
 
 bool quickjs_cmeta_bridge_init(
     quickjs_cmeta_bridge *bridge,
     quickjs_sandbox_runtime *runtime,
     const cmeta_data_desc *root,
-    const quickjs_cmeta_limits *limits,
-    const quickjs_cmeta_collection_adapter *collections,
-    void *collection_user);
+    const quickjs_cmeta_limits *limits);
 
 #if TURBOSCXML_HAS_QUICKJS
 JSValue quickjs_cmeta_import_value(
     quickjs_cmeta_bridge *bridge,
     const cmeta_data_desc *descriptor,
     const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
     const void *object,
     size_t depth);
 
@@ -117,7 +72,6 @@ bool quickjs_cmeta_export_value(
     quickjs_cmeta_bridge *bridge,
     const cmeta_data_desc *descriptor,
     const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
     JSValueConst value,
     void *object,
     size_t depth);

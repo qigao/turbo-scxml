@@ -71,19 +71,14 @@ static bool quickjs_cmeta_property_budget(
 }
 
 static bool quickjs_cmeta_schema_supported_impl(
-    const cmeta_data_desc *root,
     const cmeta_data_desc *descriptor,
-    const cmeta_declared_type *declared_type,
     size_t depth,
     const quickjs_cmeta_limits *limits,
-    const quickjs_cmeta_collection_adapter *collections,
-    void *collection_user,
     bool inside_collection,
     size_t *properties) {
     if (!cmeta_data_desc_valid(descriptor) ||
         depth > limits->max_conversion_depth ||
-        (descriptor->kind != CMETA_DATA_SEQUENCE &&
-         descriptor->storage_type == NULL))
+        descriptor->storage_type == NULL)
         return false;
     switch (descriptor->kind) {
     case CMETA_DATA_BOOL:
@@ -123,57 +118,33 @@ static bool quickjs_cmeta_schema_supported_impl(
                   ++*properties > limits->max_properties)) ||
                 (inside_collection &&
                  field->value->kind == CMETA_DATA_SEQUENCE) ||
+                !cmeta_type_equal(field->value->storage_type, layout_field->type) ||
                 !quickjs_cmeta_schema_supported_impl(
-                    root, field->value,
-                    layout_field->declared_type,
-                    depth + 1u, limits,
-                    collections, collection_user,
+                    field->value, depth + 1u, limits,
                     inside_collection, properties))
                 return false;
         }
         return true;
     }
-    case CMETA_DATA_SEQUENCE:
-        return collections != NULL &&
-            collections->schema_supported != NULL &&
-            collections->schema_supported(
-                root, descriptor, declared_type,
-                depth, limits, properties,
-                collection_user);
+    case CMETA_DATA_SEQUENCE: {
+        const cmeta_data_collection_ops *ops =
+            cmeta_data_collection_ops_of(descriptor);
+        const cmeta_data_desc *element =
+            cmeta_data_collection_element_data(descriptor);
+        return ops != NULL && ops->borrow != NULL &&
+            (ops->flags & CMETA_DATA_COLLECTION_ORDERED) != 0u &&
+            element != NULL && element->kind != CMETA_DATA_SEQUENCE &&
+            quickjs_cmeta_schema_supported_impl(
+                element, depth + 1u, limits, true, properties);
+    }
     default:
         return false;
     }
 }
 
-bool quickjs_cmeta_value_schema_supported(
-    const cmeta_data_desc *root,
-    const cmeta_data_desc *descriptor,
-    const cmeta_declared_type *declared_type,
-    size_t depth,
-    const quickjs_cmeta_limits *limits,
-    const quickjs_cmeta_collection_adapter *collections,
-    void *collection_user,
-    bool inside_collection,
-    size_t *properties) {
-    if (!quickjs_cmeta_limits_valid(limits) ||
-        !cmeta_data_desc_valid(root) ||
-        descriptor == NULL || properties == NULL)
-        return false;
-    if (collections == NULL)
-        collections =
-            quickjs_cmeta_default_collection_adapter();
-    return quickjs_cmeta_schema_supported_impl(
-        root, descriptor, declared_type,
-        depth, limits, collections,
-        collection_user, inside_collection,
-        properties);
-}
-
 bool quickjs_cmeta_schema_supported(
     const cmeta_data_desc *root,
     const quickjs_cmeta_limits *limits,
-    const quickjs_cmeta_collection_adapter *collections,
-    void *collection_user,
     size_t supplemental_properties) {
     size_t properties = supplemental_properties;
     if (!quickjs_cmeta_limits_valid(limits) ||
@@ -182,25 +153,31 @@ bool quickjs_cmeta_schema_supported(
         root->storage_type == NULL ||
         supplemental_properties > limits->max_properties)
         return false;
-    if (collections == NULL)
-        collections = quickjs_cmeta_default_collection_adapter();
     return quickjs_cmeta_schema_supported_impl(
-        root, root, NULL, 0u, limits,
-        collections, collection_user,
-        false, &properties);
+        root, 0u, limits, false, &properties);
+}
+
+bool quickjs_cmeta_value_schema_supported(
+    const cmeta_data_desc *descriptor,
+    size_t depth,
+    const quickjs_cmeta_limits *limits,
+    size_t *properties) {
+    if (!quickjs_cmeta_limits_valid(limits) || properties == NULL ||
+        *properties > limits->max_properties)
+        return false;
+    return quickjs_cmeta_schema_supported_impl(
+        descriptor, depth, limits, false, properties);
 }
 
 bool quickjs_cmeta_bridge_init(
     quickjs_cmeta_bridge *bridge,
     quickjs_sandbox_runtime *runtime,
     const cmeta_data_desc *root,
-    const quickjs_cmeta_limits *limits,
-    const quickjs_cmeta_collection_adapter *collections,
-    void *collection_user) {
+    const quickjs_cmeta_limits *limits) {
     if (bridge == NULL || runtime == NULL ||
         runtime->context == NULL ||
         !quickjs_cmeta_schema_supported(
-            root, limits, collections, collection_user, 0u))
+            root, limits, 0u))
         return false;
     memset(bridge, 0, sizeof(*bridge));
 #if TURBOSCXML_HAS_QUICKJS
@@ -208,36 +185,7 @@ bool quickjs_cmeta_bridge_init(
 #endif
     bridge->limits = *limits;
     bridge->root = root;
-    bridge->collections = collections != NULL
-        ? collections : quickjs_cmeta_default_collection_adapter();
-    bridge->collection_user = collection_user;
     return true;
-}
-
-static bool quickjs_cmeta_default_schema_supported(
-    const cmeta_data_desc *root,
-    const cmeta_data_desc *descriptor,
-    const cmeta_declared_type *declared_type,
-    size_t depth,
-    const quickjs_cmeta_limits *limits,
-    size_t *properties,
-    void *user) {
-    const cmeta_data_desc *element;
-    (void)root;
-    (void)declared_type;
-    (void)user;
-    if (descriptor == NULL ||
-        cmeta_data_collection_ops_of(descriptor) == NULL ||
-        descriptor->storage_type == NULL)
-        return false;
-    element = cmeta_data_collection_element_data(descriptor);
-    return element != NULL &&
-        element->kind != CMETA_DATA_SEQUENCE &&
-        quickjs_cmeta_schema_supported_impl(
-            root, element, NULL,
-            depth + 1u, limits,
-            quickjs_cmeta_default_collection_adapter(),
-            NULL, true, properties);
 }
 
 #if TURBOSCXML_HAS_QUICKJS
@@ -352,11 +300,18 @@ static bool quickjs_cmeta_write_unsigned(
     return true;
 }
 
+static JSValue quickjs_cmeta_import_collection(
+    quickjs_cmeta_bridge *bridge, const cmeta_data_desc *descriptor,
+    const void *object, size_t depth);
+
+static bool quickjs_cmeta_export_collection(
+    quickjs_cmeta_bridge *bridge, const cmeta_data_desc *descriptor,
+    JSValueConst value, void *object, size_t depth);
+
 JSValue quickjs_cmeta_import_value(
     quickjs_cmeta_bridge *bridge,
     const cmeta_data_desc *descriptor,
     const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
     const void *object,
     size_t depth) {
     JSContext *context;
@@ -365,10 +320,7 @@ JSValue quickjs_cmeta_import_value(
         depth > bridge->limits.max_conversion_depth)
         return JS_EXCEPTION;
     context = bridge->context;
-    if (descriptor->kind != CMETA_DATA_SEQUENCE &&
-        (storage_type == NULL ||
-         descriptor->storage_type == NULL ||
-         !cmeta_type_equal(descriptor->storage_type, storage_type)))
+    if (!cmeta_type_equal(descriptor->storage_type, storage_type))
         return JS_EXCEPTION;
     switch (descriptor->kind) {
     case CMETA_DATA_BOOL: {
@@ -450,7 +402,6 @@ JSValue quickjs_cmeta_import_value(
             value = quickjs_cmeta_import_value(
                 bridge, field->value,
                 layout_field->type,
-                layout_field->declared_type,
                 (const unsigned char *)object + field->offset,
                 depth + 1u);
             if (JS_IsException(value) ||
@@ -465,13 +416,8 @@ JSValue quickjs_cmeta_import_value(
         return result;
     }
     case CMETA_DATA_SEQUENCE:
-        if (bridge->collections == NULL ||
-            bridge->collections->import_collection == NULL)
-            return JS_EXCEPTION;
-        return bridge->collections->import_collection(
-            bridge, descriptor, storage_type,
-            declared_type, object, depth,
-            bridge->collection_user);
+        return quickjs_cmeta_import_collection(
+            bridge, descriptor, object, depth);
     default:
         return JS_EXCEPTION;
     }
@@ -481,7 +427,6 @@ bool quickjs_cmeta_export_value(
     quickjs_cmeta_bridge *bridge,
     const cmeta_data_desc *descriptor,
     const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
     JSValueConst value,
     void *object,
     size_t depth) {
@@ -489,10 +434,7 @@ bool quickjs_cmeta_export_value(
     if (bridge == NULL || descriptor == NULL ||
         object == NULL || bridge->context == NULL ||
         !cmeta_type_desc_valid(storage_type) ||
-        (descriptor->kind != CMETA_DATA_SEQUENCE &&
-         (descriptor->storage_type == NULL ||
-          !cmeta_type_equal(
-              descriptor->storage_type, storage_type))) ||
+        !cmeta_type_equal(descriptor->storage_type, storage_type) ||
         depth > bridge->limits.max_conversion_depth)
         return false;
     context = bridge->context;
@@ -607,7 +549,6 @@ bool quickjs_cmeta_export_value(
             ok = quickjs_cmeta_export_value(
                 bridge, field->value,
                 layout_field->type,
-                layout_field->declared_type,
                 property,
                 (unsigned char *)object + field->offset,
                 depth + 1u);
@@ -617,13 +558,8 @@ bool quickjs_cmeta_export_value(
         return true;
     }
     case CMETA_DATA_SEQUENCE:
-        if (bridge->collections == NULL ||
-            bridge->collections->export_collection == NULL)
-            return false;
-        return bridge->collections->export_collection(
-            bridge, descriptor, storage_type,
-            declared_type, value, object, depth,
-            bridge->collection_user);
+        return quickjs_cmeta_export_collection(
+            bridge, descriptor, value, object, depth);
     default:
         return false;
     }
@@ -664,7 +600,6 @@ bool quickjs_cmeta_import_root(
         value = quickjs_cmeta_import_value(
             bridge, field->value,
             layout_field->type,
-            layout_field->declared_type,
             (const unsigned char *)state + field->offset,
             1u);
         if (JS_IsException(value) ||
@@ -721,7 +656,6 @@ bool quickjs_cmeta_export_root(
         ok = quickjs_cmeta_export_value(
             bridge, field->value,
             layout_field->type,
-            layout_field->declared_type,
             value,
             (unsigned char *)state + field->offset,
             1u);
@@ -731,23 +665,15 @@ bool quickjs_cmeta_export_root(
     return ok;
 }
 
-static JSValue quickjs_cmeta_default_import_collection(
-    quickjs_cmeta_bridge *bridge,
-    const cmeta_data_desc *descriptor,
-    const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
-    const void *object,
-    size_t depth,
-    void *user) {
+static JSValue quickjs_cmeta_import_collection(
+    quickjs_cmeta_bridge *bridge, const cmeta_data_desc *descriptor,
+    const void *object, size_t depth) {
     cmeta_data_collection_borrow_cursor cursor = {0};
     const cmeta_data_desc *element;
     JSValue result;
     size_t length = 0u;
     size_t index = 0u;
     cmeta_status status;
-    (void)storage_type;
-    (void)declared_type;
-    (void)user;
     if (bridge == NULL || descriptor == NULL ||
         object == NULL ||
         cmeta_data_collection_ops_of(descriptor) == NULL)
@@ -760,7 +686,7 @@ static JSValue quickjs_cmeta_default_import_collection(
     if (status != CMETA_OK ||
         cmeta_data_collection_borrow_size(
             &cursor, &length) != CMETA_OK ||
-        length > bridge->limits.max_array_items)
+        length > UINT32_MAX || length > bridge->limits.max_array_items)
         return JS_EXCEPTION;
     result = JS_NewArray(bridge->context);
     if (JS_IsException(result)) return result;
@@ -780,7 +706,7 @@ static JSValue quickjs_cmeta_default_import_collection(
         }
         js_value = quickjs_cmeta_import_value(
             bridge, element, element->storage_type,
-            NULL, value, depth + 1u);
+            value, depth + 1u);
         if (JS_IsException(js_value) ||
             JS_SetPropertyUint32(
                 bridge->context, result,
@@ -800,15 +726,9 @@ static JSValue quickjs_cmeta_default_import_collection(
     return result;
 }
 
-static bool quickjs_cmeta_default_export_collection(
-    quickjs_cmeta_bridge *bridge,
-    const cmeta_data_desc *descriptor,
-    const cmeta_type_desc *storage_type,
-    const cmeta_declared_type *declared_type,
-    JSValueConst value,
-    void *object,
-    size_t depth,
-    void *user) {
+static bool quickjs_cmeta_export_collection(
+    quickjs_cmeta_bridge *bridge, const cmeta_data_desc *descriptor,
+    JSValueConst value, void *object, size_t depth) {
     const cmeta_data_desc *element;
     quickjs_cmeta_aligned_storage scratch = {0};
     cmeta_collector collector = {0};
@@ -818,9 +738,6 @@ static bool quickjs_cmeta_default_export_collection(
     bool element_live = false;
     bool begun = false;
     bool ok = false;
-    (void)storage_type;
-    (void)declared_type;
-    (void)user;
     if (bridge == NULL || descriptor == NULL ||
         object == NULL || !JS_IsArray(value))
         return false;
@@ -859,7 +776,7 @@ static bool quickjs_cmeta_default_export_collection(
         if (JS_IsException(item) ||
             !quickjs_cmeta_export_value(
                 bridge, element, element->storage_type,
-                NULL, item, scratch.value, depth + 1u)) {
+                item, scratch.value, depth + 1u)) {
             if (!JS_IsException(item))
                 JS_FreeValue(bridge->context, item);
             goto cleanup;
@@ -890,18 +807,6 @@ cleanup:
 }
 
 #endif
-
-const quickjs_cmeta_collection_adapter *
-quickjs_cmeta_default_collection_adapter(void) {
-    static const quickjs_cmeta_collection_adapter adapter = {
-        quickjs_cmeta_default_schema_supported,
-#if TURBOSCXML_HAS_QUICKJS
-        quickjs_cmeta_default_import_collection,
-        quickjs_cmeta_default_export_collection
-#endif
-    };
-    return &adapter;
-}
 
 typedef enum quickjs_cmeta_state_lifecycle {
     QUICKJS_CMETA_STATE_TRIVIAL,

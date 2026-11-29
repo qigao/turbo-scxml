@@ -32,7 +32,6 @@ typedef struct fia_binding {
     size_t name_size;
     const cmeta_data_desc *data;
     const cmeta_type_desc *type;
-    const cmeta_declared_type *declared_type;
     void *destination;
     const void *prototype;
     unsigned char *bound;
@@ -66,8 +65,7 @@ static bool expression_limits_valid(const vxml_quickjs_fia_limits *limits,
     const cmeta_data_desc *root) {
     return limits != NULL && quickjs_sandbox_limits_valid(&limits->engine) &&
         quickjs_cmeta_limits_valid(&limits->values) &&
-        quickjs_cmeta_schema_supported(root, &limits->values,
-            quickjs_cmeta_default_collection_adapter(), NULL, 0u) &&
+        quickjs_cmeta_schema_supported(root, &limits->values, 0u) &&
         quickjs_cmeta_state_lifecycle_supported(root);
 }
 
@@ -328,7 +326,7 @@ static vxml_status bindings_create(const fia_expression *expression,
         }
         bindings[count++] = (fia_binding){
             .name = field->name, .name_size = name_size, .data = field->value,
-            .type = layout->type, .declared_type = layout->declared_type,
+            .type = layout->type,
             .destination = (unsigned char *)runtime->root + field->offset,
             .prototype = runtime->root_bound[i]
                 ? (const unsigned char *)runtime->root + field->offset : NULL,
@@ -340,9 +338,8 @@ static vxml_status bindings_create(const fia_expression *expression,
         const cmeta_type_desc *type = bindings[i].type;
         size_t properties = 0u;
         if (!quickjs_cmeta_value_lifecycle_supported(bindings[i].data) ||
-            !quickjs_cmeta_value_schema_supported(expression->root, bindings[i].data,
-                bindings[i].declared_type, 1u, &expression->limits.values,
-                quickjs_cmeta_default_collection_adapter(), NULL, false, &properties))
+            !quickjs_cmeta_value_schema_supported(bindings[i].data, 1u,
+                &expression->limits.values, &properties))
             return VXML_INVALID_CONTRACT;
         if (type->size > SIZE_MAX - (type->align - 1u) ||
             type->size + type->align - 1u > expression->limits.values.max_snapshot_bytes - bytes)
@@ -404,7 +401,7 @@ static bool project_bindings(quickjs_cmeta_bridge *bridge, JSValueConst global,
     for (size_t i = 0u; i < count; ++i) {
         const fia_binding *binding = &bindings[i];
         JSValue imported = *binding->bound ? quickjs_cmeta_import_value(bridge,
-            binding->data, binding->type, binding->declared_type, binding->destination, 1u) : JS_UNDEFINED;
+            binding->data, binding->type, binding->destination, 1u) : JS_UNDEFINED;
         if (JS_IsException(imported)) return false;
         if (JS_SetPropertyUint32(context, cells, (uint32_t)i, imported) < 0) return false;
         if (binding->namespace_id != FIA_ANONYMOUS &&
@@ -521,7 +518,7 @@ static vxml_status expression_evaluate(const void *opaque, vxml_cmeta_value_kind
     if (status != VXML_OK) goto done;
     context = engine.context;
     if (!quickjs_cmeta_bridge_init(&bridge, &engine, expression->root,
-        &expression->limits.values, quickjs_cmeta_default_collection_adapter(), NULL)) {
+        &expression->limits.values)) {
         status = VXML_INVALID_CONTRACT;
         goto done;
     }
@@ -559,7 +556,7 @@ static vxml_status expression_evaluate(const void *opaque, vxml_cmeta_value_kind
                 goto done;
             }
             const bool converted = quickjs_cmeta_export_value(&bridge, binding->data,
-                binding->type, binding->declared_type, exported, binding->pending.value, 1u);
+                binding->type, exported, binding->pending.value, 1u);
             JS_FreeValue(context, exported);
             if (!converted) {
                 status = quickjs_sandbox_deadline_expired(&engine)
