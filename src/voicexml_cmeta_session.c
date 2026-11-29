@@ -976,7 +976,7 @@ static void terminal_publish(
         .kind = session->terminal_exit.kind,
         .entries = session->terminal_exit.entries,
         .count = session->terminal_exit.count};
-    session->terminal_kind = session->pending_terminal_kind;
+    owner->terminal_kind = session->pending_terminal_kind;
     session->terminal_event = session->pending_terminal_event;
     session->terminal_event_size = session->pending_terminal_event_size;
     session->pending_terminal_kind = VXML_CMETA_TERMINAL_NONE;
@@ -14820,7 +14820,7 @@ static bool terminal_control_valid(
         !terminal_exit_valid(&profile->terminal_exit))
         return false;
     program = (const vxml_cmeta_program_data *)impl->program->profile_data;
-    switch (profile->terminal_kind) {
+    switch (impl->terminal_kind) {
     case VXML_CMETA_TERMINAL_NONE:
         return profile->terminal_event == NULL &&
             profile->terminal_event_size == 0u &&
@@ -14862,7 +14862,7 @@ vxml_status vxml_session_cmeta_terminal_kind(
     profile = (const vxml_cmeta_session_data *)impl->profile_data;
     if (!terminal_control_valid(impl, profile))
         return VXML_INVALID_STRUCTURE;
-    *out_kind = profile->terminal_kind;
+    *out_kind = impl->terminal_kind;
     return VXML_OK;
 }
 
@@ -14880,7 +14880,7 @@ vxml_status vxml_session_cmeta_terminal_event(
     profile = (const vxml_cmeta_session_data *)impl->profile_data;
     if (!terminal_control_valid(impl, profile))
         return VXML_INVALID_STRUCTURE;
-    if (profile->terminal_kind != VXML_CMETA_TERMINAL_RETURN_EVENT)
+    if (impl->terminal_kind != VXML_CMETA_TERMINAL_RETURN_EVENT)
         return VXML_INVALID_STATE;
     out_event->data = profile->terminal_event;
     out_event->size = profile->terminal_event_size;

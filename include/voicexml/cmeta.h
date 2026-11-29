@@ -923,14 +923,6 @@ typedef struct vxml_cmeta_prompt_view_v1 {
 
 #define VXML_CMETA_PROMPT_VIEW_ABI_V1 1u
 
-typedef enum vxml_cmeta_terminal_kind {
-    VXML_CMETA_TERMINAL_NONE = 0,
-    VXML_CMETA_TERMINAL_EXIT,
-    VXML_CMETA_TERMINAL_RETURN,
-    VXML_CMETA_TERMINAL_RETURN_EVENT,
-    VXML_CMETA_TERMINAL_DISCONNECT
-} vxml_cmeta_terminal_kind;
-
 vxml_status vxml_compile_cmeta(
     const void *bytes, size_t size,
     const vxml_limits *limits,

@@ -10,10 +10,13 @@ This slice distinguishes terminal control from terminal payload.
 FIA exhaustion        -> VXML_CMETA_TERMINAL_NONE
 ```
 
-The Session still enters `VXML_SESSION_EXITED` for all terminal controls.
-Call `vxml_session_cmeta_terminal_kind()` to distinguish why. Historical
-`vxml_session_cmeta_exit_kind/count/at` remain compatible and continue to
-expose the bounded terminal value snapshot. A return namelist reuses that
+The Session enters `VXML_SESSION_EXITED` for all terminal controls; the
+committed terminal kind distinguishes a disconnect suspension from a final
+exit. The single terminal kind lives in the common Session owner so
+DialogManager can inspect it without linking the CMeta profile.
+`vxml_session_cmeta_terminal_kind()` reads the same committed kind;
+`vxml_session_cmeta_exit_kind/count/at` expose the bounded terminal value
+snapshot. A return namelist reuses that
 owned snapshot; no provider-owned bytes survive publication.
 
 A literal return Event is copied into immutable Program storage and can be
@@ -22,6 +25,11 @@ dispatch it locally: #164 owns subdialog parent/child routing.
 
 The bounded CMeta profile deliberately rejects dynamic `eventexpr`,
 `messageexpr`, and message plumbing in this slice rather than coercing them.
-`disconnect` is a terminal control signal; the owning dialog/telephony layer
-is responsible for the actual connection operation and final-processing
-integration.
+`disconnect` suspends the managed dialog and publishes `dialog.disconnect`
+through the existing manager Event sink. The CCXML application owns the
+connection decision. Normal dialog termination injects exactly
+`connection.disconnect.hangup` into the suspended Session's scoped handler;
+immediate termination destroys it without invoking that handler.
+The bounded profile still supports only the empty `<disconnect/>` element.
+Disconnect namelists, detach/resume and full VoiceXML final-processing
+semantics remain separate work.

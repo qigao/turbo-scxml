@@ -2,6 +2,7 @@
 
 #include "tinytest.h"
 #include "voicexml_test_allocator.h"
+#include "voicexml_internal.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -15,6 +16,7 @@ typedef struct allocation_tracker {
     size_t fail_on_call;
     size_t live_count;
     size_t invalid_operations;
+    bool poison_malloc;
     void *live[TRACKED_ALLOCATION_CAPACITY];
 } allocation_tracker;
 
@@ -52,6 +54,8 @@ static void *tracked_malloc(size_t size) {
     void *pointer;
     if (tracker_should_fail()) return NULL;
     pointer = malloc(size);
+    if (pointer != NULL && tracker.poison_malloc)
+        memset(pointer, 0xa5, size);
     tracker_add(pointer);
     return pointer;
 }
@@ -171,7 +175,7 @@ spec("VoiceXML allocator cleanup") {
         }
     }
 
-    it("leaves session output empty when its allocation fails") {
+    it("settles allocation failure and initializes the whole Session over reused memory") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
             "<form><block/></form></vxml>";
@@ -191,9 +195,21 @@ spec("VoiceXML allocator cleanup") {
         check_equal(tracker.invalid_operations, (size_t)0u);
 
         tracker_reset(0u);
+        tracker.poison_malloc = true;
         check_equal(vxml_session_init(&session, &program), VXML_OK);
         check_equal(tracker.calls, (size_t)1u);
         check_equal(tracker.live_count, (size_t)1u);
+        const vxml_session_impl *impl = session.impl;
+        check_equal(impl->terminal_kind, VXML_CMETA_TERMINAL_NONE);
+        check_equal(impl->exit_result.kind, VXML_CMETA_EXIT_EMPTY);
+        check_equal(impl->exit_result.count, (size_t)0u);
+        check_null(impl->exit_result.entries);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+        check_equal(impl->terminal_kind, VXML_CMETA_TERMINAL_NONE);
+        check_equal(impl->exit_result.kind, VXML_CMETA_EXIT_EMPTY);
+        check_equal(impl->exit_result.count, (size_t)0u);
+        check_null(impl->exit_result.entries);
         vxml_session_destroy(&session);
         check_equal(tracker.live_count, (size_t)0u);
         vxml_test_allocator_reset();

@@ -1006,7 +1006,6 @@ typedef struct vxml_cmeta_session_data {
     vxml_cmeta_terminal_kind pending_terminal_kind;
     const char *pending_terminal_event;
     size_t pending_terminal_event_size;
-    vxml_cmeta_terminal_kind terminal_kind;
     const char *terminal_event;
     size_t terminal_event_size;
     const char *pending_navigation_uri;

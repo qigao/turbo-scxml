@@ -189,41 +189,10 @@ vxml_status vxml_session_init_profile(
         return VXML_INVALID_CONTRACT;
     impl = (vxml_session_impl *)vxml_malloc(sizeof(*impl));
     if (impl == NULL) return VXML_ALLOCATION_FAILED;
-    impl->program = program_impl;
-    impl->state = VXML_SESSION_READY;
-    impl->error = VXML_OK;
-    impl->navigation_uri = NULL;
-    impl->navigation_uri_size = 0u;
-    impl->navigation_fetchaudio_uri = NULL;
-    impl->navigation_fetchaudio_uri_size = 0u;
-    impl->navigation_has_fetchaudio_delay = false;
-    impl->navigation_fetchaudio_delay_us = UINT64_C(0);
-    impl->navigation_has_fetchaudio_minimum = false;
-    impl->navigation_fetchaudio_minimum_us = UINT64_C(0);
-    impl->submit_uri = NULL;
-    impl->submit_uri_size = 0u;
-    impl->submit_method = 0;
-    impl->submit_enctype = 0;
-    impl->submit_fields = NULL;
-    impl->submit_field_count = 0u;
-    impl->submit_has_timeout = false;
-    impl->submit_timeout_us = UINT64_C(0);
-    impl->submit_fetchaudio_uri = NULL;
-    impl->submit_fetchaudio_uri_size = 0u;
-    impl->submit_has_fetchaudio_delay = false;
-    impl->submit_fetchaudio_delay_us = UINT64_C(0);
-    impl->submit_has_fetchaudio_minimum = false;
-    impl->submit_fetchaudio_minimum_us = UINT64_C(0);
-    impl->submit_recordings = NULL;
-    impl->submit_recording_count = 0u;
-    impl->submit_parts = NULL;
-    impl->submit_part_count = 0u;
-    impl->script_src = NULL;
-    impl->script_src_size = 0u;
-    impl->script_charset = NULL;
-    impl->script_charset_size = 0u;
-    impl->profile_data = NULL;
-    impl->document_context = (vxml_session_document_context){0};
+    *impl = (vxml_session_impl){
+        .program = program_impl,
+        .state = VXML_SESSION_READY,
+        .error = VXML_OK};
     if (program_impl->profile_session_init != NULL) {
         status = program_impl->profile_session_init(impl, options);
         if (status != VXML_OK) {
@@ -643,12 +612,23 @@ vxml_status vxml_session_raise_event(
     impl = (vxml_session_impl *)session->impl;
     if (impl->state == VXML_SESSION_CLOSED)
         return VXML_CLOSED;
-    if (impl->state != VXML_SESSION_RUNNING)
+    const bool disconnect_hangup =
+        impl->state == VXML_SESSION_EXITED &&
+        impl->terminal_kind == VXML_CMETA_TERMINAL_DISCONNECT &&
+        event_name_size == sizeof("connection.disconnect.hangup") - 1u &&
+        memcmp(event_name, "connection.disconnect.hangup", event_name_size) == 0;
+    if (impl->state != VXML_SESSION_RUNNING && !disconnect_hangup)
         return VXML_INVALID_STATE;
     if (impl->program == NULL)
         return VXML_INVALID_CONTRACT;
     if (impl->program->profile_session_raise_event == NULL)
         return VXML_UNSUPPORTED_FEATURE;
+    if (disconnect_hangup) {
+        /* The owner has answered the disconnect request. Reenter only the
+           scoped event handler, not the interrupted FIA. */
+        impl->terminal_kind = VXML_CMETA_TERMINAL_NONE;
+        impl->state = VXML_SESSION_RUNNING;
+    }
     return impl->program->profile_session_raise_event(
         impl, event_name, event_name_size);
 }
@@ -694,6 +674,7 @@ vxml_status vxml_session_close(vxml_session *session) {
         impl->submit_fields = NULL;
         impl->submit_field_count = 0u;
         impl->exit_result = (vxml_exit_result_view){0};
+        impl->terminal_kind = VXML_CMETA_TERMINAL_NONE;
         impl->state = VXML_SESSION_CLOSED;
     }
     return VXML_OK;

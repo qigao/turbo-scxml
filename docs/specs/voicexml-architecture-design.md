@@ -755,6 +755,14 @@ cancels pending collection and publishes an empty exit through the same
 manager owner-turn path. Both modes exercise FULL without replay. Media
 bridge teardown is not claimed by this slice.
 
+The managed VoiceXML `<disconnect/>` control now suspends the existing
+Session and publishes `dialog.disconnect`, not `dialog.exit`. The CCXML
+application decides whether to issue the telephony disconnect, then normal
+termination on connection confirmation invokes the retained hangup handler.
+An ignored request leaves the row waiting without replay. The integration
+witness compares ignore and disconnect decisions, FULL and startup order.
+No disconnect namelist or detach/resume support is claimed.
+
 This is in-tree integration evidence, not an installed combined API or a generic
 event transport. The canonical `ccxml_event` now carries an independent borrowed
 dialog ID. CCXML QuickJS projects it as `event$.dialogid`; the native CMeta

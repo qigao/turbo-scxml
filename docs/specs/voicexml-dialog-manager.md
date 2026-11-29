@@ -356,6 +356,27 @@ effect commit. Actual media bridge teardown and `conference.unjoined`
 remain a separate integration requirement; no synthetic bridge events are
 emitted. Normal termination continues to dispatch hangup before closing.
 
+### VoiceXML disconnect suspension
+
+Per [CCXML 1.0 section 7.3.4 and Appendix D.8](https://www.w3.org/TR/ccxml/#Events),
+a VoiceXML disconnect requests a CCXML decision rather than independently
+closing a Connection. The manager reads the common Session terminal kind,
+quiesces the existing external producers, and selects one `dialog.disconnect`
+event. `dialog.started` precedes it, including at startup. FULL retains the
+Session and selected event, with no repeat progress or provider effects.
+After acceptance the row waits without scheduling the Session; an ignored
+request remains retained until explicit termination or manager close.
+Normal termination injects `connection.disconnect.hangup` into the retained
+scoped event handler and publishes its resulting `dialog.exit` values.
+Immediate termination bypasses the handler. A discarded termination ticket
+restores the waiting state. A committed termination may supersede a pending,
+unaccepted disconnect notification, but never a previously selected terminal
+exit/error. No automatic call disconnect or synthetic connection event is
+emitted. The explicit application transition may issue `<disconnect/>` and
+later `<dialogterminate>` on the real connection confirmation. Disconnect
+namelists, detach/resume, unrestricted final processing and media bridge
+lifecycle remain outside this bounded slice.
+
 ## Backpressure and limits
 
 The config explicitly bounds:
