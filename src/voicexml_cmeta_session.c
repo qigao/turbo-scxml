@@ -78,14 +78,11 @@ static bool session_event_options_valid(
 
 static bool session_prompt_media_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const size_t adapter_prefix_size =
-        offsetof(vxml_cmeta_prompt_media_adapter_v1, cancel) +
-        sizeof(((vxml_cmeta_prompt_media_adapter_v1 *)0)->cancel);
-    const vxml_cmeta_prompt_media_adapter_v1 *adapter;
+    const vxml_cmeta_prompt_media_adapter_v2 *adapter;
     adapter = options->prompt_media;
     return adapter != NULL &&
-        adapter->abi_version == VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= adapter_prefix_size &&
+        adapter->abi_version == VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V2 &&
+        adapter->struct_size == sizeof(*adapter) &&
         adapter->prepare != NULL &&
         adapter->cancel != NULL;
 }
@@ -12977,95 +12974,12 @@ vxml_status vxml_session_cmeta_prompt(
     return VXML_OK;
 }
 
-static vxml_status prompt_media_request_from_impl(
-    const vxml_session_impl *impl,
-    vxml_cmeta_prompt_media_request_v1 *out_request) {
-    const vxml_cmeta_field_row *field = NULL;
-    const vxml_cmeta_prompt_row *prompt = NULL;
-    const vxml_cmeta_session_data *profile;
-    unsigned prompt_count = 0u;
-    vxml_status status;
-    if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    *out_request = (vxml_cmeta_prompt_media_request_v1){0};
-    if (impl == NULL) return VXML_INVALID_CONTRACT;
-    status = selected_prompt_row(
-        impl, &field, &prompt, &prompt_count);
-    if (status != VXML_OK) return status;
-    profile = (const vxml_cmeta_session_data *)impl->profile_data;
-
-    out_request->abi_version = VXML_CMETA_PROMPT_MEDIA_REQUEST_ABI_V1;
-    out_request->struct_size =
-        sizeof(vxml_cmeta_prompt_media_request_v1);
-    out_request->generation = profile->collect_generation;
-    out_request->field = field != NULL
-        ? (vxml_cmeta_name_view){field->name, field->name_size}
-        : (vxml_cmeta_name_view){0};
-    out_request->prompt_count = prompt_count;
-    out_request->selected_count =
-        prompt != NULL ? prompt->count : 0u;
-    if (prompt == NULL)
-        return VXML_OK;
-    if (prompt->foreach_count != 0u)
-        return VXML_UNSUPPORTED_FEATURE;
-    out_request->bargein = prompt->bargein;
-    out_request->bargein_type = prompt->bargein_type;
-    if (prompt->segment_count != 1u)
-        return VXML_UNSUPPORTED_FEATURE;
-
-    out_request->segment_count = 1u;
-    out_request->segment.kind = prompt->media_kind;
-    out_request->segment.payload =
-        (vxml_cmeta_name_view){
-            prompt->media_payload, prompt->media_payload_size};
-    out_request->segment.media_type =
-        (vxml_cmeta_name_view){0};
-    if (prompt->media_kind == VXML_CMETA_PROMPT_MEDIA_TEXT)
-        out_request->required_capabilities =
-            VXML_CMETA_PROMPT_MEDIA_CAP_TEXT;
-    else if (prompt->media_kind == VXML_CMETA_PROMPT_MEDIA_SSML) {
-        out_request->required_capabilities =
-            VXML_CMETA_PROMPT_MEDIA_CAP_SSML;
-        out_request->segment.media_type =
-            (vxml_cmeta_name_view){
-                "application/ssml+xml",
-                sizeof("application/ssml+xml") - 1u};
-    } else if (prompt->media_kind == VXML_CMETA_PROMPT_MEDIA_AUDIO)
-        out_request->required_capabilities =
-            VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO;
-    else if (prompt->media_kind == VXML_CMETA_PROMPT_MEDIA_MARK)
-        out_request->required_capabilities =
-            VXML_CMETA_PROMPT_MEDIA_CAP_MARK;
-    else
-        return VXML_INVALID_STRUCTURE;
-    return VXML_OK;
-}
-
 static bool prompt_media_unresolved_dynamic_mark(
     const vxml_cmeta_prompt_media_segment_v1 *segment) {
     return segment != NULL &&
         segment->kind == VXML_CMETA_PROMPT_MEDIA_MARK &&
         (segment->payload.data == NULL ||
          segment->payload.size == 0u);
-}
-
-vxml_status vxml_session_cmeta_prompt_media_request(
-    const vxml_session *session,
-    vxml_cmeta_prompt_media_request_v1 *out_request) {
-    const vxml_session_impl *impl;
-    vxml_status status;
-    if (out_request != NULL)
-        *out_request = (vxml_cmeta_prompt_media_request_v1){0};
-    if (session == NULL || out_request == NULL)
-        return VXML_INVALID_ARGUMENT;
-    impl = cmeta_session(session);
-    if (impl == NULL) return VXML_INVALID_CONTRACT;
-    status = prompt_media_request_from_impl(impl, out_request);
-    if (status == VXML_OK &&
-        out_request->segment_count != 0u &&
-        prompt_media_unresolved_dynamic_mark(
-            &out_request->segment))
-        return VXML_UNSUPPORTED_FEATURE;
-    return status;
 }
 
 static vxml_status prompt_media_batch_request_from_impl(
@@ -14305,44 +14219,8 @@ static vxml_status prompt_media_prepare(
             session, VXML_UNSUPPORTED_FEATURE);
     }
 
-    if (batch.segment_count == 1u) {
-        vxml_cmeta_prompt_media_request_v1 request = {
-            .abi_version = VXML_CMETA_PROMPT_MEDIA_REQUEST_ABI_V1,
-            .struct_size =
-                sizeof(vxml_cmeta_prompt_media_request_v1),
-            .generation = batch.generation,
-            .required_capabilities =
-                batch.required_capabilities,
-            .field = batch.field,
-            .prompt_count = batch.prompt_count,
-            .selected_count = batch.selected_count,
-            .segment_count = 1u,
-            .segment = batch.segments[0],
-            .bargein = batch.bargein,
-            .bargein_type = batch.bargein_type
-        };
-        if (profile->prompt_media_adapter->prepare == NULL) {
-            prompt_media_abort_transaction(profile, program);
-            return VXML_INVALID_CONTRACT;
-        }
-        status = profile->prompt_media_adapter->prepare(
-            profile->prompt_media_user,
-            &request, &ticket, &provider_error);
-    } else {
-        const size_t batch_field_size =
-            offsetof(vxml_cmeta_prompt_media_adapter_v1, prepare_batch) +
-            sizeof(profile->prompt_media_adapter->prepare_batch);
-        if (profile->prompt_media_adapter->struct_size <
-                batch_field_size ||
-            profile->prompt_media_adapter->prepare_batch == NULL) {
-            prompt_media_abort_transaction(profile, program);
-            return prompt_media_admission_failure(
-                session, VXML_UNSUPPORTED_FEATURE);
-        }
-        status = profile->prompt_media_adapter->prepare_batch(
-            profile->prompt_media_user,
-            &batch, &ticket, &provider_error);
-    }
+    status = profile->prompt_media_adapter->prepare(
+        profile->prompt_media_user, &batch, &ticket, &provider_error);
 
     cmeta_publish_redacted_provider_error(
         out_error, status, "VoiceXML prompt media provider error");

@@ -265,20 +265,21 @@ static void cancel_prompt(void *user, uint64_t generation) {
     check_equal(generation, probe->generation);
     ++probe->cancels;
 }
-static vxml_status prepare_prompt(void *user, const vxml_cmeta_prompt_media_request_v1 *request,
+static vxml_status prepare_prompt(void *user, const vxml_cmeta_prompt_media_batch_request_v1 *request,
     vxml_cmeta_prompt_media_ticket_v1 *ticket, const char **error) {
     prompt_probe *probe = user;
     (void)error;
     ++probe->prepares;
     probe->generation = request->generation;
-    check_less(request->segment.payload.size, sizeof(probe->payload));
-    memcpy(probe->payload, request->segment.payload.data, request->segment.payload.size);
-    probe->payload[request->segment.payload.size] = '\0';
+    check_equal(request->segment_count, (size_t)1u);
+    check_less(request->segments[0].payload.size, sizeof(probe->payload));
+    memcpy(probe->payload, request->segments[0].payload.data, request->segments[0].payload.size);
+    probe->payload[request->segments[0].payload.size] = '\0';
     *ticket = (vxml_cmeta_prompt_media_ticket_v1){commit_prompt, discard_prompt, probe};
     return probe->status;
 }
-static const vxml_cmeta_prompt_media_adapter_v1 prompt_adapter = {
-    .abi_version = VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V1, .struct_size = sizeof(prompt_adapter),
+static const vxml_cmeta_prompt_media_adapter_v2 prompt_adapter = {
+    .abi_version = VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V2, .struct_size = sizeof(prompt_adapter),
     .capabilities = VXML_CMETA_PROMPT_MEDIA_CAP_TEXT | VXML_CMETA_PROMPT_MEDIA_CAP_MARK,
     .prepare = prepare_prompt, .cancel = cancel_prompt};
 static void attach_media(vxml_cmeta_session_options_v1 *options,

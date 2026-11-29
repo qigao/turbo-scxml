@@ -1884,7 +1884,6 @@ static vxml_cmeta_session_options_v1 initial_session_options(
 typedef struct cmeta_prompt_media_probe {
     vxml_status prepare_status;
     size_t prepare_calls;
-    size_t batch_prepare_calls;
     size_t commit_calls;
     size_t discard_calls;
     size_t cancel_calls;
@@ -1893,14 +1892,12 @@ typedef struct cmeta_prompt_media_probe {
     uint64_t generation;
     unsigned prompt_count;
     unsigned selected_count;
-    vxml_cmeta_prompt_media_segment_kind kind;
     size_t batch_segment_count;
     size_t batch_fallback_count;
     vxml_cmeta_prompt_media_fallback_v1 batch_fallbacks[16];
     vxml_cmeta_prompt_media_segment_kind batch_kinds[32];
-    char batch_payloads[32][128];
+    char batch_payloads[32][256];
     char field[32];
-    char payload[256];
 } cmeta_prompt_media_probe;
 
 static void cmeta_prompt_media_commit(void *user) {
@@ -1922,51 +1919,6 @@ static void cmeta_prompt_media_discard(void *user) {
 
 static vxml_status cmeta_prompt_media_prepare(
     void *user,
-    const vxml_cmeta_prompt_media_request_v1 *request,
-    vxml_cmeta_prompt_media_ticket_v1 *out_ticket,
-    const char **out_error) {
-    cmeta_prompt_media_probe *probe =
-        (cmeta_prompt_media_probe *)user;
-    if (out_error != NULL) *out_error = NULL;
-    if (probe == NULL || request == NULL || out_ticket == NULL ||
-        request->abi_version != VXML_CMETA_PROMPT_MEDIA_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
-        request->segment_count != 1u ||
-        request->field.data == NULL ||
-        request->field.size >= sizeof(probe->field) ||
-        (request->segment.kind != VXML_CMETA_PROMPT_MEDIA_TEXT &&
-         request->segment.kind != VXML_CMETA_PROMPT_MEDIA_SSML &&
-         request->segment.kind != VXML_CMETA_PROMPT_MEDIA_AUDIO &&
-         request->segment.kind != VXML_CMETA_PROMPT_MEDIA_MARK) ||
-        request->segment.payload.data == NULL ||
-        request->segment.payload.size >= sizeof(probe->payload))
-        return VXML_INVALID_CONTRACT;
-    ++probe->prepare_calls;
-    *out_ticket = (vxml_cmeta_prompt_media_ticket_v1){0};
-    if (probe->prepare_status != VXML_OK)
-        return probe->prepare_status;
-    if (probe->reserved || probe->active)
-        return VXML_INVALID_STATE;
-    probe->generation = request->generation;
-    probe->prompt_count = request->prompt_count;
-    probe->selected_count = request->selected_count;
-    probe->kind = request->segment.kind;
-    memcpy(probe->field, request->field.data, request->field.size);
-    probe->field[request->field.size] = '\0';
-    memcpy(probe->payload,
-           request->segment.payload.data,
-           request->segment.payload.size);
-    probe->payload[request->segment.payload.size] = '\0';
-    probe->reserved = true;
-    *out_ticket = (vxml_cmeta_prompt_media_ticket_v1){
-        .commit = cmeta_prompt_media_commit,
-        .discard = cmeta_prompt_media_discard,
-        .user = probe};
-    return VXML_OK;
-}
-
-static vxml_status cmeta_prompt_media_prepare_batch(
-    void *user,
     const vxml_cmeta_prompt_media_batch_request_v1 *request,
     vxml_cmeta_prompt_media_ticket_v1 *out_ticket,
     const char **out_error) {
@@ -1977,9 +1929,9 @@ static vxml_status cmeta_prompt_media_prepare_batch(
     if (probe == NULL || request == NULL || out_ticket == NULL ||
         request->abi_version !=
             VXML_CMETA_PROMPT_MEDIA_BATCH_REQUEST_ABI_V1 ||
-        request->struct_size < sizeof(*request) ||
+        request->struct_size != sizeof(*request) ||
         request->segments == NULL ||
-        request->segment_count < 2u ||
+        request->segment_count == 0u ||
         request->segment_count > 32u ||
         request->fallback_count > 16u ||
         (request->fallback_count != 0u &&
@@ -1987,7 +1939,7 @@ static vxml_status cmeta_prompt_media_prepare_batch(
         request->field.data == NULL ||
         request->field.size >= sizeof(probe->field))
         return VXML_INVALID_CONTRACT;
-    ++probe->batch_prepare_calls;
+    ++probe->prepare_calls;
     *out_ticket = (vxml_cmeta_prompt_media_ticket_v1){0};
     if (probe->prepare_status != VXML_OK)
         return probe->prepare_status;
@@ -2048,20 +2000,19 @@ static void cmeta_prompt_media_cancel(
         probe->active = false;
 }
 
-static vxml_cmeta_prompt_media_adapter_v1 cmeta_prompt_media_adapter(
+static vxml_cmeta_prompt_media_adapter_v2 cmeta_prompt_media_adapter(
     uint64_t capabilities) {
-    return (vxml_cmeta_prompt_media_adapter_v1){
-        .abi_version = VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V1,
-        .struct_size = sizeof(vxml_cmeta_prompt_media_adapter_v1),
+    return (vxml_cmeta_prompt_media_adapter_v2){
+        .abi_version = VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V2,
+        .struct_size = sizeof(vxml_cmeta_prompt_media_adapter_v2),
         .capabilities = capabilities,
         .prepare = cmeta_prompt_media_prepare,
-        .cancel = cmeta_prompt_media_cancel,
-        .prepare_batch = cmeta_prompt_media_prepare_batch};
+        .cancel = cmeta_prompt_media_cancel};
 }
 
 static void attach_prompt_media(
     vxml_cmeta_session_options_v1 *options,
-    const vxml_cmeta_prompt_media_adapter_v1 *adapter,
+    const vxml_cmeta_prompt_media_adapter_v2 *adapter,
     cmeta_prompt_media_probe *probe) {
     if (options == NULL) return;
     options->prompt_media = adapter;
@@ -2229,7 +2180,7 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<filled><exit expr='value'/></filled></field></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = prompt_compile_options();
         const vxml_cmeta_collect_adapter_v1 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
-        const vxml_cmeta_prompt_media_adapter_v1 player = cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
+        const vxml_cmeta_prompt_media_adapter_v2 player = cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options = event_session_options(&root, &collector, &collect);
         const vxml_cmeta_name_view undefined[] = {{"value", 5u}};
         options.initially_undefined = undefined;
@@ -2327,7 +2278,7 @@ spec("VoiceXML CMeta aggregate owner progress") {
             "<catch event='error.noresource'><exit expr='7'/></catch></field></form></vxml>";
         const vxml_cmeta_compile_options_v1 compile = prompt_compile_options();
         const vxml_cmeta_collect_adapter_v1 collector = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
-        const vxml_cmeta_prompt_media_adapter_v1 player = cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
+        const vxml_cmeta_prompt_media_adapter_v2 player = cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options = event_session_options(&root, &collector, &collect);
         const vxml_cmeta_name_view undefined[] = {{"value", 5u}};
         options.initially_undefined = undefined;
@@ -5234,7 +5185,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_prompt_view_v1 prompt = {0};
-        vxml_cmeta_prompt_media_request_v1 media = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 media = {0};
         bool reprompt = false;
         uint64_t first_generation;
 
@@ -5270,7 +5221,7 @@ spec("VoiceXML CMeta session execution") {
         first_generation = prompt.generation;
 
         check_equal(
-            vxml_session_cmeta_prompt_media_request(
+            vxml_session_cmeta_prompt_media_batch_request(
                 &session, &media),
             VXML_OK);
         check_null(media.field.data);
@@ -5278,9 +5229,9 @@ spec("VoiceXML CMeta session execution") {
         check_equal(media.generation, first_generation);
         check_equal(media.prompt_count, (unsigned)1u);
         check_equal(media.selected_count, (unsigned)1u);
-        check_equal(media.segment.kind, VXML_CMETA_PROMPT_MEDIA_TEXT);
+        check_equal(media.segments[0].kind, VXML_CMETA_PROMPT_MEDIA_TEXT);
         check_equal(
-            media.segment.payload.size,
+            media.segments[0].payload.size,
             sizeof("first initial") - 1u);
 
         check_equal(vxml_session_cmeta_noinput(&session), VXML_OK);
@@ -5304,21 +5255,21 @@ spec("VoiceXML CMeta session execution") {
                 prompt.text.data, "retry initial",
                 prompt.text.size), 0);
 
-        media = (vxml_cmeta_prompt_media_request_v1){0};
+        media = (vxml_cmeta_prompt_media_batch_request_v1){0};
         check_equal(
-            vxml_session_cmeta_prompt_media_request(
+            vxml_session_cmeta_prompt_media_batch_request(
                 &session, &media),
             VXML_OK);
         check_equal(media.generation, prompt.generation);
         check_equal(media.prompt_count, (unsigned)2u);
         check_equal(media.selected_count, (unsigned)2u);
         check_equal(
-            media.segment.payload.size,
+            media.segments[0].payload.size,
             sizeof("retry initial") - 1u);
         check_equal(
             memcmp(
-                media.segment.payload.data, "retry initial",
-                media.segment.payload.size), 0);
+                media.segments[0].payload.data, "retry initial",
+                media.segments[0].payload.size), 0);
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
@@ -5989,14 +5940,14 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_MARK);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_prompt_media_request_v1 request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 request = {0};
 
         attach_prompt_media(&options, &media_adapter, &media_probe);
         options.initially_undefined = undefined;
@@ -6010,28 +5961,28 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request),
                     VXML_OK);
         check_equal(request.segment_count, (size_t)1u);
-        check_equal(request.segment.kind,
+        check_equal(request.segments[0].kind,
                     VXML_CMETA_PROMPT_MEDIA_MARK);
         check_equal(request.required_capabilities,
                     VXML_CMETA_PROMPT_MEDIA_CAP_MARK);
-        check_equal(request.segment.payload.size,
+        check_equal(request.segments[0].payload.size,
                     sizeof("only") - 1u);
         check_equal(memcmp(
-                        request.segment.payload.data, "only",
+                        request.segments[0].payload.data, "only",
                         sizeof("only") - 1u), 0);
 
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL),
                     VXML_OK);
         check_equal(media_probe.prepare_calls, (size_t)1u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
-        check_equal(media_probe.kind,
+        check_equal(media_probe.batch_segment_count, (size_t)1u);
+        check_equal(media_probe.batch_kinds[0],
                     VXML_CMETA_PROMPT_MEDIA_MARK);
-        check_equal(media_probe.payload, "only");
+        check_equal(media_probe.batch_payloads[0], "only");
         check_equal(vxml_session_cmeta_prompt_media_discard(
                         &session),
                     VXML_OK);
@@ -6058,7 +6009,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO |
@@ -6201,7 +6152,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
@@ -6352,7 +6303,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
@@ -6360,7 +6311,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_collect_request_v1 collect_request = {0};
-        vxml_cmeta_prompt_media_request_v1 media_request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 media_request = {0};
         vxml_cmeta_prompt_media_completion_v1 completion = {
             .abi_version =
                 VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
@@ -6384,7 +6335,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_request(
                         &session, &collect_request),
                     VXML_OK);
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &media_request),
                     VXML_OK);
         check_equal(media_request.generation,
@@ -6452,7 +6403,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
@@ -6460,7 +6411,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_collect_request_v1 collect_request = {0};
-        vxml_cmeta_prompt_media_request_v1 media_request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 media_request = {0};
         vxml_cmeta_prompt_media_completion_v1 completion = {
             .abi_version =
                 VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
@@ -6486,7 +6437,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_request(
                         &session, &collect_request),
                     VXML_OK);
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &media_request),
                     VXML_OK);
         check_false(media_request.bargein);
@@ -6542,14 +6493,14 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_prompt_media_request_v1 request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 request = {0};
         vxml_cmeta_prompt_media_completion_v1 completion = {
             .abi_version =
                 VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
@@ -6571,7 +6522,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request),
                     VXML_OK);
         check_true(request.generation != 0u);
@@ -6636,7 +6587,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_LIMIT_EXCEEDED};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &collect_adapter, &collect_probe);
@@ -6740,14 +6691,14 @@ spec("VoiceXML CMeta session execution") {
                 cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
             cmeta_prompt_media_probe media_probe = {
                 .prepare_status = VXML_OK};
-            vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+            vxml_cmeta_prompt_media_adapter_v2 media_adapter =
                 cmeta_prompt_media_adapter(
                     VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
             vxml_cmeta_session_options_v1 options =
                 event_session_options(
                     &root, &collect_adapter, &collect_probe);
             vxml_session session = {0};
-            vxml_cmeta_prompt_media_request_v1 request = {0};
+            vxml_cmeta_prompt_media_batch_request_v1 request = {0};
             vxml_cmeta_prompt_media_completion_v1 completion = {
                 .abi_version =
                     VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
@@ -6766,7 +6717,7 @@ spec("VoiceXML CMeta session execution") {
                             &session, &program, &options),
                         VXML_OK);
             check_equal(vxml_session_start(&session), VXML_OK);
-            check_equal(vxml_session_cmeta_prompt_media_request(
+            check_equal(vxml_session_cmeta_prompt_media_batch_request(
                             &session, &request),
                         VXML_OK);
             check_equal(vxml_session_cmeta_prompt_media_prepare(
@@ -6825,14 +6776,14 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_prompt_media_request_v1 request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 request = {0};
         vxml_cmeta_prompt_media_completion_v1 completion = {
             .abi_version =
                 VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
@@ -6852,7 +6803,7 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options),
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request),
                     VXML_OK);
         check_equal(vxml_session_cmeta_prompt_media_prepare(
@@ -6889,7 +6840,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO |
@@ -6900,7 +6851,6 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_prompt_media_batch_request_v1 batch = {0};
-        vxml_cmeta_prompt_media_request_v1 single = {0};
 
         attach_prompt_media(&options, &media_adapter, &media_probe);
         options.initially_undefined = undefined;
@@ -6914,9 +6864,6 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
 
-        check_equal(vxml_session_cmeta_prompt_media_request(
-                        &session, &single),
-                    VXML_UNSUPPORTED_FEATURE);
         check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &batch),
                     VXML_OK);
@@ -6946,8 +6893,7 @@ spec("VoiceXML CMeta session execution") {
 
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL), VXML_OK);
-        check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_true(media_probe.reserved);
         check_equal(media_probe.batch_segment_count, (size_t)3u);
         check_equal(media_probe.batch_payloads[0], "Hello ");
@@ -6989,7 +6935,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO |
@@ -7028,13 +6974,13 @@ spec("VoiceXML CMeta session execution") {
 
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL), VXML_UNSUPPORTED_FEATURE);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
+        check_equal(media_probe.prepare_calls, (size_t)0u);
 
         media_adapter.capabilities |=
             VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO_FALLBACK;
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL), VXML_OK);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_equal(media_probe.batch_fallback_count, (size_t)1u);
         check_equal(
             media_probe.batch_fallbacks[0].audio_segment_index,
@@ -7228,14 +7174,14 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_prompt_media_request_v1 request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 request = {0};
 
         attach_prompt_media(&options, &media_adapter, &media_probe);
         options.initially_undefined = undefined;
@@ -7249,17 +7195,17 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
 
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request),
                     VXML_OK);
         check_equal(request.segment_count, (size_t)1u);
-        check_equal(request.segment.kind, VXML_CMETA_PROMPT_MEDIA_TEXT);
+        check_equal(request.segments[0].kind, VXML_CMETA_PROMPT_MEDIA_TEXT);
         check_equal(request.field.size, sizeof("value") - 1u);
         check_equal(memcmp(request.field.data, "value",
                            request.field.size), 0);
-        check_equal(request.segment.payload.size, sizeof("first") - 1u);
-        check_equal(memcmp(request.segment.payload.data, "first",
-                           request.segment.payload.size), 0);
+        check_equal(request.segments[0].payload.size, sizeof("first") - 1u);
+        check_equal(memcmp(request.segments[0].payload.data, "first",
+                           request.segments[0].payload.size), 0);
         check_equal(request.prompt_count, (unsigned)1u);
         check_equal(request.selected_count, (unsigned)1u);
 
@@ -7268,7 +7214,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(media_probe.prepare_calls, (size_t)1u);
         check_true(media_probe.reserved);
         check_equal(media_probe.field, "value");
-        check_equal(media_probe.payload, "first");
+        check_equal(media_probe.batch_payloads[0], "first");
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL), VXML_INVALID_STATE);
 
@@ -7287,14 +7233,14 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_noinput(&session), VXML_OK);
         check_equal(media_probe.cancel_calls, (size_t)1u);
         check_false(media_probe.active);
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request), VXML_OK);
         check_equal(request.segment_count, (size_t)1u);
         check_equal(request.prompt_count, (unsigned)2u);
         check_equal(request.selected_count, (unsigned)2u);
-        check_equal(request.segment.payload.size, sizeof("second") - 1u);
-        check_equal(memcmp(request.segment.payload.data, "second",
-                           request.segment.payload.size), 0);
+        check_equal(request.segments[0].payload.size, sizeof("second") - 1u);
+        check_equal(memcmp(request.segments[0].payload.data, "second",
+                           request.segments[0].payload.size), 0);
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
@@ -7320,13 +7266,13 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(&root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_prompt_media_request_v1 request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 request = {0};
 
         attach_prompt_media(&options, &media_adapter, &media_probe);
         options.initially_undefined = undefined;
@@ -7339,13 +7285,13 @@ spec("VoiceXML CMeta session execution") {
                         &session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
 
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request), VXML_OK);
         check_equal(request.segment_count, (size_t)1u);
-        check_equal(request.segment.kind, VXML_CMETA_PROMPT_MEDIA_SSML);
+        check_equal(request.segments[0].kind, VXML_CMETA_PROMPT_MEDIA_SSML);
         check_equal(request.required_capabilities,
                     VXML_CMETA_PROMPT_MEDIA_CAP_SSML);
-        check_equal(request.segment.media_type.size,
+        check_equal(request.segments[0].media_type.size,
                     sizeof("application/ssml+xml") - 1u);
 
         check_equal(vxml_session_cmeta_prompt_media_prepare(
@@ -7356,8 +7302,8 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL), VXML_OK);
         check_equal(media_probe.prepare_calls, (size_t)1u);
-        check_equal(media_probe.kind, VXML_CMETA_PROMPT_MEDIA_SSML);
-        check_not_null(strstr(media_probe.payload, "<emphasis"));
+        check_equal(media_probe.batch_kinds[0], VXML_CMETA_PROMPT_MEDIA_SSML);
+        check_not_null(strstr(media_probe.batch_payloads[0], "<emphasis"));
         check_equal(vxml_session_cmeta_prompt_media_discard(
                         &session), VXML_OK);
 
@@ -7386,7 +7332,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
@@ -7394,7 +7340,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_prompt_view_v1 prompt = {0};
-        vxml_cmeta_prompt_media_request_v1 request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 request = {0};
 
         attach_prompt_media(&options, &media_adapter, &media_probe);
         options.initially_undefined = undefined;
@@ -7420,19 +7366,19 @@ spec("VoiceXML CMeta session execution") {
         check_null(prompt.text.data);
         check_equal(prompt.text.size, (size_t)0u);
 
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request), VXML_OK);
         check_equal(request.segment_count, (size_t)1u);
-        check_equal(request.segment.kind,
+        check_equal(request.segments[0].kind,
                     VXML_CMETA_PROMPT_MEDIA_AUDIO);
         check_equal(request.required_capabilities,
                     VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO);
-        check_equal(request.segment.payload.size,
+        check_equal(request.segments[0].payload.size,
                     sizeof("retry.wav") - 1u);
         check_equal(memcmp(
-                        request.segment.payload.data,
+                        request.segments[0].payload.data,
                         "retry.wav",
-                        request.segment.payload.size), 0);
+                        request.segments[0].payload.size), 0);
 
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL), VXML_UNSUPPORTED_FEATURE);
@@ -7443,9 +7389,9 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_prompt_media_prepare(
                         &session, NULL), VXML_OK);
         check_equal(media_probe.prepare_calls, (size_t)1u);
-        check_equal(media_probe.kind,
+        check_equal(media_probe.batch_kinds[0],
                     VXML_CMETA_PROMPT_MEDIA_AUDIO);
-        check_equal(media_probe.payload, "retry.wav");
+        check_equal(media_probe.batch_payloads[0], "retry.wav");
         check_equal(vxml_session_cmeta_prompt_media_commit(
                         &session), VXML_OK);
         check_true(media_probe.active);
@@ -7473,7 +7419,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
@@ -7546,7 +7492,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
@@ -7615,14 +7561,14 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_TEXT);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_prompt_media_request_v1 request = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 request = {0};
 
         attach_prompt_media(&options, &media_adapter, &media_probe);
         options.initially_undefined = undefined;
@@ -7634,7 +7580,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        check_equal(vxml_session_cmeta_prompt_media_request(
+        check_equal(vxml_session_cmeta_prompt_media_batch_request(
                         &session, &request), VXML_OK);
         check_equal(request.segment_count, (size_t)0u);
         check_equal(vxml_session_cmeta_prompt_media_prepare(
@@ -14769,7 +14715,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
@@ -14846,8 +14792,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_prompt_media_prepare(
                 &session, NULL),
             VXML_OK);
-        check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_equal(media_probe.batch_segment_count, (size_t)3u);
         check_equal(
             media_probe.batch_kinds[0],
@@ -14905,7 +14850,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_prompt_media_prepare(
                 &session, NULL),
             VXML_OK);
-        check_equal(media_probe.batch_prepare_calls, (size_t)2u);
+        check_equal(media_probe.prepare_calls, (size_t)2u);
         mark = (vxml_cmeta_prompt_mark_view_v1){0};
         check_equal(
             vxml_session_cmeta_prompt_media_last_mark(
@@ -15064,7 +15009,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
@@ -15128,8 +15073,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_prompt_media_prepare(
                 &session, NULL),
             VXML_OK);
-        check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_equal(media_probe.batch_segment_count, (size_t)10u);
         check_equal(media_probe.batch_payloads[0], "H");
         check_equal(media_probe.batch_payloads[1], "A");
@@ -15239,7 +15183,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
                 VXML_CMETA_PROMPT_MEDIA_CAP_BATCH);
@@ -15299,7 +15243,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_prompt_media_prepare(
                 &session, NULL),
             VXML_OK);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_equal(media_probe.batch_segment_count, (size_t)4u);
         check_equal(media_probe.batch_payloads[0], "outer");
         check_equal(media_probe.batch_payloads[1], "x");
@@ -15360,7 +15304,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO |
                 VXML_CMETA_PROMPT_MEDIA_CAP_SSML |
@@ -15410,7 +15354,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_prompt_media_prepare(
                 &session, NULL),
             VXML_OK);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_equal(media_probe.batch_segment_count, (size_t)4u);
         check_equal(media_probe.batch_fallback_count, (size_t)2u);
         check_equal(
@@ -15482,7 +15426,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
                 VXML_CMETA_PROMPT_MEDIA_CAP_BATCH);
@@ -15525,7 +15469,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_prompt_media_prepare(
                 &session, NULL),
             VXML_OK);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_equal(media_probe.batch_segment_count, (size_t)4u);
         check_equal(media_probe.batch_payloads[0], "A");
         check_equal(media_probe.batch_payloads[1], "A");
@@ -15591,7 +15535,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
                 VXML_CMETA_PROMPT_MEDIA_CAP_BATCH);
@@ -15647,7 +15591,6 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_LIMIT_EXCEEDED);
         check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
         check_equal(media_probe.commit_calls, (size_t)0u);
         {
             const vxml_cmeta_program_data *compiled =
@@ -15706,7 +15649,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
@@ -15772,8 +15715,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_prompt_media_prepare(
                 &session, NULL),
             VXML_OK);
-        check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)1u);
+        check_equal(media_probe.prepare_calls, (size_t)1u);
         check_equal(media_probe.batch_segment_count, (size_t)9u);
         check_equal(media_probe.batch_fallback_count, (size_t)2u);
         check_equal(
@@ -15920,7 +15862,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_INVALID_STATE};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK);
         vxml_cmeta_session_options_v1 options =
@@ -15955,7 +15897,7 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_INVALID_STATE);
         check_equal(media_probe.prepare_calls, (size_t)1u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
+        check_equal(media_probe.batch_segment_count, (size_t)1u);
         check_equal(media_probe.commit_calls, (size_t)0u);
         check_equal(media_probe.discard_calls, (size_t)0u);
         {
@@ -16005,7 +15947,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK);
         vxml_cmeta_session_options_v1 options =
@@ -16049,7 +15991,6 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_LIMIT_EXCEEDED);
         check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
         check_equal(media_probe.commit_calls, (size_t)0u);
         {
             const vxml_cmeta_program_data *compiled =
@@ -16098,7 +16039,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
                 VXML_CMETA_PROMPT_MEDIA_CAP_BATCH);
@@ -16129,7 +16070,6 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_OK);
         check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
         check_equal(media_probe.commit_calls, (size_t)0u);
         check_equal(
             vxml_session_cmeta_prompt_media_commit(&session),
@@ -16160,7 +16100,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("projects one dynamic mark through the legacy single-segment provider ABI") {
+    it("projects one dynamic mark through the canonical segment batch") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><field name='value'>"
@@ -16178,7 +16118,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK);
         vxml_cmeta_session_options_v1 options =
@@ -16186,7 +16126,7 @@ spec("VoiceXML CMeta session execution") {
                 &root, &collect_adapter, &collect_probe);
         vxml_program program = {0};
         vxml_session session = {0};
-        vxml_cmeta_prompt_media_request_v1 immutable = {0};
+        vxml_cmeta_prompt_media_batch_request_v1 immutable = {0};
 
         memcpy(
             root.text.bytes,
@@ -16213,7 +16153,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_start(&session), VXML_OK);
 
         check_equal(
-            vxml_session_cmeta_prompt_media_request(
+            vxml_session_cmeta_prompt_media_batch_request(
                 &session, &immutable),
             VXML_UNSUPPORTED_FEATURE);
         check_equal(
@@ -16221,12 +16161,12 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_OK);
         check_equal(media_probe.prepare_calls, (size_t)1u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
+        check_equal(media_probe.batch_segment_count, (size_t)1u);
         check_equal(
-            media_probe.kind,
+            media_probe.batch_kinds[0],
             VXML_CMETA_PROMPT_MEDIA_MARK);
         check_equal(
-            strcmp(media_probe.payload, "single_mark"), 0);
+            strcmp(media_probe.batch_payloads[0], "single_mark"), 0);
         check_equal(
             vxml_session_cmeta_prompt_media_discard(&session),
             VXML_OK);
@@ -16277,7 +16217,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_MARK);
         vxml_cmeta_session_options_v1 options =
             event_session_options(
@@ -16332,7 +16272,6 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_SEMANTIC_ERROR);
         check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
 
         vxml_session_destroy(&session);
         session_text_destroy(&root.text);
@@ -16352,7 +16291,6 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_SEMANTIC_ERROR);
         check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
         vxml_session_destroy(&session);
 
         /* Explicit typed undefined must fail before provider publication. */
@@ -16380,7 +16318,6 @@ spec("VoiceXML CMeta session execution") {
                 &session, NULL),
             VXML_SEMANTIC_ERROR);
         check_equal(media_probe.prepare_calls, (size_t)0u);
-        check_equal(media_probe.batch_prepare_calls, (size_t)0u);
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
@@ -16412,7 +16349,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
@@ -16634,7 +16571,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |
@@ -16815,7 +16752,7 @@ spec("VoiceXML CMeta session execution") {
             cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
         cmeta_prompt_media_probe media_probe = {
             .prepare_status = VXML_OK};
-        vxml_cmeta_prompt_media_adapter_v1 media_adapter =
+        vxml_cmeta_prompt_media_adapter_v2 media_adapter =
             cmeta_prompt_media_adapter(
                 VXML_CMETA_PROMPT_MEDIA_CAP_TEXT |
                 VXML_CMETA_PROMPT_MEDIA_CAP_MARK |

@@ -16,40 +16,31 @@ field retry counters
 The media layer does not select prompt rows, recompute `count`, reevaluate a
 second retry table, or parse VoiceXML.
 
-## V1 request
+## Canonical request
 
-`vxml_cmeta_prompt_media_request_v1` represents at most one segment.
+`vxml_cmeta_prompt_media_batch_request_v1` represents an ordered segment array
+for both single- and multi-segment prompts. Its views describe TEXT, SSML,
+AUDIO and MARK; fallback ranges are explicit conditional metadata.
 
-For this slice the only admitted segment is:
-
-```text
-kind = VXML_CMETA_PROMPT_MEDIA_TEXT
-payload = exact Program-owned literal prompt bytes
-media_type = empty
-```
-
-The enum already reserves SSML and AUDIO kinds. Those later #47 slices can
-extend the request model without changing the current TEXT semantics.
-
-If no prompt is eligible, the request query succeeds with
-`segment_count == 0`. Provider admission is not attempted; calling prepare in
-that state returns `VXML_INVALID_STATE`.
+The immutable query is `vxml_session_cmeta_prompt_media_batch_request()`.
+No selected prompt yields a zero-segment request. Dynamic marks and foreach
+are materialized only by transactional prepare, not by the immutable query.
+An empty foreach expansion performs no provider work.
 
 ## Transactional provider
 
-The optional append-only CMeta session tail borrows one
-`vxml_cmeta_prompt_media_adapter_v1`.
-
-`prepare()` receives callback-scoped immutable request views and returns one
-move-only ticket:
+The CMeta session borrows one exact `vxml_cmeta_prompt_media_adapter_v2`.
+Its sole `prepare()` callback receives one or more segments and returns one
+move-only commit/discard ticket for the entire request:
 
 - commit publishes exactly one media generation;
 - discard publishes nothing;
-- both callbacks must be nonblocking and no-fail;
+- both callbacks are nonblocking and no-fail;
 - provider refusal or capability mismatch stores no ticket.
 
-The provider must advertise `VXML_CMETA_PROMPT_MEDIA_CAP_TEXT` for the V1
-literal segment.
+Each media kind requires its corresponding capability. Multiple segments
+require CAP_BATCH, and conditional audio fallback requires CAP_AUDIO_FALLBACK.
+There is no single-segment adapter or size-prefix fallback.
 
 ## Generation authority
 
@@ -88,16 +79,4 @@ No TTS, codec, audio device or media transport dependency enters
 
 Tests use a deterministic fake provider only.
 
-## Deferred #47 work
-
-Later slices will build on this ABI for:
-
-- SSML segmentation;
-- `audio` URI plus fallback content;
-- queue capacity across multiple segments;
-- playback completion ingress;
-- timing / fetchaudio inputs;
-- barge-in cancellation;
-- marks and progress metadata.
-
-Those features must preserve the same ticket, generation and ownership rules.
+Further media features must preserve the same ticket, generation and ownership rules.

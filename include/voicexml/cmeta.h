@@ -28,8 +28,7 @@ extern "C" {
 #define VXML_CMETA_COLLECT_UTTERANCE_RESULT_VIEW_ABI_V1 1u
 #define VXML_CMETA_RECORDING_REF_VIEW_ABI_V1 1u
 #define VXML_CMETA_MENU_COMPLETION_ABI_V1 1u
-#define VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V1 1u
-#define VXML_CMETA_PROMPT_MEDIA_REQUEST_ABI_V1 1u
+#define VXML_CMETA_PROMPT_MEDIA_ADAPTER_ABI_V2 2u
 #define VXML_CMETA_PROMPT_MEDIA_BATCH_REQUEST_ABI_V1 1u
 #define VXML_CMETA_SUBDIALOG_ADAPTER_ABI_V1 1u
 #define VXML_CMETA_SUBDIALOG_REQUEST_ABI_V1 1u
@@ -261,7 +260,7 @@ typedef struct vxml_cmeta_session_options_v1 {
     size_t max_event_dispatch_depth;
 
     /* Optional prompt-media provider. */
-    const struct vxml_cmeta_prompt_media_adapter_v1 *prompt_media;
+    const struct vxml_cmeta_prompt_media_adapter_v2 *prompt_media;
     void *prompt_media_user;
 
     /* Optional subdialog child-owner admission. */
@@ -895,7 +894,7 @@ typedef struct vxml_cmeta_prompt_media_segment_v1 {
  *
  * The provider plays the fallback range only when the referenced AUDIO
  * segment cannot be played. The range belongs to the same immutable segments
- * array and is borrowed for prepare_batch only.
+ * array and is borrowed for prepare only.
  */
 typedef struct vxml_cmeta_prompt_media_fallback_v1 {
     size_t audio_segment_index;
@@ -909,22 +908,6 @@ typedef struct vxml_cmeta_prompt_media_ticket_v1 {
     void *user;
 } vxml_cmeta_prompt_media_ticket_v1;
 
-typedef struct vxml_cmeta_prompt_media_request_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    uint64_t generation;
-    uint64_t required_capabilities;
-    vxml_cmeta_name_view field;
-    unsigned prompt_count;
-    unsigned selected_count;
-    size_t segment_count;
-    vxml_cmeta_prompt_media_segment_v1 segment;
-
-    /* Append-only prompt interruption policy. */
-    bool bargein;
-    vxml_cmeta_prompt_bargein_type bargein_type;
-} vxml_cmeta_prompt_media_request_v1;
-
 typedef struct vxml_cmeta_prompt_media_batch_request_v1 {
     uint32_t abi_version;
     size_t struct_size;
@@ -936,39 +919,33 @@ typedef struct vxml_cmeta_prompt_media_batch_request_v1 {
     const vxml_cmeta_prompt_media_segment_v1 *segments;
     size_t segment_count;
 
-    /* Append-only prompt interruption policy. */
+    /* Prompt interruption policy. */
     bool bargein;
     vxml_cmeta_prompt_bargein_type bargein_type;
 
-    /* Append-only conditional AUDIO alternate-content metadata. */
+    /* Conditional AUDIO alternate-content metadata. */
     const vxml_cmeta_prompt_media_fallback_v1 *fallbacks;
     size_t fallback_count;
 } vxml_cmeta_prompt_media_batch_request_v1;
 
-typedef struct vxml_cmeta_prompt_media_adapter_v1 {
+typedef struct vxml_cmeta_prompt_media_adapter_v2 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t capabilities;
-    vxml_status (*prepare)(
-        void *user,
-        const vxml_cmeta_prompt_media_request_v1 *request,
-        vxml_cmeta_prompt_media_ticket_v1 *out_ticket,
-        const char **out_error);
-    /** No-fail/nonblocking cancellation of one committed generation. */
-    void (*cancel)(void *user, uint64_t generation);
-
     /**
-     * Optional append-only atomic batch reservation.
-     *
+     * Atomic reservation of one or more ordered segments.
      * The segments array and all views are borrowed for this callback only.
      * Success returns one commit/discard ticket owning the whole batch.
+     * Multiple segments require CAP_BATCH, independently of the media kinds.
      */
-    vxml_status (*prepare_batch)(
+    vxml_status (*prepare)(
         void *user,
         const vxml_cmeta_prompt_media_batch_request_v1 *request,
         vxml_cmeta_prompt_media_ticket_v1 *out_ticket,
         const char **out_error);
-} vxml_cmeta_prompt_media_adapter_v1;
+    /** No-fail/nonblocking cancellation of one committed generation. */
+    void (*cancel)(void *user, uint64_t generation);
+} vxml_cmeta_prompt_media_adapter_v2;
 
 typedef enum vxml_cmeta_prompt_mark_result {
     VXML_CMETA_PROMPT_MARK_ACCEPTED = 0,
@@ -1427,21 +1404,10 @@ vxml_status vxml_session_cmeta_prompt(
     vxml_cmeta_prompt_view_v1 *out_prompt);
 
 /**
- * Build the current tapered immutable prompt-media request.
- *
- * All returned views borrow Program storage. A selected VoiceXML 2.1
- * mark@nameexpr has no immutable Program-owned name, so this query fails closed
- * with VXML_UNSUPPORTED_FEATURE. Queue-time evaluation/materialization happens
- * only in vxml_session_cmeta_prompt_media_prepare().
- */
-vxml_status vxml_session_cmeta_prompt_media_request(
-    const vxml_session *session,
-    vxml_cmeta_prompt_media_request_v1 *out_request);
-
-/**
  * Borrow the selected prompt as one ordered immutable Program segment batch.
- * Dynamic mark@nameexpr likewise returns VXML_UNSUPPORTED_FEATURE here; use
- * prompt_media_prepare() to queue the projected generation-owned batch.
+ * No selected prompt returns an empty batch. Dynamic marks and foreach
+ * return VXML_UNSUPPORTED_FEATURE; prepare materializes the projected
+ * generation-owned batch transactionally.
  */
 vxml_status vxml_session_cmeta_prompt_media_batch_request(
     const vxml_session *session,

@@ -38,11 +38,10 @@ AUDIO, and MARK. A mixed prompt therefore preserves document order and requires
 the existing BATCH capability in addition to the union of its segment
 capabilities.
 
-A one-segment SSML prompt uses the historical single-segment transactional
-prepare path.
+A one-segment SSML prompt uses the same ordered segment request and
+transactional prepare as a mixed prompt, without requiring CAP_BATCH.
 
-Provider capability mismatch is rejected before `prepare` or
-`prepare_batch` is called.
+Provider capability mismatch is rejected before `prepare` is called.
 
 ## Limits
 

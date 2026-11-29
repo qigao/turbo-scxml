@@ -902,7 +902,7 @@ typedef struct vxml_cmeta_session_data {
     vxml_cmeta_name_view backend_failure_event;
     vxml_cmeta_event_scope_kind backend_failure_scope;
     size_t backend_failure_owner;
-    const vxml_cmeta_prompt_media_adapter_v1 *prompt_media_adapter;
+    const vxml_cmeta_prompt_media_adapter_v2 *prompt_media_adapter;
     void *prompt_media_user;
     vxml_cmeta_prompt_media_ticket_v1 prompt_media_ticket;
     vxml_cmeta_prompt_media_segment_v1 *prompt_media_projected_segments;
