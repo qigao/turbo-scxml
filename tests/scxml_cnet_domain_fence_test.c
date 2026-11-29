@@ -5,6 +5,9 @@
 #include <cmeta/cmeta.h>
 #include <cflow/executor.h>
 #endif
+#ifdef SCXML_CNET_TEST_HOST
+#include <scxml/host_router.h>
+#endif
 
 #include <cnet/cnet.h>
 #include <core/clock.h>
@@ -218,6 +221,12 @@ typedef struct fence_submit {
     cflow_mailbox_status invoke_done_status;
     size_t invoke_done_calls;
 #endif
+#ifdef SCXML_CNET_TEST_HOST
+    scxml_host_router *router;
+    scxml_host_session_ref host_target;
+    int host_enqueue_status;
+    size_t host_enqueue_calls;
+#endif
 } fence_submit;
 
 typedef struct fence_quiescence {
@@ -307,6 +316,17 @@ static void submit_complete(void *user, const cnet_send_result *result) {
             ++submit->invoke_done_calls;
             submit->invoke_done_status = scxml_session_report_invoke_done(
                 &submit->invoke->session, submit->invoke->token);
+#ifdef SCXML_CNET_TEST_HOST
+            /* A transport notice has its own captured Host endpoint identity.
+               Never resolve the current occupant of a recycled slot. */
+            if (submit->router != NULL) {
+                ++submit->host_enqueue_calls;
+                submit->host_enqueue_status = scxml_host_router_enqueue(
+                    submit->router, submit->host_target,
+                    "native.ready", sizeof("native.ready") - 1u,
+                    (const char *)submit->bytes, submit->size);
+            }
+#endif
         }
         atomic_store_explicit(&submit->invoke->native_pending, false,
                               memory_order_release);
@@ -447,8 +467,15 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0'>"
             "<state id='worker'><invoke id='job'/>"
             "<transition event='leave' target='idle'/>"
+#ifdef SCXML_CNET_TEST_HOST
+            "<transition event='done.invoke.job' target='await_host'/></state>"
+            "<state id='await_host'><transition event='native.ready' target='done'/></state>"
+            "<state id='idle'><transition event='native.ready' target='bad'/>"
+            "<transition event='done.invoke.job' target='bad'/></state>"
+#else
             "<transition event='done.invoke.job' target='done'/></state>"
             "<state id='idle'><transition event='done.invoke.job' target='bad'/></state>"
+#endif
             "<final id='done'/><final id='bad'/></scxml>";
         fence_component components[2] = {{0}, {0}};
         salts_service_host_runtime runtime = {0};
@@ -458,6 +485,12 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         cflow_event_view leave = {0};
         scxml_invoke_stats invoke_stats = {0};
         cflow_statechart_instance_stats machine = {0};
+#ifdef SCXML_CNET_TEST_HOST
+        scxml_host_router router = {0};
+        scxml_host_session_ref old_ref = {0}, new_ref = {0};
+        scxml_host_router_stats host_stats = {0};
+        size_t delivered = 0u;
+#endif
 
         check_equal(scxml_compile(&program, source, sizeof(source) - 1u,
                                   NULL, &diagnostic), SCXML_OK);
@@ -479,6 +512,14 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
         check_equal(components[0].invoke.starts, (size_t)1u);
         check_true(components[0].invoke.token != UINT64_C(0));
+#ifdef SCXML_CNET_TEST_HOST
+        check_equal(scxml_host_router_init(&router,
+            &(scxml_host_router_config){
+                .endpoint_capacity = 1u, .event_capacity = 2u,
+                .max_text_bytes = 16u}), SALTS_OK);
+        check_equal(scxml_host_router_attach(&router,
+            &components[0].invoke.session, &old_ref), SALTS_OK);
+#endif
 #endif
 
         check_equal(scxml_cnet_domain_fence_init(&fence), SALTS_OK);
@@ -519,6 +560,10 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         };
 #ifdef SCXML_CNET_TEST_COMPONENT
         send1.invoke = &components[0].invoke;
+#ifdef SCXML_CNET_TEST_HOST
+        send1.router = &router;
+        send1.host_target = old_ref;
+#endif
 #endif
         check_equal(scxml_cnet_domain_fence_try_submit(
             &fence, gen1, submit_bytes, &send1), SALTS_OK);
@@ -559,8 +604,16 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
 
         /* The old Invoke's committed exit cancels its language token while
            the accepted native send still owns its distinct completion. */
+#ifdef SCXML_CNET_TEST_HOST
+        check_equal(scxml_host_router_enqueue(&router, old_ref,
+            "leave", sizeof("leave") - 1u, NULL, 0u), SALTS_OK);
+        check_equal(scxml_host_router_detach(&router, old_ref), SALTS_EBUSY);
+        check_equal(scxml_host_router_drain(&router, 1u, &delivered), CFLOW_MAILBOX_OK);
+        check_equal(delivered, (size_t)1u);
+#else
         check_equal(scxml_session_try_send(&components[0].invoke.session, &leave),
                     CFLOW_MAILBOX_OK);
+#endif
         check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
         check_equal(components[0].invoke.cancels, (size_t)1u);
         check_true(scxml_session_get_invoke_stats(&components[0].invoke.session, &invoke_stats));
@@ -573,6 +626,19 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_equal(scxml_component_scope_release(&components[0].scope), SCXML_COMPONENT_BUSY);
         check_equal(salts_service_host_generation_drain(&runtime, &components[0].generation),
                     SALTS_SERVICE_HOST_BUSY);
+#ifdef SCXML_CNET_TEST_HOST
+        /* The Host queue has no old borrows now. Its slot may be recycled,
+           even though the old CNet operation still holds the original
+           Session/Component scope independently. */
+        check_equal(scxml_host_router_detach(&router, old_ref), SALTS_OK);
+        check_equal(scxml_host_router_attach(&router,
+            &components[1].invoke.session, &new_ref), SALTS_OK);
+        check_equal(new_ref.slot, old_ref.slot);
+        check_true(new_ref.generation != old_ref.generation);
+        check_equal(send1.completion_count, (size_t)0u);
+        check_true(atomic_load_explicit(&components[0].invoke.native_pending,
+            memory_order_acquire));
+#endif
 #endif
 
         send2 = (fence_submit){
@@ -581,6 +647,10 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         };
 #ifdef SCXML_CNET_TEST_COMPONENT
         send2.invoke = &components[1].invoke;
+#ifdef SCXML_CNET_TEST_HOST
+        send2.router = &router;
+        send2.host_target = new_ref;
+#endif
 #endif
         check_equal(scxml_cnet_domain_fence_try_submit(
             &fence, gen2, submit_bytes, &send2), SALTS_OK);
@@ -627,6 +697,29 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_true(scxml_session_get_invoke_stats(&components[0].invoke.session, &invoke_stats));
         check_equal(invoke_stats.returned_rejected, UINT64_C(1));
         check_equal(invoke_stats.completed, UINT64_C(0));
+#ifdef SCXML_CNET_TEST_HOST
+        check_equal(send1.host_enqueue_calls, (size_t)1u);
+        check_equal(send2.host_enqueue_calls, (size_t)1u);
+        check_equal(send1.host_enqueue_status, SALTS_ENOENT);
+        check_equal(send2.host_enqueue_status, SALTS_OK);
+        check_true(scxml_host_router_get_stats(&router, &host_stats));
+        check_equal(host_stats.endpoints, (size_t)1u);
+        check_equal(host_stats.pending, (size_t)1u);
+        check_equal(host_stats.stale_refs, UINT64_C(1));
+        check_equal(host_stats.delivered, UINT64_C(1)); /* old leave only */
+        check_true(scxml_session_get_stats(&components[1].invoke.session, &machine));
+        check_false(machine.done); /* native done is not Host delivery */
+        check_false(machine.errored);
+        check_equal(scxml_host_router_detach(&router, new_ref), SALTS_EBUSY);
+        check_equal(scxml_host_router_drain(&router, 2u, &delivered), CFLOW_MAILBOX_OK);
+        check_equal(delivered, (size_t)1u);
+        check_true(cflow_executor_wait_idle(&components[1].invoke.executor));
+        check_true(scxml_host_router_get_stats(&router, &host_stats));
+        check_equal(host_stats.pending, (size_t)0u);
+        check_equal(host_stats.delivered, UINT64_C(2));
+        check_equal(host_stats.delivery_errors, UINT64_C(0));
+        check_equal(host_stats.invariant_failures, UINT64_C(0));
+#endif
         check_true(scxml_session_get_stats(&components[1].invoke.session, &machine));
         check_true(machine.done);
         check_false(machine.errored);
@@ -673,6 +766,12 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_equal(scxml_cnet_domain_fence_try_submit(
             &fence, gen4, submit_bytes, &send2), SALTS_ESHUTDOWN);
 #ifdef SCXML_CNET_TEST_COMPONENT
+#ifdef SCXML_CNET_TEST_HOST
+        check_equal(scxml_host_router_detach(&router, new_ref), SALTS_OK);
+        check_equal(scxml_host_router_close(&router), SALTS_OK);
+        check_true(scxml_host_router_is_quiescent(&router));
+        check_equal(scxml_host_router_destroy(&router), SALTS_OK);
+#endif
         check_equal(scxml_session_destroy(&components[1].invoke.session), CFLOW_STATECHART_INSTANCE_OK);
         check_equal(components[1].invoke.closes, (size_t)1u);
         cflow_executor_destroy(&components[1].invoke.executor);
