@@ -2,6 +2,7 @@
 #include <voicexml/dialog_manager.h>
 #include <voicexml/document_store.h>
 #include <tinytest.h>
+#include <stdio.h>
 #include <string.h>
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
 #include "voicexml_quickjs_fia.h"
@@ -61,6 +62,9 @@ struct dialog_probe {
     vxml_cmeta_exit_kind last_exit_kind;
     size_t last_exit_count;
     char last_exit_name[32];
+    char accepted_dialog_id[256], accepted_connection_id[256], accepted_result_name[32];
+    vxml_cmeta_exit_entry accepted_result_entry;
+    vxml_exit_result_view accepted_result;
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
     const char *script;
     size_t script_opens, script_closes;
@@ -283,7 +287,30 @@ static vxml_dialog_event_sink_status publish(void *user, const vxml_dialog_event
     observe_exit(probe, event);
     if (probe->full) return VXML_DIALOG_EVENT_FULL;
     if (probe->event_count == EVENT_CAPACITY) return VXML_DIALOG_EVENT_FULL;
-    /* Manager event names have static lifetime; only names are retained here. */
+    /* Copy the accepted result and identity before Session destruction.
+       This existing fixture retains one scalar or one named integer. */
+    check_less(event->dialog_id_size, sizeof(probe->accepted_dialog_id));
+    check_less(event->connection_id_size, sizeof(probe->accepted_connection_id));
+    memcpy(probe->accepted_dialog_id, event->dialog_id, event->dialog_id_size);
+    probe->accepted_dialog_id[event->dialog_id_size] = '\0';
+    if (event->connection_id_size != 0u)
+        memcpy(probe->accepted_connection_id, event->connection_id, event->connection_id_size);
+    probe->accepted_connection_id[event->connection_id_size] = '\0';
+    probe->accepted_result = (vxml_exit_result_view){0};
+    probe->accepted_result_entry = (vxml_cmeta_exit_entry){0};
+    if (event->result.kind != VXML_CMETA_EXIT_EMPTY) {
+        const vxml_cmeta_exit_entry *entry = &event->result.entries[0];
+        probe->accepted_result_entry.value = entry->value;
+        if (entry->name.size != 0u) {
+            check_less(entry->name.size, sizeof(probe->accepted_result_name));
+            memcpy(probe->accepted_result_name, entry->name.data, entry->name.size);
+            probe->accepted_result_entry.name = (vxml_cmeta_name_view){
+                probe->accepted_result_name, entry->name.size};
+        }
+        probe->accepted_result = (vxml_exit_result_view){
+            event->result.kind, &probe->accepted_result_entry, 1u};
+    }
+    /* Manager event names have static lifetime. */
     probe->events[probe->event_count] = event->name;
     probe->statuses[probe->event_count++] = event->voice_status;
     return VXML_DIALOG_EVENT_ACCEPTED;
@@ -292,6 +319,17 @@ static scxml_adapter_status accept_call(void *user, const ccxml_accept_request *
     cflow_statechart_effect_ticket *ticket, const char **error) {
     (void)user; (void)request; (void)ticket; (void)error;
     return SCXML_ADAPTER_ERROR_EXECUTION;
+}
+static void result_accept_commit(void *user) { ++*(size_t *)user; }
+static void result_accept_discard(void *user) { (void)user; }
+static scxml_adapter_status result_accept(void *user, const ccxml_accept_request *request,
+    cflow_statechart_effect_ticket *ticket, const char **error) {
+    (void)error;
+    check_equal(request->connection_id_size, (size_t)4u);
+    check_equal(request->connection_id, "call", 4u);
+    *ticket = (cflow_statechart_effect_ticket){
+        result_accept_commit, result_accept_discard, user};
+    return SCXML_ADAPTER_ACCEPTED;
 }
 static void close_upstream(void *user) { (void)user; }
 static bool upstream_quiescent(void *user) { (void)user; return true; }
@@ -781,17 +819,89 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[0].cancels, (size_t)0u);
     }
-    it("rotates past an idle running dialog with a one-row work budget") {
+    it("rotates past idle dialogs and consumes distinct named results through native CCXML") {
+        probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
+            "<filled><exit namelist='value'/></filled></field></form></vxml>";
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
-        start_dialog(&probe); tick(&probe); tick(&probe);
-        start_dialog(&probe); tick(&probe);
+        char first_id[256], second_id[256];
+        const ccxml_string_view first = start_dialog(&probe);
+        check_less(first.size, sizeof(first_id));
+        memcpy(first_id, first.data, first.size);
+        first_id[first.size] = '\0';
+        tick(&probe); tick(&probe);
+        const ccxml_string_view second = start_dialog(&probe);
+        check_less(second.size, sizeof(second_id));
+        memcpy(second_id, second.data, second.size);
+        second_id[second.size] = '\0';
+        tick(&probe);
         check_equal(probe.inits, (size_t)2u);
         tick(&probe); tick(&probe);
-        complete(&probe.collect[1], 7);
+
+        /* A separate native CCXML owner consumes the sink's copied result
+           only after the manager has released the originating Session. */
+        char source[1600];
+        const int length = snprintf(source, sizeof(source),
+            "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'>"
+            "<eventprocessor><transition event='dialog.exit' cond='"
+            "event$.connectionid == &quot;call&quot; &amp;&amp; "
+            "((event$.dialogid == &quot;%s&quot; &amp;&amp; event$.values.value == 7) || "
+            "(event$.dialogid == &quot;%s&quot; &amp;&amp; event$.values.value == 9))'>"
+            "<accept/></transition></eventprocessor></ccxml>", first_id, second_id);
+        check_true(length > 0 && (size_t)length < sizeof(source));
+        ccxml_program program = {0};
+        ccxml_session session = {0};
+        ccxml_cmeta_datamodel datamodel = {0};
+        dialog_value state = {0};
+        size_t accepted = 0u;
+        static const ccxml_exit_result_field fields[] = {
+            {.name = {"value", 5u}, .kind = VXML_CMETA_VALUE_SINT}};
+        const ccxml_cmeta_datamodel_config_v1 data_config = {
+            .abi_version = CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1, .struct_size = sizeof(data_config),
+            .root = &root_data, .state = &state, .max_path_depth = 4u,
+            .max_string_bytes = 255u, .result_fields = fields, .result_field_count = 1u};
+        static const ccxml_telephony_adapter_v1 telephony = {
+            .abi_version = CCXML_TELEPHONY_ADAPTER_ABI_V1, .struct_size = sizeof(telephony),
+            .prepare_accept = result_accept, .close = close_upstream, .is_quiescent = upstream_quiescent};
+        const ccxml_session_config ccxml_config = {
+            .program = &program, .datamodel = ccxml_cmeta_datamodel_adapter(),
+            .datamodel_user = &datamodel, .telephony = &telephony, .telephony_user = &accepted};
+        check_equal(ccxml_compile(&program, source, (size_t)length, NULL, NULL), CCXML_OK);
+        check_equal(ccxml_cmeta_datamodel_init(&datamodel, &data_config), CCXML_OK);
+        check_equal(ccxml_session_init(&session, &ccxml_config), CCXML_OK);
+
+        complete(&probe.collect[1], 9);
         tick(&probe); tick(&probe);
         check_equal(probe.events[2], "dialog.exit");
+        check_equal(probe.accepted_dialog_id, second_id);
+        check_equal(probe.last_exit_value, (int64_t)9);
         check_equal(probe.collect[0].barriers, (size_t)0u);
         check_equal(probe.collect[1].barriers, (size_t)1u);
+        ccxml_event event = {.name = "dialog.exit", .name_size = 11u,
+            .connection_id = probe.accepted_connection_id,
+            .connection_id_size = strlen(probe.accepted_connection_id),
+            .dialog_id = first_id, .dialog_id_size = strlen(first_id),
+            .result = probe.accepted_result};
+        /* Same connection, wrong dialog/result pairing must not commit. */
+        check_equal(ccxml_session_dispatch(&session, &event), CCXML_OK);
+        check_equal(accepted, (size_t)0u);
+        event.dialog_id = probe.accepted_dialog_id;
+        event.dialog_id_size = strlen(probe.accepted_dialog_id);
+        check_equal(ccxml_session_dispatch(&session, &event), CCXML_OK);
+        check_equal(accepted, (size_t)1u);
+
+        complete(&probe.collect[0], 7);
+        tick(&probe);
+        check_equal(probe.events[3], "dialog.exit");
+        check_equal(probe.accepted_dialog_id, first_id);
+        check_equal(probe.last_exit_value, (int64_t)7);
+        event.dialog_id_size = strlen(probe.accepted_dialog_id);
+        event.result = probe.accepted_result;
+        check_equal(ccxml_session_dispatch(&session, &event), CCXML_OK);
+        check_equal(accepted, (size_t)2u);
+        check_equal(ccxml_session_destroy(&session), CCXML_OK);
+        ccxml_cmeta_datamodel_destroy(&datamodel);
+        ccxml_program_destroy(&program);
     }
     it("quiesces producers before close cancels the in-flight collect") {
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);

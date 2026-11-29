@@ -82,7 +82,8 @@ typedef enum expr_operand_kind {
     EXPR_OPERAND_SYSTEM_IOPROCESSOR_LOCATION,
     EXPR_OPERAND_CCXML_CONNECTION_ID,
     EXPR_OPERAND_CCXML_CONFERENCE_ID,
-    EXPR_OPERAND_CCXML_DIALOG_ID
+    EXPR_OPERAND_CCXML_DIALOG_ID,
+    EXPR_OPERAND_CCXML_RESULT
 } expr_operand_kind;
 
 typedef struct expr_token {
@@ -278,6 +279,8 @@ static bool parser_ccxml_event_field_kind(
         *out_kind = EXPR_OPERAND_CCXML_CONFERENCE_ID;
     else if (token_text_equal(parser, "dialogid"))
         *out_kind = EXPR_OPERAND_CCXML_DIALOG_ID;
+    else if (token_text_equal(parser, "values"))
+        *out_kind = EXPR_OPERAND_CCXML_RESULT;
     else
         return false;
     return true;
@@ -315,6 +318,8 @@ static uint32_t system_operand_flag(expr_operand_kind kind) {
         case EXPR_OPERAND_CCXML_CONFERENCE_ID:
         case EXPR_OPERAND_CCXML_DIALOG_ID:
             return CCXML_EXPR_SYSTEM_EVENT_IDS;
+        case EXPR_OPERAND_CCXML_RESULT:
+            return CCXML_EXPR_SYSTEM_EVENT_VALUES;
         default:
             return 0u;
     }
@@ -1009,6 +1014,72 @@ static bool parser_parse_event_data_location(
                                    operand_index, 0u);
 }
 
+static expr_value_kind ccxml_result_value_kind(vxml_cmeta_value_kind kind) {
+    switch (kind) {
+    case VXML_CMETA_VALUE_BOOL: return EXPR_VALUE_BOOL;
+    case VXML_CMETA_VALUE_SINT: return EXPR_VALUE_SINT;
+    case VXML_CMETA_VALUE_UINT: return EXPR_VALUE_UINT;
+    case VXML_CMETA_VALUE_FLOAT: return EXPR_VALUE_FLOAT;
+    case VXML_CMETA_VALUE_STRING: return EXPR_VALUE_STRING;
+    default: return (expr_value_kind)0;
+    }
+}
+
+/* Compile the scalar or exact named result key against the owner's static
+ * declarations. Qualified names are retained literally, not traversed as
+ * an object; the VoiceXML result is a flat, typed entry sequence. */
+static bool parser_parse_ccxml_result(
+    expr_parser *parser, uint16_t target, expr_node *out) {
+    size_t begin = parser->token.offset;
+    size_t end = begin;
+    size_t depth = 0u;
+    expr_operand operand = {0};
+    const ccxml_exit_result_field *field = NULL;
+    uint32_t operand_index;
+    if (parser->token.kind == EXPR_TOKEN_DOT) {
+        parser_next(parser);
+        begin = parser->token.offset;
+        for (;;) {
+            if (parser->token.kind != EXPR_TOKEN_IDENT)
+                return parser_fail(parser, SCXML_EXPR_SYNTAX_ERROR,
+                    parser->token.offset, "CCXML result requires a named key");
+            if (++depth > parser->limits.max_path_depth)
+                return parser_fail(parser, SCXML_EXPR_LIMIT_EXCEEDED,
+                    parser->token.offset, "CCXML result key depth exceeded");
+            end = parser->token.offset + parser->token.size;
+            parser_next(parser);
+            if (parser->token.kind != EXPR_TOKEN_DOT) break;
+            parser_next(parser);
+        }
+    }
+    const size_t size = depth != 0u ? end - begin : 0u;
+    for (size_t i = 0u; i < parser->policy.ccxml_result_field_count; ++i) {
+        const ccxml_exit_result_field *candidate =
+            &parser->policy.ccxml_result_fields[i];
+        if (candidate->name.size == size &&
+            (size == 0u || memcmp(candidate->name.data,
+                parser->source + begin, size) == 0)) {
+            field = candidate;
+            break;
+        }
+    }
+    if (field == NULL)
+        return parser_fail(parser, SCXML_EXPR_UNKNOWN_LOCATION, begin,
+            "CCXML result key has no static type declaration");
+    if (!parser_retain_string(parser, begin, size, &operand))
+        return false;
+    operand.kind = EXPR_OPERAND_CCXML_RESULT;
+    operand.value_kind = ccxml_result_value_kind(field->kind);
+    if (operand.value_kind == (expr_value_kind)0)
+        return parser_fail(parser, SCXML_EXPR_TYPE_MISMATCH, begin,
+            "CCXML result requires a concrete scalar type");
+    out->kind = operand.value_kind;
+    out->reg = target;
+    return parser_add_operand(parser, operand, &operand_index) &&
+        parser_emit_instruction(parser, QVM_OP_LOAD_CONST, target,
+                                0u, operand_index, 0u);
+}
+
 static bool parser_parse_location(expr_parser *parser, uint16_t target,
                                   expr_node *out) {
     return parser_parse_location_kind(
@@ -1234,6 +1305,10 @@ static bool parser_parse_primary(expr_parser *parser, uint16_t target,
         if (!parser_allow_system_operand(
                 parser, operand.kind, event_offset))
             return false;
+        if (operand.kind == EXPR_OPERAND_CCXML_RESULT) {
+            parser_next(parser);
+            return parser_parse_ccxml_result(parser, target, out);
+        }
         operand.value_kind = EXPR_VALUE_STRING;
         out->kind = EXPR_VALUE_STRING;
         out->reg = target;
@@ -1683,7 +1758,10 @@ static scxml_expr_status expr_compile(
          (unresolved_kind < SCXML_EXPR_VALUE_BOOL ||
           unresolved_kind > SCXML_EXPR_VALUE_STRING)) ||
         (policy.allowed_system_operands &
-         ~(SCXML_EXPR_SYSTEM_ALL | CCXML_EXPR_SYSTEM_EVENT_IDS)) != 0u ||
+         ~(SCXML_EXPR_SYSTEM_ALL | CCXML_EXPR_SYSTEM_EVENT_IDS |
+           CCXML_EXPR_SYSTEM_EVENT_VALUES)) != 0u ||
+        (policy.ccxml_result_field_count != 0u &&
+         policy.ccxml_result_fields == NULL) ||
         !scxml_expr_limits_valid(&limits))
         return expr_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT,
                            0u, "invalid SCXML expression compile arguments");
@@ -2098,6 +2176,49 @@ static bool read_event_data_location(
         out);
 }
 
+static bool read_ccxml_result(const expr_eval_context *context,
+    const expr_operand *operand, qvm_value_t *out) {
+    const scxml_expr_system_values *system = context->system_values;
+    const vxml_exit_result_view *result = system != NULL ? system->ccxml_result : NULL;
+    const vxml_cmeta_value_view *value = NULL;
+    const size_t name_size = operand->value.string.size;
+    if (result == NULL || result->count > system->ccxml_result_entry_limit ||
+        result->entries == NULL)
+        return false;
+    if (name_size == 0u) {
+        if (result->kind != VXML_CMETA_EXIT_EXPRESSION || result->count != 1u)
+            return false;
+        value = &result->entries[0].value;
+    } else {
+        if (result->kind != VXML_CMETA_EXIT_NAMELIST) return false;
+        for (size_t i = 0u; i < result->count; ++i) {
+            const vxml_cmeta_exit_entry *entry = &result->entries[i];
+            if (entry->name.size != name_size || entry->name.data == NULL ||
+                memcmp(entry->name.data, operand->value.string.data, name_size) != 0)
+                continue;
+            if (value != NULL) return false; /* duplicate requested key */
+            value = &entry->value;
+        }
+    }
+    if (value == NULL || ccxml_result_value_kind(value->kind) != operand->value_kind)
+        return false;
+    make_value(out, operand->value_kind);
+    switch (value->kind) {
+    case VXML_CMETA_VALUE_BOOL: out->boolean = value->data.boolean; return true;
+    case VXML_CMETA_VALUE_SINT: out->integer = value->data.sint; return true;
+    case VXML_CMETA_VALUE_UINT: out->uinteger = value->data.uint_value; return true;
+    case VXML_CMETA_VALUE_FLOAT: out->number = value->data.number; return true;
+    case VXML_CMETA_VALUE_STRING:
+        if (value->data.string.size > context->program->max_string_bytes ||
+            (value->data.string.size != 0u && value->data.string.data == NULL))
+            return false;
+        out->str = value->data.string.size != 0u ? value->data.string.data : "";
+        out->length = value->data.string.size;
+        return true;
+    default: return false;
+    }
+}
+
 static int expr_resolve(void *user, uint32_t index, qvm_value_t *out) {
     expr_eval_context *context = (expr_eval_context *)user;
     const expr_operand *operand;
@@ -2167,6 +2288,12 @@ static int expr_resolve(void *user, uint32_t index, qvm_value_t *out) {
             context->failed = true;
             context->failure_status = SCXML_EXPR_UNKNOWN_LOCATION;
             return 0;
+        case EXPR_OPERAND_CCXML_RESULT:
+            if (!read_ccxml_result(context, operand, out)) {
+                context->failed = true;
+                return 0;
+            }
+            return 1;
         case EXPR_OPERAND_SYSTEM_EVENT_DATA_LOCATION:
             if (!read_event_data_location(context, operand, out)) {
                 context->failed = true;

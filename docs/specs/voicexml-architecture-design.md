@@ -770,8 +770,24 @@ as a null-prototype object at `event$.values`. Named entries preserve their
 exact key bytes (including qualified names accessible through brackets).
 Absent results and explicit undefined project to undefined. All result
 properties share the existing conversion budget; integers outside the exact
-ECMAScript Number range fail rather than round. Native CMeta typed result
-expression admission remains a separate slice.
+ECMAScript Number range fail rather than round.
+
+Native CCXML CMeta declares readable result keys and exact scalar kinds with
+`ccxml_cmeta_datamodel_config_v1.result_fields`. The empty key declares
+the scalar `event$.values`; named keys declare `event$.values.<name>`. These
+are compiled by the existing SCXML expression compiler using a CCXML-only
+operand policy, then resolved directly from the synchronous result view by
+QVM. A dotted native result key is the exact flat name in the VoiceXML
+namelist, not traversal through a nested object. A result key must be
+expressible in the native identifier/path grammar. Unknown declarations fail
+compilation; an absent, undefined, duplicate or mismatched requested value
+fails evaluation. The declaration count bounds the named-result scan and the
+existing string limit applies to returned string bytes. No runtime recompile,
+coercion, result-specific VM or QuickJS dependency is introduced. The native
+integration witness copies the accepted result before Session destruction
+and selects actual CCXML telephony effects for two dialogs on one connection
+with distinct named results and reverse completion; a mismatched ID/result
+pair does not commit.
 
 Rejected alternatives are a second JavaScript FIA, which would duplicate the
 state machine and media ownership, and an unconditional QuickJS dependency in

@@ -322,8 +322,14 @@ uses this same borrowed result view. CCXML QuickJS follows CCXML 1.0 Appendix
 D.7: `event$.values` for expr and `event$.values.<name>` for namelist.
 The synchronous dispatch does not retain result bytes; an owner-local inbox
 must copy them before accepting the manager Event. No second event transport
-or result allocation is introduced by the CCXML adapter. Native typed CMeta
-result expression admission remains the next slice.
+or result allocation is introduced by the CCXML adapter. Native CMeta uses
+the same result view, with explicitly declared result field names and scalar
+kinds in the datamodel configuration. Scalar and named reads compile once,
+then resolve against the bounded callback-scoped entries without coercion.
+The native profile fails explicitly on absent, undefined, duplicate or
+wrong-kind requested values; it does not add JavaScript truthiness or a
+dynamic type fallback. The existing asynchronous dialog fixture dispatches
+two different named results after the manager releases their Sessions.
 
 Immediate termination is not part of the current manager contract. Normal
 termination quiesces external producers before dispatching hangup and closing

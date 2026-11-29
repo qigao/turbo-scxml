@@ -1,7 +1,7 @@
 #ifndef SCXML_EXPR_H
 #define SCXML_EXPR_H
 
-#include <scxml/scxml.h>
+#include <ccxml/ccxml.h>
 #include <cflow/machine.h>
 #include <cmeta/data.h>
 
@@ -58,7 +58,8 @@ enum {
     SCXML_EXPR_SYSTEM_IOPROCESSORS = UINT32_C(1) << 10u,
     SCXML_EXPR_SYSTEM_ALL = (UINT32_C(1) << 11u) - UINT32_C(1),
     /* Explicit CCXML-only event$ identity projection, never in SCXML ALL. */
-    CCXML_EXPR_SYSTEM_EVENT_IDS = UINT32_C(1) << 11u
+    CCXML_EXPR_SYSTEM_EVENT_IDS = UINT32_C(1) << 11u,
+    CCXML_EXPR_SYSTEM_EVENT_VALUES = UINT32_C(1) << 12u
 };
 
 /** Private compile-time allowlist for profile-specific expression constructs. */
@@ -66,6 +67,8 @@ typedef struct scxml_expr_compile_policy {
     uint32_t allowed_system_operands;
     bool allow_in;
     bool allow_is_bound;
+    const ccxml_exit_result_field *ccxml_result_fields;
+    size_t ccxml_result_field_count;
 } scxml_expr_compile_policy;
 
 typedef struct scxml_expr_string_view {
@@ -90,6 +93,8 @@ typedef struct scxml_expr_system_values {
     scxml_expr_string_view ccxml_connection_id;
     scxml_expr_string_view ccxml_conference_id;
     scxml_expr_string_view ccxml_dialog_id;
+    const vxml_exit_result_view *ccxml_result;
+    size_t ccxml_result_entry_limit;
     /** Optional owned event object described by its event-specific root schema. */
     const cmeta_data_desc *event_data_schema;
     const void *event_data_object;
