@@ -258,7 +258,7 @@ spec("VoiceXML CHTTP document resource bridge") {
             vxml_chttp_resource_document_adapter(&voice)->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
-                512u, &document),
+                512u, NULL, &document),
             VXML_DIALOG_MANAGER_DOCUMENT_ERROR);
         check_true(vxml_chttp_resource_last_status(&voice, &status));
         check_equal(status, SCXML_RESOURCE_INVALID_DATA);
@@ -287,7 +287,7 @@ spec("VoiceXML CHTTP document resource bridge") {
             vxml_chttp_resource_document_adapter(&voice)->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
-                512u, &document),
+                512u, NULL, &document),
             VXML_DIALOG_MANAGER_DOCUMENT_ERROR);
         check_true(vxml_chttp_resource_last_status(&voice, &status));
         check_equal(status, SCXML_RESOURCE_TIMEOUT);
@@ -315,7 +315,7 @@ spec("VoiceXML CHTTP document resource bridge") {
             vxml_chttp_resource_document_adapter(&voice)->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
-                16u, &document),
+                16u, NULL, &document),
             VXML_DIALOG_MANAGER_DOCUMENT_ERROR);
         check_true(vxml_chttp_resource_last_status(&voice, &status));
         check_equal(status, SCXML_RESOURCE_LIMIT_EXCEEDED);
@@ -343,7 +343,7 @@ spec("VoiceXML CHTTP document resource bridge") {
             vxml_chttp_resource_document_adapter(&voice)->open(
                 &voice, source, sizeof(source) - 1u,
                 media, sizeof(media) - 1u,
-                512u, &document),
+                512u, NULL, &document),
             VXML_DIALOG_MANAGER_DOCUMENT_ERROR);
         check_true(vxml_chttp_resource_last_status(&voice, &status));
         check_equal(status, SCXML_RESOURCE_DENIED);
