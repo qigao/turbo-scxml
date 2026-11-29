@@ -21,6 +21,35 @@ typed_any_raw(
     return value;
 }
 
+static const cmeta_param_desc foreach_action_params[] = {{
+    .size = sizeof(cmeta_param_desc),
+    .name = "value",
+    .type = &cmeta_type_int,
+    .flags = CMETA_PARAM_IN
+}};
+
+static const cmeta_function_desc foreach_action_function = {
+    .size = sizeof(cmeta_function_desc),
+    .name = "scxml_test_foreach_action",
+    .return_type = &cmeta_type_int,
+    .params = foreach_action_params,
+    .param_count = 1u,
+    .effects = CMETA_EFFECT_IO,
+    .properties = CMETA_PROP_DETERMINISTIC
+};
+
+static const cmeta_abi_carrier foreach_action_param_abi[] = {
+    CMETA_ABI_SCALAR
+};
+
+static const cmeta_function_abi_desc foreach_action_abi = {
+    .size = sizeof(cmeta_function_abi_desc),
+    .function = &foreach_action_function,
+    .return_carrier = CMETA_ABI_SCALAR,
+    .param_carriers = foreach_action_param_abi,
+    .param_count = 1u
+};
+
 Struct(scxml_foreach_root,
     (TYPE(Vec, int), values),
     (int, item),
@@ -133,23 +162,23 @@ typedef struct foreach_legacy_compile_options_v1 {
 
 _Static_assert(
     sizeof(foreach_legacy_compile_options_v1) ==
-        offsetof(scxml_cmeta_compile_options_v1, max_iterations),
+        offsetof(scxml_cmeta_compile_options_v4, max_iterations),
     "legacy CMeta compile options prefix changed");
 
 static scxml_status compile_foreach(
     const char *source, scxml_program *program,
     scxml_diagnostic *diagnostic) {
-    const scxml_cmeta_compile_options_v1 options =
-        scxml_cmeta_default_compile_options(&foreach_root_data);
-    return scxml_compile_cmeta(
+    const scxml_cmeta_compile_options_v4 options =
+        scxml_cmeta_default_compile_options_v4(&foreach_root_data);
+    return scxml_compile_cmeta_v4(
         program, source, strlen(source), NULL, &options, diagnostic);
 }
 
 static scxml_status compile_foreach_with_options(
     const char *source, scxml_program *program,
-    const scxml_cmeta_compile_options_v1 *options,
+    const scxml_cmeta_compile_options_v4 *options,
     scxml_diagnostic *diagnostic) {
-    return scxml_compile_cmeta(
+    return scxml_compile_cmeta_v4(
         program, source, strlen(source), NULL, options, diagnostic);
 }
 
@@ -415,15 +444,15 @@ spec("TurboSCXML CMeta foreach") {
   }
 
   it("invokes a CMeta custom action inside foreach and if") {
-    static const char *const parameter_names[] = {"value"};
-    const scxml_cmeta_custom_action_v1 actions[] = {{
+    const scxml_cmeta_custom_action_v2 actions[] = {{
+        .struct_size = sizeof(scxml_cmeta_custom_action_v2),
         .namespace_uri = "urn:test:actions",
         .namespace_uri_size = sizeof("urn:test:actions") - 1u,
         .local_name = "record",
         .local_name_size = sizeof("record") - 1u,
-        .callable = scxml_test_foreach_action,
-        .parameter_names = parameter_names,
-        .parameter_count = 1u}};
+        .function = &foreach_action_function,
+        .abi = &foreach_action_abi,
+        .callable = scxml_test_foreach_action}};
     static const char source[] =
         "<scxml xmlns='http://www.w3.org/2005/07/scxml' "
         "xmlns:a='urn:test:actions' version='1.0' initial='work' "
@@ -433,8 +462,8 @@ spec("TurboSCXML CMeta foreach") {
         "</foreach></onentry><transition target='done'/></state>"
         "<final id='done'/></scxml>";
     const int values[] = {1, 2, 3};
-    scxml_cmeta_compile_options_v2 options =
-        scxml_cmeta_default_compile_options_v2(&foreach_root_data);
+    scxml_cmeta_compile_options_v4 options =
+        scxml_cmeta_default_compile_options_v4(&foreach_root_data);
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
     cflow_statechart_instance_stats stats;
@@ -443,7 +472,7 @@ spec("TurboSCXML CMeta foreach") {
     options.action_count = sizeof(actions) / sizeof(actions[0]);
     atomic_store_explicit(
         &foreach_action_observed, 0, memory_order_relaxed);
-    check_equal(scxml_compile_cmeta_v2(
+    check_equal(scxml_compile_cmeta_v4(
                     &program, source, strlen(source), NULL,
                     &options, &diagnostic),
                 SCXML_OK);
@@ -532,8 +561,8 @@ spec("TurboSCXML CMeta foreach") {
         "</onentry><transition cond='total == 3 &amp;&amp; item == 3' "
         "target='done'/></state><final id='done'/></scxml>";
     const int values[] = {1, 2, 3};
-    const scxml_cmeta_compile_options_v1 current =
-        scxml_cmeta_default_compile_options(&foreach_root_data);
+    const scxml_cmeta_compile_options_v4 current =
+        scxml_cmeta_default_compile_options_v4(&foreach_root_data);
     foreach_legacy_compile_options_v1 legacy;
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
@@ -543,7 +572,7 @@ spec("TurboSCXML CMeta foreach") {
     legacy.struct_size = sizeof(legacy);
     check_equal(compile_foreach_with_options(
                     source, &program,
-                    (const scxml_cmeta_compile_options_v1 *)&legacy,
+                    (const scxml_cmeta_compile_options_v4 *)&legacy,
                     &diagnostic),
                 SCXML_OK);
     stats = run_foreach(&program, values, 3u, 0, 0u, 0);
@@ -562,8 +591,8 @@ spec("TurboSCXML CMeta foreach") {
         "cond='total == 0 &amp;&amp; item == 9 &amp;&amp; index == 7' "
         "target='done'/></state><final id='done'/></scxml>";
     const int values[] = {1, 2, 3};
-    scxml_cmeta_compile_options_v1 options =
-        scxml_cmeta_default_compile_options(&foreach_root_data);
+    scxml_cmeta_compile_options_v4 options =
+        scxml_cmeta_default_compile_options_v4(&foreach_root_data);
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
     cflow_statechart_instance_stats stats;

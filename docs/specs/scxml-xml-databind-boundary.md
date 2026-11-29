@@ -88,7 +88,7 @@ Runtime owns only bounded mutable resources:
 - owned/buffer byte budgets;
 - diagnostic snapshot.
 
-Runtime reuses the canonical V4 compiled destination plan when present. The old CSerde-returning acquisition ABI is removed; the Session V5 boundary consumes bounded raw bytes and explicit DataBind formats only.
+Every admitted CMeta external initializer owns a compiled DataBindNativePlan. Runtime uses that plan for initialization, decoding and clearing; absence of a plan is an invalid configuration, not a reason to measure or rebuild the descriptor graph. The Session V5 boundary consumes bounded raw bytes and explicit DataBind formats only. SCXML QuickJS does not expose a data-resource acquisition contract and rejects `<data src>` at compilation; its separate script resource path remains unchanged.
 
 ## Ownership rules
 

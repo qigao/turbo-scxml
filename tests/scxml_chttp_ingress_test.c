@@ -295,13 +295,13 @@ static bool fixture_init(
         return false;
     if (!activate) return true;
     if (cmeta_profile) {
-        const scxml_cmeta_compile_options_v1 options =
-            scxml_cmeta_default_compile_options(&INGRESS_DATA_DESC);
+        const scxml_cmeta_compile_options_v4 options =
+            scxml_cmeta_default_compile_options_v4(&INGRESS_DATA_DESC);
         const char *selected_source = with_decoder
             ? cmeta_source : raw_source;
         const size_t selected_size = with_decoder
             ? sizeof(cmeta_source) - 1u : sizeof(raw_source) - 1u;
-        status = (int)scxml_compile_cmeta(
+        status = (int)scxml_compile_cmeta_v4(
             &fixture->program, selected_source, selected_size,
             NULL, &options, &diagnostic);
         fixture->decode.return_cmeta = with_decoder;

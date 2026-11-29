@@ -1462,19 +1462,12 @@ static scxml_status emit_data_initializer(
         status = decode_cmeta_attribute_source(
             build, source, "data src", &resource_source, &resource_size);
         if (status == SCXML_OK) {
-            expression_status = build->precompile_data_bind_plans
-                ? scxml_assign_compile_external_plan(
-                      &build->assignments[build->assignment_index],
-                      location_source, location_size, resource_source,
-                      resource_size, build->cmeta_root,
-                      &build->expression_limits,
-                      build->data_bind_max_depth,
-                      build->data_bind_max_items, &diagnostic)
-                : scxml_assign_compile_external(
-                      &build->assignments[build->assignment_index],
-                      location_source, location_size, resource_source,
-                      resource_size, build->cmeta_root,
-                      &build->expression_limits, &diagnostic);
+            expression_status = scxml_assign_compile_external_plan(
+                &build->assignments[build->assignment_index],
+                location_source, location_size, resource_source,
+                resource_size, build->cmeta_root, &build->expression_limits,
+                build->data_bind_max_depth, build->data_bind_max_items,
+                &diagnostic);
         } else {
             free(location_source);
             return status;
@@ -2028,22 +2021,20 @@ static scxml_syntax_attribute find_custom_action_attribute(
 
 static scxml_status emit_custom_action_step(
     scxml_build *build, scxml_syntax_node node) {
-    scxml_custom_action_registration_view registration = {0};
+    const scxml_cmeta_custom_action_v2 *registration =
+        scxml_analyze_find_custom_action(build, node);
     const size_t step_index = build->step_index;
     const size_t action_index = build->custom_action_index;
     scxml_custom_action_descriptor *descriptor;
     cmeta_callable bound;
-    const cmeta_sig_desc *signature;
     size_t parameter;
-    if (!scxml_analyze_find_custom_action(build, node, &registration) ||
+    if (registration == NULL ||
         step_index >= build->step_capacity ||
         action_index >= build->custom_action_capacity ||
-        !cmeta_callable_bind(registration.callable, &bound) ||
-        (signature = cmeta_callable_signature(bound)) == NULL ||
-        registration.parameter_count != signature->param_count ||
+        !cmeta_callable_bind(registration->callable, &bound) ||
         build->custom_action_argument_index >
             build->custom_action_argument_capacity ||
-        registration.parameter_count >
+        registration->function->param_count >
             build->custom_action_argument_capacity -
                 build->custom_action_argument_index)
         return scxml_analyze_fail(
@@ -2053,25 +2044,18 @@ static scxml_status emit_custom_action_step(
     descriptor = &build->custom_actions[action_index];
     descriptor->callable = bound;
     descriptor->argument_first = build->custom_action_argument_index;
-    descriptor->argument_count = registration.parameter_count;
+    descriptor->argument_count = registration->function->param_count;
     if (descriptor->argument_count > build->max_custom_action_arguments)
         build->max_custom_action_arguments = descriptor->argument_count;
-    for (parameter = 0u; parameter < registration.parameter_count;
+    for (parameter = 0u; parameter < registration->function->param_count;
          ++parameter) {
         scxml_custom_action_argument *argument =
             &build->custom_action_arguments[
                 build->custom_action_argument_index];
-        const char *parameter_name =
-            scxml_analyze_custom_action_parameter_name(
-                &registration, parameter);
         const cmeta_param_desc *reflected_param =
-            registration.function != NULL
-                ? cmeta_function_param(registration.function, parameter)
-                : NULL;
-        const cmeta_type_desc *parameter_type =
-            reflected_param != NULL
-                ? reflected_param->type
-                : signature->params[parameter];
+            &registration->function->params[parameter];
+        const char *parameter_name = reflected_param->name;
+        const cmeta_type_desc *parameter_type = reflected_param->type;
         const scxml_syntax_attribute attribute =
             find_custom_action_attribute(node, parameter_name);
         const scxml_expr_value_kind kind =

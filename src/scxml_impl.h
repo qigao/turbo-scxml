@@ -78,17 +78,6 @@ typedef enum scxml_step_kind {
     SCXML_STEP_CUSTOM_ACTION
 } scxml_step_kind;
 
-typedef struct scxml_custom_action_registration_view {
-    const char *namespace_uri;
-    size_t namespace_uri_size;
-    const char *local_name;
-    size_t local_name_size;
-    cmeta_callable callable;
-    const cmeta_function_desc *function;
-    const char *const *legacy_parameter_names;
-    size_t parameter_count;
-} scxml_custom_action_registration_view;
-
 typedef union scxml_custom_action_scalar {
     bool boolean;
     int integer;
@@ -340,8 +329,6 @@ typedef struct scxml_build {
     scxml_diagnostic *diagnostic;
     scxml_data_model data_model;
     const cmeta_data_desc *cmeta_root;
-    const scxml_cmeta_custom_action_v1 *legacy_custom_action_registry;
-    size_t legacy_custom_action_registry_count;
     const scxml_cmeta_custom_action_v2 *function_custom_action_registry;
     size_t function_custom_action_registry_count;
     scxml_expr_limits expression_limits;
@@ -441,7 +428,6 @@ typedef struct scxml_build {
     size_t top_level_data_initializer_count;
     uint32_t requirements;
     bool late_binding;
-    bool precompile_data_bind_plans;
     bool quickjs_profile;
     scxml_quickjs_compile_options_v1 quickjs_options;
     cflow_event_id execution_error_event;

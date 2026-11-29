@@ -2166,8 +2166,8 @@ static bool run_w3c_compile_reject_fixture(
     size_t source_size = 0u;
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_status status;
     bool succeeded = false;
     int written;
@@ -2183,7 +2183,7 @@ static bool run_w3c_compile_reject_fixture(
         info("fixture=%s read failed", fixture_name);
         goto cleanup;
     }
-    status = scxml_compile_cmeta(
+    status = scxml_compile_cmeta_v4(
         &program, source, source_size, NULL, &compile_options, &diagnostic);
     if (status != expected_status || diagnostic.status != expected_status ||
         strstr(diagnostic.message, expected_diagnostic) == NULL ||
@@ -2326,10 +2326,10 @@ static bool run_w3c_copy_fixture(const char *fixture_name) {
     const scxml_cmeta_session_options_v5 receiver_data = {
         SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         sizeof(receiver_data), &receiver_initial};
-    const scxml_cmeta_compile_options_v1 sender_compile_options =
-        scxml_cmeta_default_compile_options(&w3c_copy_state_desc);
-    const scxml_cmeta_compile_options_v1 receiver_compile_options =
-        scxml_cmeta_default_compile_options(&w3c_copy_payload_desc);
+    const scxml_cmeta_compile_options_v4 sender_compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_copy_state_desc);
+    const scxml_cmeta_compile_options_v4 receiver_compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_copy_payload_desc);
     scxml_session_config sender_config = {0};
     scxml_session_config receiver_config = {0};
     scxml_event_metadata metadata = {
@@ -2349,10 +2349,10 @@ static bool run_w3c_copy_fixture(const char *fixture_name) {
     if (path_size < 0 || (size_t)path_size >= sizeof(path)) return false;
     source = tt_read_file(path, &source_size);
     if (source == NULL) goto cleanup;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &sender_program, source, source_size, NULL,
             &sender_compile_options, &diagnostic) != SCXML_OK ||
-        scxml_compile_cmeta(
+        scxml_compile_cmeta_v4(
             &receiver_program, receiver_source,
             sizeof(receiver_source) - 1u, NULL,
             &receiver_compile_options, &diagnostic) != SCXML_OK ||
@@ -2471,8 +2471,8 @@ static bool run_w3c_invoke_idlocation_fixture(
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     bool executor_initialized = false;
     bool session_initialized = false;
@@ -2485,7 +2485,7 @@ static bool run_w3c_invoke_idlocation_fixture(
     if (path_size < 0 || (size_t)path_size >= sizeof(path)) return false;
     source = tt_read_file(path, &source_size);
     if (source == NULL) goto cleanup;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -2683,8 +2683,8 @@ static bool run_w3c_invoke_completion_fixture(
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     const char *expected_id = NULL;
     uint64_t expected_returned_accepted = 0u;
@@ -2736,7 +2736,7 @@ static bool run_w3c_invoke_completion_fixture(
         info("fixture=%s could not be read", fixture_name);
         goto cleanup;
     }
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -3327,8 +3327,8 @@ static bool run_w3c_invoke_finalize_fixture(
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     cflow_event_view returned_event = {0};
     size_t expected_count;
@@ -3357,7 +3357,7 @@ static bool run_w3c_invoke_finalize_fixture(
         info("fixture=%s could not be read", fixture_name);
         goto cleanup;
     }
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -3468,8 +3468,8 @@ static bool run_w3c_invoke_materialization_fixture(
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     bool executor_initialized = false;
     bool session_initialized = false;
@@ -3482,7 +3482,7 @@ static bool run_w3c_invoke_materialization_fixture(
     if (path_size < 0 || (size_t)path_size >= sizeof(path)) return false;
     source = tt_read_file(path, &source_size);
     if (source == NULL) goto cleanup;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -3589,8 +3589,8 @@ static bool run_w3c_macrostep_invoke_fixture(const char *fixture_name) {
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     bool executor_initialized = false;
     bool session_initialized = false;
@@ -3604,7 +3604,7 @@ static bool run_w3c_macrostep_invoke_fixture(const char *fixture_name) {
     if (path_size < 0 || (size_t)path_size >= sizeof(path)) return false;
     source = tt_read_file(path, &source_size);
     if (source == NULL) goto cleanup;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -4375,8 +4375,8 @@ static bool run_w3c_delayed_fixture(
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     bool executor_initialized = false;
     bool session_initialized = false;
@@ -4393,7 +4393,7 @@ static bool run_w3c_delayed_fixture(
         goto cleanup;
     }
     if (kind == W3C_DYNAMIC_CANCEL || kind == W3C_DYNAMIC_DELAY) {
-        if (scxml_compile_cmeta(
+        if (scxml_compile_cmeta_v4(
                 &program, source, source_size, NULL, &compile_options,
                 &diagnostic) != SCXML_OK) {
             info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -4535,8 +4535,8 @@ static bool run_w3c_cancel_isolation_fixture(const char *fixture_name) {
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(attacker_data),
         .initial_state = &attacker_initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config victim_config = {0};
     scxml_session_config attacker_config = {0};
     bool victim_executor_initialized = false;
@@ -4552,7 +4552,7 @@ static bool run_w3c_cancel_isolation_fixture(const char *fixture_name) {
     if (path_size < 0 || (size_t)path_size >= sizeof(path)) return false;
     source = tt_read_file(path, &source_size);
     if (source == NULL) goto cleanup;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -4663,8 +4663,8 @@ static bool run_w3c_frozen_payload_fixture(const char *fixture_name) {
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     bool executor_initialized = false;
     bool session_initialized = false;
@@ -4680,7 +4680,7 @@ static bool run_w3c_frozen_payload_fixture(const char *fixture_name) {
         info("fixture=%s read failed", fixture_name);
         goto cleanup;
     }
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -4759,8 +4759,8 @@ static bool run_w3c_named_payload_fixture(
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     scxml_session_config config = {0};
     bool executor_initialized = false;
     bool session_initialized = false;
@@ -4774,7 +4774,7 @@ static bool run_w3c_named_payload_fixture(
     if (path_size < 0 || (size_t)path_size >= sizeof(path)) return false;
     source = tt_read_file(path, &source_size);
     if (source == NULL) goto cleanup;
-    if (scxml_compile_cmeta(
+    if (scxml_compile_cmeta_v4(
             &program, source, source_size, NULL, &compile_options,
             &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,
@@ -5211,8 +5211,8 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
     scxml_chttp_processor_config_v1 processor_config = {0};
     scxml_chttp_binding_config_v1 binding_config = {0};
     scxml_session_config session_config = {0};
-    const scxml_cmeta_compile_options_v1 compile_options =
-        scxml_cmeta_default_compile_options(&w3c_cmeta_state_desc);
+    const scxml_cmeta_compile_options_v4 compile_options =
+        scxml_cmeta_default_compile_options_v4(&w3c_cmeta_state_desc);
     const scxml_cmeta_session_options_v5 session_options = {
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(session_options),
@@ -5235,7 +5235,7 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
     if (written < 0 || (size_t)written >= sizeof(path)) return false;
     source = tt_read_file(path, &source_size);
     if (source == NULL ||
-        scxml_compile_cmeta(
+        scxml_compile_cmeta_v4(
             &probe.program, source, source_size, NULL,
             &compile_options, &diagnostic) != SCXML_OK) {
         info("fixture=%s compile diagnostic=%s", fixture_name,

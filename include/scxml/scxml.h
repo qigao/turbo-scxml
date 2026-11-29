@@ -23,9 +23,6 @@ extern "C" {
 #define SCXML_ADAPTER_ABI 1u
 #define SCXML_EVENT_METADATA_ABI 1u
 #define SCXML_EVENT_ENVELOPE_ABI 1u
-#define SCXML_CMETA_COMPILE_OPTIONS_ABI_V1 1u
-#define SCXML_CMETA_COMPILE_OPTIONS_ABI_V2 2u
-#define SCXML_CMETA_COMPILE_OPTIONS_ABI_V3 3u
 #define SCXML_CMETA_COMPILE_OPTIONS_ABI_V4 4u
 #define SCXML_CMETA_SESSION_OPTIONS_ABI_V5 5u
 #define SCXML_DATA_RESOURCE_ADAPTER_ABI_V2 2u
@@ -80,46 +77,6 @@ typedef struct scxml_program {
 } scxml_program;
 
 /**
- * Versioned compile-time provider for the opt-in `datamodel="cmeta"` profile.
- *
- * `root` and every descriptor reachable from it remain borrowed and immutable
- * until program destruction. All limits are positive hard bounds; expression
- * programs are compiled once and owned by the resulting SCXML program.
- */
-typedef struct scxml_cmeta_compile_options_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const cmeta_data_desc *root;
-    size_t max_source_bytes;
-    /*
-     * TurboSCXML expression/compiler IR instruction budget.
-     * This is NOT a QuickJS runtime bytecode/execution-instruction quota.
-     * QuickJS runtime safety is bounded independently by heap, stack,
-     * conversion/snapshot limits, and max_eval_milliseconds.
-     */
-    size_t max_instructions;
-    size_t max_operands;
-    size_t max_expression_depth;
-    size_t max_path_depth;
-    size_t max_literal_bytes;
-    size_t max_string_bytes;
-    /** Maximum items visited by one `<foreach>` invocation. */
-    size_t max_iterations;
-} scxml_cmeta_compile_options_v1;
-
-/** One compile-scoped foreign executable element registration. */
-typedef struct scxml_cmeta_custom_action_v1 {
-    const char *namespace_uri;
-    size_t namespace_uri_size;
-    const char *local_name;
-    size_t local_name_size;
-    cmeta_callable callable;
-    /** Unqualified XML attribute names in callable parameter order. */
-    const char *const *parameter_names;
-    size_t parameter_count;
-} scxml_cmeta_custom_action_v1;
-
-/**
  * FunctionDesc-first custom action registration.
  *
  * Parameter names, order, types, directions, effects and properties come from
@@ -143,56 +100,14 @@ typedef struct scxml_cmeta_custom_action_v2 {
     {sizeof(scxml_cmeta_custom_action_v2), NULL, 0u, NULL, 0u, NULL, NULL, {0}}
 
 /**
- * CMeta compile provider with a bounded, compile-scoped custom action table.
- * Rows and strings are borrowed only until compilation returns. Bound callable
- * values are copied into the resulting program.
- */
-typedef struct scxml_cmeta_compile_options_v2 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const cmeta_data_desc *root;
-    size_t max_source_bytes;
-    size_t max_instructions;
-    size_t max_operands;
-    size_t max_expression_depth;
-    size_t max_path_depth;
-    size_t max_literal_bytes;
-    size_t max_string_bytes;
-    size_t max_iterations;
-    const scxml_cmeta_custom_action_v1 *actions;
-    size_t action_count;
-} scxml_cmeta_compile_options_v2;
-
-/**
- * FunctionDesc-first CMeta compile provider.
- *
- * This is the canonical custom-action registration surface. V1/V2 compile APIs
- * remain source-compatible but do not define the semantic source for new code.
- */
-typedef struct scxml_cmeta_compile_options_v3 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const cmeta_data_desc *root;
-    size_t max_source_bytes;
-    size_t max_instructions;
-    size_t max_operands;
-    size_t max_expression_depth;
-    size_t max_path_depth;
-    size_t max_literal_bytes;
-    size_t max_string_bytes;
-    size_t max_iterations;
-    const scxml_cmeta_custom_action_v2 *actions;
-    size_t action_count;
-} scxml_cmeta_compile_options_v3;
-
-/**
  * Canonical CMeta compile provider with pre-admitted external-data binding.
  *
- * V3 FunctionDesc-first action semantics are preserved. max_data_depth and
- * max_data_items are compile-time admission ceilings for every <data src>
- * destination. TurboSCXML compiles one immutable DataBindNativePlan per
- * external initializer into the resulting Program; runtime sessions only
- * supply mutable workspace and payload/resource byte budgets.
+ * This is the sole CMeta compile configuration. The root schema and its
+ * reachable descriptors remain borrowed through Program destruction.
+ * All limits are positive hard bounds; max_data_depth and max_data_items
+ * bound compile-time DataBindNativePlan admission for each <data src>.
+ * Custom actions use exact FunctionDesc/FunctionAbi metadata. Runtime
+ * sessions supply only mutable workspace and payload/resource byte budgets.
  */
 typedef struct scxml_cmeta_compile_options_v4 {
     uint32_t abi_version;
@@ -775,18 +690,6 @@ typedef struct scxml_session {
 
 scxml_limits scxml_default_limits(void);
 
-/** Return v1 bounded defaults with `root` installed as a borrowed schema. */
-scxml_cmeta_compile_options_v1
-scxml_cmeta_default_compile_options(const cmeta_data_desc *root);
-
-/** Return V2 bounded defaults with an empty custom action table. */
-scxml_cmeta_compile_options_v2
-scxml_cmeta_default_compile_options_v2(const cmeta_data_desc *root);
-
-/** Return V3 FunctionDesc-first defaults with an empty custom action table. */
-scxml_cmeta_compile_options_v3
-scxml_cmeta_default_compile_options_v3(const cmeta_data_desc *root);
-
 /** Return V4 defaults with immutable DataBind native-plan admission enabled. */
 scxml_cmeta_compile_options_v4
 scxml_cmeta_default_compile_options_v4(const cmeta_data_desc *root);
@@ -807,37 +710,6 @@ scxml_status scxml_compile(
     const char *input,
     size_t input_size,
     const scxml_limits *limits,
-    scxml_diagnostic *diagnostic);
-
-/**
- * Compile an exact `datamodel="cmeta"` document with an explicit provider.
- * There is no implicit provider fallback. Ownership and failure guarantees
- * otherwise match `scxml_compile()`.
- */
-scxml_status scxml_compile_cmeta(
-    scxml_program *out,
-    const char *input,
-    size_t input_size,
-    const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v1 *options,
-    scxml_diagnostic *diagnostic);
-
-/** Compile exact `datamodel="cmeta"` with custom executable actions. */
-scxml_status scxml_compile_cmeta_v2(
-    scxml_program *out,
-    const char *input,
-    size_t input_size,
-    const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v2 *options,
-    scxml_diagnostic *diagnostic);
-
-/** Compile exact `datamodel="cmeta"` with FunctionDesc-first custom actions. */
-scxml_status scxml_compile_cmeta_v3(
-    scxml_program *out,
-    const char *input,
-    size_t input_size,
-    const scxml_limits *limits,
-    const scxml_cmeta_compile_options_v3 *options,
     scxml_diagnostic *diagnostic);
 
 /**

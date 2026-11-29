@@ -322,7 +322,7 @@ scxml_expr_status scxml_assign_compile_string_literal(
     return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
 }
 
-scxml_expr_status scxml_assign_compile_external(
+static scxml_expr_status scxml_assign_compile_external(
     scxml_assign_program *out,
     const char *location, size_t location_size,
     const char *uri, size_t uri_size,
@@ -876,8 +876,7 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
         max_buffer_bytes == 0u ||
         impl->source_kind != SCXML_ASSIGN_SOURCE_EXTERNAL ||
         impl->destination_kind != SCXML_ASSIGN_DESTINATION_MUTABLE ||
-        impl->destination == NULL ||
-        impl->destination->storage_type == NULL)
+        impl->external_plan == NULL)
         return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                              "invalid CMeta external data decode arguments");
     type = impl->destination->storage_type;
@@ -895,13 +894,9 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
                              "CMeta external data replacement traits are invalid");
 
     memset(decode_storage, 0, type->size);
-    bind_status = impl->external_plan != NULL
-        ? data_bind_native_plan_init(
-              impl->external_plan, options, decode_storage,
-              decode_storage_size, &bind_diagnostic)
-        : data_bind_native_init(
-              options, impl->destination, decode_storage,
-              decode_storage_size, &bind_diagnostic);
+    bind_status = data_bind_native_plan_init(
+        impl->external_plan, options, decode_storage,
+        decode_storage_size, &bind_diagnostic);
     if (bind_status != DATA_BIND_OK) {
         if (out_bind_diagnostic != NULL)
             *out_bind_diagnostic = bind_diagnostic;
@@ -912,23 +907,14 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
 
     bind_diagnostic =
         (DataBindNativeDiagnostic)DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-    bind_status = impl->external_plan != NULL
-        ? data_bind_native_plan_decode_bounded(
-              impl->external_plan, options, reader, decode_storage,
-              decode_storage_size, max_buffer_bytes, &bind_diagnostic)
-        : data_bind_native_decode_bounded(
-              options, impl->destination, reader, decode_storage,
-              decode_storage_size, max_buffer_bytes, &bind_diagnostic);
+    bind_status = data_bind_native_plan_decode_bounded(
+        impl->external_plan, options, reader, decode_storage,
+        decode_storage_size, max_buffer_bytes, &bind_diagnostic);
     if (bind_status != DATA_BIND_OK) {
         failure_diagnostic = bind_diagnostic;
-        if (impl->external_plan != NULL)
-            (void)data_bind_native_plan_clear(
-                impl->external_plan, options, decode_storage,
-                decode_storage_size, &clear_diagnostic);
-        else
-            (void)data_bind_native_clear(
-                options, impl->destination, decode_storage,
-                decode_storage_size, &clear_diagnostic);
+        (void)data_bind_native_plan_clear(
+            impl->external_plan, options, decode_storage,
+            decode_storage_size, &clear_diagnostic);
         memset(decode_storage, 0, type->size);
         if (out_bind_diagnostic != NULL)
             *out_bind_diagnostic = failure_diagnostic;
@@ -938,14 +924,9 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
 
     reader_status = cserde_reader_next(reader, &trailing);
     if (reader_status != CSERDE_DONE) {
-        if (impl->external_plan != NULL)
-            (void)data_bind_native_plan_clear(
-                impl->external_plan, options, decode_storage,
-                decode_storage_size, &clear_diagnostic);
-        else
-            (void)data_bind_native_clear(
-                options, impl->destination, decode_storage,
-                decode_storage_size, &clear_diagnostic);
+        (void)data_bind_native_plan_clear(
+            impl->external_plan, options, decode_storage,
+            decode_storage_size, &clear_diagnostic);
         memset(decode_storage, 0, type->size);
         if (out_bind_diagnostic != NULL) {
             out_bind_diagnostic->endpoint_status = reader_status;
@@ -979,13 +960,9 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
 
     bind_diagnostic =
         (DataBindNativeDiagnostic)DATA_BIND_NATIVE_DIAGNOSTIC_INIT;
-    bind_status = impl->external_plan != NULL
-        ? data_bind_native_plan_clear(
-              impl->external_plan, options, decode_storage,
-              decode_storage_size, &bind_diagnostic)
-        : data_bind_native_clear(
-              options, impl->destination, decode_storage,
-              decode_storage_size, &bind_diagnostic);
+    bind_status = data_bind_native_plan_clear(
+        impl->external_plan, options, decode_storage,
+        decode_storage_size, &bind_diagnostic);
     memset(decode_storage, 0, type->size);
     if (bind_status != DATA_BIND_OK) {
         if (out_bind_diagnostic != NULL)
@@ -994,20 +971,6 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
             bind_status, &bind_diagnostic, diagnostic);
     }
     return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
-}
-
-scxml_expr_status scxml_assign_apply_external(
-    const scxml_assign_program *program,
-    cserde_reader *reader,
-    const DataBindNativeOptions *options,
-    size_t max_buffer_bytes,
-    void *decode_storage, size_t decode_storage_size,
-    void *staged_root,
-    scxml_expr_diagnostic *diagnostic) {
-    return scxml_assign_apply_external_diagnostic(
-        program, reader, options, max_buffer_bytes,
-        decode_storage, decode_storage_size, staged_root,
-        diagnostic, NULL);
 }
 
 bool scxml_assign_destination_is_read_only_system(

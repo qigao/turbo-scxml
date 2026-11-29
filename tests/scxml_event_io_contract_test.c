@@ -631,8 +631,8 @@ static scxml_status host_compile_fixture(
 static scxml_status host_compile_cmeta_fixture(
     const char *fixture_name, scxml_program *program,
     scxml_diagnostic *diagnostic) {
-    const scxml_cmeta_compile_options_v1 options =
-        scxml_cmeta_default_compile_options(&HOST_CMETA_STATE_DESC);
+    const scxml_cmeta_compile_options_v4 options =
+        scxml_cmeta_default_compile_options_v4(&HOST_CMETA_STATE_DESC);
     char *source = NULL;
     size_t source_size = 0u;
     scxml_status status;
@@ -640,7 +640,7 @@ static scxml_status host_compile_cmeta_fixture(
         return SCXML_INVALID_ARGUMENT;
     if (!host_read_fixture(fixture_name, &source, &source_size))
         return SCXML_XML_ERROR;
-    status = scxml_compile_cmeta(
+    status = scxml_compile_cmeta_v4(
         program, source, source_size, NULL, &options, diagnostic);
     free(source);
     return status;
@@ -1400,8 +1400,8 @@ spec("SCXML host Event I/O adapter contract") {
             "event='alarm.system' "
             "cond='_event.name == &quot;alarm.system.disk.full&quot;' "
             "target='done'/></state><final id='done'/></scxml>";
-        const scxml_cmeta_compile_options_v1 compile_options =
-            scxml_cmeta_default_compile_options(&HOST_CMETA_STATE_DESC);
+        const scxml_cmeta_compile_options_v4 compile_options =
+            scxml_cmeta_default_compile_options_v4(&HOST_CMETA_STATE_DESC);
         const host_cmeta_state initial_data = {0};
         const scxml_cmeta_session_options_v5 cmeta_data = {
             .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
@@ -1428,7 +1428,7 @@ spec("SCXML host Event I/O adapter contract") {
 
         check_true(host_router_init(&router, HOST_MESSAGE_CAPACITY));
         host_adapter_init(&sender_adapter, &router);
-        check_equal(scxml_compile_cmeta(
+        check_equal(scxml_compile_cmeta_v4(
                         &receiver_program, receiver_source,
                         sizeof(receiver_source) - 1u, NULL,
                         &compile_options, &diagnostic),

@@ -347,9 +347,12 @@ See [AGENTS.md](AGENTS.md) for the mandatory single-implementation/API,
 direct migration, fail-fast, production-boundary and behavior-based testing
 rules.
 
-CMeta Session initialization uses only `scxml_session_init_cmeta_v5()`,
-including ordinary initial state, environment overrides and raw DataBind
-resource acquisition. No earlier initialization aliases remain.
+CMeta compilation uses only `scxml_compile_cmeta_v4()` and its V4 options.
+Custom actions use exact FunctionDesc/FunctionAbi rows; every external data
+initializer owns a precompiled DataBindNativePlan. CMeta Session initialization
+uses only `scxml_session_init_cmeta_v5()`, including initial state, environment
+overrides and raw DataBind resource acquisition. No earlier aliases or runtime
+plan-building fallbacks remain.
 
 ## ACE provider qualification
 
