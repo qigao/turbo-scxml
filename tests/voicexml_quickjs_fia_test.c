@@ -21,9 +21,12 @@ static const cmeta_struct_desc layout = {
 static const cmeta_data_field_desc fields[] = {
     {"test.fia.value", "value", offsetof(fia_root, value), &cmeta_data_int},
     {"test.fia.other", "other", offsetof(fia_root, other), &cmeta_data_int}};
-static const cmeta_data_struct_shape shape = {.layout = &layout, .fields = fields, .field_count = 2u};
+static const cmeta_data_reflection_shape shape = {
+    .structure = {.layout = &layout, .fields = fields, .field_count = 2u},
+    .struct_size = sizeof(cmeta_data_reflection_shape),
+    .mode = CMETA_DATA_REFLECTION_VALUE};
 static const cmeta_data_desc root_data = {
-    .struct_size = sizeof(cmeta_data_desc), .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .struct_size = sizeof(cmeta_data_desc), .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
     .stable_id = "test.voicexml.quickjs.fia", .display_name = "fia_root",
     .kind = CMETA_DATA_STRUCT, .storage_type = &root_type, .shape = &shape};
 
@@ -106,7 +109,6 @@ static const cmeta_type_desc owned_type = {
 static cmeta_data_desc owned_data;
 static const cmeta_data_desc *owned_descriptor(void) {
     owned_data = *cmeta_reflected_data(fia_owned_root);
-    owned_data.abi_version = CMETA_DATA_DESC_ABI_VERSION;
     owned_data.storage_type = &owned_type;
     return &owned_data;
 }

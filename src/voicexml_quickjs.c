@@ -1225,8 +1225,7 @@ static vxml_status quickjs_prepare_script_transaction(
         if (source->data == NULL ||
             source->size >
                 program_data->options.max_script_source_bytes) {
-            quickjs_cmeta_state_scratch_destroy(
-                scratch, program_data->options.root);
+            quickjs_cmeta_state_scratch_destroy(scratch);
             return session_fail(
                 session, VXML_LIMIT_EXCEEDED,
                 semantic_event, sizeof(semantic_event) - 1u);
@@ -1240,8 +1239,7 @@ static vxml_status quickjs_prepare_script_transaction(
             NULL, 0u);
         status = sandbox_status_to_vxml(sandbox_status);
         if (status != VXML_OK) {
-            quickjs_cmeta_state_scratch_destroy(
-                scratch, program_data->options.root);
+            quickjs_cmeta_state_scratch_destroy(scratch);
             return session_fail(
                 session, status,
                 semantic_event, sizeof(semantic_event) - 1u);
@@ -1251,8 +1249,7 @@ static vxml_status quickjs_prepare_script_transaction(
     bridge.properties = 0u;
     if (!quickjs_cmeta_export_root(
             &bridge, scratch->value)) {
-        quickjs_cmeta_state_scratch_destroy(
-            scratch, program_data->options.root);
+        quickjs_cmeta_state_scratch_destroy(scratch);
         return session_fail(
             session, VXML_SEMANTIC_ERROR,
             semantic_event, sizeof(semantic_event) - 1u);
@@ -1554,14 +1551,9 @@ static vxml_status quickjs_run_at(
 }
 
 static void quickjs_session_data_release(
-    const vxml_quickjs_program_data *program_data,
     vxml_quickjs_session_data *data) {
     if (data == NULL) return;
-    if (program_data != NULL &&
-        compile_options_state_enabled(&program_data->options))
-        quickjs_cmeta_state_scratch_destroy(
-            &data->committed_root,
-            program_data->options.root);
+    quickjs_cmeta_state_scratch_destroy(&data->committed_root);
     quickjs_sandbox_runtime_destroy(&data->runtime);
     vxml_free(data->data_values);
     vxml_free(data->data_fields);
@@ -1628,7 +1620,7 @@ static vxml_status quickjs_profile_session_init(
     data->dynamic_uri =
         (char *)vxml_malloc(dynamic_uri_bytes + 1u);
     if (data->dynamic_uri == NULL) {
-        quickjs_session_data_release(program_data, data);
+        quickjs_session_data_release(data);
         return VXML_ALLOCATION_FAILED;
     }
     data->dynamic_uri_capacity = dynamic_uri_bytes + 1u;
@@ -1655,16 +1647,14 @@ static vxml_status quickjs_profile_session_init(
                 (char *)vxml_malloc(data->data_values_bytes);
             if (data->data_fields == NULL ||
                 data->data_values == NULL) {
-                quickjs_session_data_release(
-                    program_data, data);
+                quickjs_session_data_release(data);
                 return VXML_ALLOCATION_FAILED;
             }
         }
         if (options->data_fetch_audio != NULL) {
             if (!fetch_audio_adapter_valid(
                     options->data_fetch_audio)) {
-                quickjs_session_data_release(
-                    program_data, data);
+                quickjs_session_data_release(data);
                 return VXML_INVALID_ARGUMENT;
             }
             data->data_fetch_audio =
@@ -1681,7 +1671,7 @@ static vxml_status quickjs_profile_session_init(
             program_data->options.root,
             session_initial_state(options),
             program_data->options.max_snapshot_bytes)) {
-        quickjs_session_data_release(program_data, data);
+        quickjs_session_data_release(data);
         return VXML_ALLOCATION_FAILED;
     }
 
@@ -1696,7 +1686,7 @@ static vxml_status quickjs_profile_session_init(
     if (sandbox_status != QUICKJS_SANDBOX_OK) {
         const vxml_status status =
             sandbox_status_to_vxml(sandbox_status);
-        quickjs_session_data_release(program_data, data);
+        quickjs_session_data_release(data);
         return status;
     }
     session->profile_data = data;
@@ -1725,17 +1715,10 @@ static vxml_status quickjs_profile_session_start_at(
 
 static void quickjs_profile_session_destroy(
     vxml_session_impl *session) {
-    const vxml_quickjs_program_data *program_data = NULL;
-    vxml_quickjs_session_data *data;
     if (session == NULL || session->profile_data == NULL)
         return;
-    data = (vxml_quickjs_session_data *)session->profile_data;
-    if (session->program != NULL &&
-        session->program->profile_data != NULL)
-        program_data =
-            (const vxml_quickjs_program_data *)
-                session->program->profile_data;
-    quickjs_session_data_release(program_data, data);
+    quickjs_session_data_release(
+        (vxml_quickjs_session_data *)session->profile_data);
     session->profile_data = NULL;
 }
 
@@ -2009,25 +1992,14 @@ vxml_status vxml_quickjs_session_execute_script(
         return status;
     }
     if (close_status != VXML_SCRIPT_RESOURCE_OK) {
-        quickjs_cmeta_state_scratch_destroy(
-            &scratch, program_data->options.root);
+        quickjs_cmeta_state_scratch_destroy(&scratch);
         return session_fail(
             impl, VXML_INVALID_CONTRACT,
             semantic_event, sizeof(semantic_event) - 1u);
     }
 
-    if (!quickjs_cmeta_state_publish(
-            program_data->options.root,
-            data->committed_root.value,
-            &scratch)) {
-        quickjs_cmeta_state_scratch_destroy(
-            &scratch, program_data->options.root);
-        return session_fail(
-            impl, VXML_INVALID_CONTRACT,
-            semantic_event, sizeof(semantic_event) - 1u);
-    }
-    quickjs_cmeta_state_scratch_destroy(
-        &scratch, program_data->options.root);
+    quickjs_cmeta_state_publish(data->committed_root.value, &scratch);
+    quickjs_cmeta_state_scratch_destroy(&scratch);
 
     resume_form = data->resume_form;
     resume_block = data->resume_block;

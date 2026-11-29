@@ -1338,11 +1338,7 @@ bool scxml_quickjs_execute_script(
             *out_error = "QuickJS scope publication failed";
             goto cleanup;
         }
-        if (!quickjs_cmeta_state_publish(
-                program->cmeta_root, state, &state_scratch)) {
-            *out_error = "QuickJS state publication failed";
-            goto cleanup;
-        }
+        quickjs_cmeta_state_publish(state, &state_scratch);
 cleanup:
         if (runtime->core.interrupted && *out_error != NULL)
             *out_error = "QuickJS script transaction deadline exceeded";
@@ -1353,8 +1349,7 @@ cleanup:
         }
         scxml_scope_view_clear(&scope_scratch);
         free(scope_scratch_allocation);
-        quickjs_cmeta_state_scratch_destroy(
-            &state_scratch, program->cmeta_root);
+        quickjs_cmeta_state_scratch_destroy(&state_scratch);
         if (*out_error != NULL) {
 #if defined(TURBOSCXML_QUICKJS_TRACE_FAILURES)
             (void)fprintf(
