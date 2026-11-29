@@ -12,9 +12,7 @@
 
 typedef struct ccxml_cmeta_datamodel_impl {
     const cmeta_data_desc *root;
-    const cmeta_data_desc **semantic_data;
     void *state;
-    size_t semantic_data_count;
     size_t max_path_depth;
     size_t max_string_bytes;
 } ccxml_cmeta_datamodel_impl;
@@ -602,19 +600,6 @@ static scxml_adapter_status cmeta_compile_condition(
         user, source, source_size, NULL, out_condition, out_error);
 }
 
-static const cmeta_data_desc *find_semantic_data_for_type(
-    const ccxml_cmeta_datamodel_impl *impl,
-    const cmeta_type_desc *type) {
-    size_t index;
-    if (impl == NULL || type == NULL) return NULL;
-    for (index = 0u; index < impl->semantic_data_count; ++index)
-        if (cmeta_type_equal(
-                impl->semantic_data[index]->storage_type, type))
-            return impl->semantic_data[index];
-    return scxml_scope_find_data_for_type(
-        impl->root, type, impl->max_path_depth);
-}
-
 scxml_adapter_status ccxml_cmeta_compile_foreach_scope(
     void *user, const char *array, size_t array_size,
     const char *item, size_t item_size,
@@ -628,7 +613,6 @@ scxml_adapter_status ccxml_cmeta_compile_foreach_scope(
         ? (const ccxml_cmeta_datamodel_impl *)datamodel->impl : NULL;
     scxml_sequence_program sequence = {0};
     scxml_expr_diagnostic diagnostic = {0};
-    const cmeta_data_desc *item_data;
     size_t item_slot = SIZE_MAX;
     bool conflict = false;
     scxml_expr_status status;
@@ -649,7 +633,7 @@ scxml_adapter_status ccxml_cmeta_compile_foreach_scope(
         return map_expression_status(status);
     }
     if (cmeta_type_require_traits(
-            sequence.element_type,
+            sequence.element->storage_type,
             CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY) !=
         CMETA_OK) {
         set_error(
@@ -657,18 +641,11 @@ scxml_adapter_status ccxml_cmeta_compile_foreach_scope(
             "CCXML foreach requires a bounded trivial-storage element");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
-    item_data = find_semantic_data_for_type(impl, sequence.element_type);
-    if (item_data == NULL) {
-        set_error(
-            out_error,
-            "CCXML foreach element has no semantic CMeta data descriptor");
-        return SCXML_ADAPTER_INVALID_CONTRACT;
-    }
-    if (item_data == NULL || !scxml_scope_register(
-            scope, item, item_size, item_data, &item_slot, &conflict)) {
+    if (!scxml_scope_register(
+            scope, item, item_size, sequence.element, &item_slot, &conflict)) {
         set_error(out_error, conflict
             ? "CCXML foreach item conflicts with the typed scope"
-            : "CCXML foreach item type has no CMeta data descriptor");
+            : "CCXML foreach item could not be registered");
         return SCXML_ADAPTER_ERROR_EXECUTION;
     }
     if (index_or_null != NULL && !scxml_scope_register(
@@ -905,40 +882,13 @@ static const ccxml_datamodel_adapter_v1 cmeta_adapter = {
     .evaluate_string_expression = cmeta_evaluate_string_expression,
     .destroy_string_expression = cmeta_destroy_string_expression};
 
-static bool semantic_data_registry_valid(
-    const cmeta_data_desc *const *semantic_data,
-    size_t semantic_data_count) {
-    size_t index;
-    size_t other;
-    if ((semantic_data == NULL) != (semantic_data_count == 0u) ||
-        semantic_data_count > SIZE_MAX / sizeof(*semantic_data))
-        return false;
-    for (index = 0u; index < semantic_data_count; ++index) {
-        const cmeta_data_desc *descriptor = semantic_data[index];
-        if (!cmeta_data_desc_valid(descriptor) ||
-            descriptor->storage_type == NULL)
-            return false;
-        for (other = 0u; other < index; ++other)
-            if (cmeta_type_equal(
-                    descriptor->storage_type,
-                    semantic_data[other]->storage_type))
-                return false;
-    }
-    return true;
-}
-
 ccxml_status ccxml_cmeta_datamodel_init(
     ccxml_cmeta_datamodel *datamodel,
     const ccxml_cmeta_datamodel_config_v1 *config) {
-    const size_t legacy_struct_size = offsetof(
-        ccxml_cmeta_datamodel_config_v1, semantic_data);
-    const cmeta_data_desc *const *semantic_data = NULL;
-    size_t semantic_data_count = 0u;
     ccxml_cmeta_datamodel_impl *impl;
     if (datamodel == NULL || datamodel->impl != NULL || config == NULL ||
         config->abi_version != CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1 ||
-        (config->struct_size != legacy_struct_size &&
-         config->struct_size < sizeof(*config)) ||
+        config->struct_size != sizeof(*config) ||
         config->root == NULL ||
         config->state == NULL || config->max_path_depth == 0u ||
         config->max_string_bytes == 0u ||
@@ -948,32 +898,13 @@ ccxml_status ccxml_cmeta_datamodel_init(
         config->root->storage_type->align == 0u ||
         (uintptr_t)config->state % config->root->storage_type->align != 0u)
         return CCXML_INVALID_ARGUMENT;
-    if (config->struct_size >= sizeof(*config)) {
-        semantic_data = config->semantic_data;
-        semantic_data_count = config->semantic_data_count;
-    }
-    if (!semantic_data_registry_valid(
-            semantic_data, semantic_data_count))
-        return CCXML_INVALID_ARGUMENT;
     impl = (ccxml_cmeta_datamodel_impl *)malloc(sizeof(*impl));
     if (impl == NULL) return CCXML_ALLOCATION_FAILED;
     *impl = (ccxml_cmeta_datamodel_impl){
         .root = config->root,
         .state = config->state,
-        .semantic_data_count = semantic_data_count,
         .max_path_depth = config->max_path_depth,
         .max_string_bytes = config->max_string_bytes};
-    if (semantic_data_count != 0u) {
-        impl->semantic_data = (const cmeta_data_desc **)malloc(
-            semantic_data_count * sizeof(*impl->semantic_data));
-        if (impl->semantic_data == NULL) {
-            free(impl);
-            return CCXML_ALLOCATION_FAILED;
-        }
-        memcpy(
-            impl->semantic_data, semantic_data,
-            semantic_data_count * sizeof(*impl->semantic_data));
-    }
     datamodel->impl = impl;
     return CCXML_OK;
 }
@@ -987,7 +918,6 @@ void ccxml_cmeta_datamodel_destroy(ccxml_cmeta_datamodel *datamodel) {
     if (datamodel == NULL) return;
     impl = (ccxml_cmeta_datamodel_impl *)datamodel->impl;
     if (impl == NULL) return;
-    free(impl->semantic_data);
     free(impl);
     datamodel->impl = NULL;
 }

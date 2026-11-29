@@ -142,12 +142,14 @@ static const cmeta_data_desc managed_value_data = {
     .shape = &managed_value_shape
 };
 
-Struct(scxml_managed_foreach_root,
-    (TYPE(Vec, scxml_foreach_managed_value), values),
-    (scxml_foreach_managed_value, item),
-    (size_t, index),
-    (int, total)
-);
+cmeta_type(Vec, ManagedForeachVec, scxml_foreach_managed_value, &cmeta_type_scxml_foreach_managed_value, &managed_value_data);
+
+typedef struct scxml_managed_foreach_root {
+    ManagedForeachVec values;
+    scxml_foreach_managed_value item;
+    size_t index;
+    int total;
+} scxml_managed_foreach_root;
 
 static bool managed_root_copy(void *destination_, const void *source_) {
     scxml_managed_foreach_root *destination =
@@ -157,14 +159,14 @@ static bool managed_root_copy(void *destination_, const void *source_) {
     size_t index;
     if (destination == NULL || source == NULL) return false;
     memset(destination, 0, sizeof(*destination));
-    destination->values = VecOf(scxml_foreach_managed_value);
-    if (vec_init(&destination->values, source->values.element_limit) != STL_OK)
+    if (ManagedForeachVec_construct_init_zero(&destination->values) != CMETA_OK ||
+        ManagedForeachVec_init(&destination->values, source->values.raw.element_limit) != STL_OK)
         return false;
-    for (index = 0u; index < vec_size(&source->values); ++index) {
+    for (index = 0u; index < ManagedForeachVec_size(&source->values); ++index) {
         const scxml_foreach_managed_value *value =
-            (const scxml_foreach_managed_value *)vec_at_const(
+            (const scxml_foreach_managed_value *)ManagedForeachVec_at_const(
                 &source->values, index);
-        if (value == NULL || vec_push(&destination->values, value) != STL_OK)
+        if (value == NULL || ManagedForeachVec_push(&destination->values, *value) != STL_OK)
             goto fail;
     }
     if (!managed_foreach_copy(&destination->item, &source->item)) goto fail;
@@ -173,7 +175,7 @@ static bool managed_root_copy(void *destination_, const void *source_) {
     return true;
 
 fail:
-    vec_destroy(&destination->values);
+    ManagedForeachVec_destroy(&destination->values);
     managed_foreach_destroy(&destination->item);
     memset(destination, 0, sizeof(*destination));
     return false;
@@ -193,7 +195,7 @@ static void managed_root_destroy(void *value_) {
     scxml_managed_foreach_root *value =
         (scxml_managed_foreach_root *)value_;
     if (value == NULL) return;
-    if (value->values.initialized) vec_destroy(&value->values);
+    if (value->values.raw.initialized) ManagedForeachVec_destroy(&value->values);
     managed_foreach_destroy(&value->item);
 }
 
@@ -214,7 +216,7 @@ static const cmeta_type_desc managed_root_type = {
 
 static const cmeta_data_field_desc managed_root_fields[] = {
     {"test.scxml.foreach.managed.values", "values",
-     offsetof(scxml_managed_foreach_root, values), &cmeta_data_sequence},
+     offsetof(scxml_managed_foreach_root, values), &ManagedForeachVec_collection_data},
     {"test.scxml.foreach.managed.item", "item",
      offsetof(scxml_managed_foreach_root, item), &managed_value_data},
     {"test.scxml.foreach.managed.index", "index",
@@ -223,8 +225,23 @@ static const cmeta_data_field_desc managed_root_fields[] = {
      offsetof(scxml_managed_foreach_root, total), &cmeta_data_int}
 };
 
+static const cmeta_field_desc managed_root_layout_fields[] = {
+    {"values", "ManagedForeachVec", offsetof(scxml_managed_foreach_root, values),
+     sizeof(ManagedForeachVec), _Alignof(ManagedForeachVec), &ManagedForeachVec_cmeta_type, NULL},
+    {"item", "scxml_foreach_managed_value", offsetof(scxml_managed_foreach_root, item),
+     sizeof(scxml_foreach_managed_value), _Alignof(scxml_foreach_managed_value), &cmeta_type_scxml_foreach_managed_value, NULL},
+    {"index", "size_t", offsetof(scxml_managed_foreach_root, index),
+     sizeof(size_t), _Alignof(size_t), &cmeta_type_size, NULL},
+    {"total", "int", offsetof(scxml_managed_foreach_root, total),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
+};
+static const cmeta_struct_desc managed_root_layout = {
+    .name = "scxml_managed_foreach_root", .size = sizeof(scxml_managed_foreach_root),
+    .align = _Alignof(scxml_managed_foreach_root), .fields = managed_root_layout_fields,
+    .field_count = sizeof(managed_root_layout_fields) / sizeof(managed_root_layout_fields[0])
+};
 static const cmeta_data_struct_shape managed_root_shape = {
-    .layout = StructMeta(scxml_managed_foreach_root),
+    .layout = &managed_root_layout,
     .fields = managed_root_fields,
     .field_count = sizeof(managed_root_fields) /
                    sizeof(managed_root_fields[0])
@@ -244,7 +261,6 @@ static cflow_statechart_instance_stats run_managed_foreach(
     const scxml_program *program, const int *values,
     size_t value_count) {
     scxml_managed_foreach_root initial = {
-        .values = VecOf(scxml_foreach_managed_value),
         .item = {0}, .index = 0u, .total = 0
     };
     cflow_executor executor = {0};
@@ -269,11 +285,12 @@ static cflow_statechart_instance_stats run_managed_foreach(
 
     initial.item = managed_foreach_make(41);
     check_not_null(initial.item.resource);
-    check_equal(vec_init(&initial.values, value_count), STL_OK);
+    check_equal(ManagedForeachVec_construct_init_zero(&initial.values), CMETA_OK);
+    check_equal(ManagedForeachVec_init(&initial.values, value_count), STL_OK);
     for (index = 0u; index < value_count; ++index) {
         scxml_foreach_managed_value value = managed_foreach_make(values[index]);
         check_not_null(value.resource);
-        check_equal(vec_push(&initial.values, &value), STL_OK);
+        check_equal(ManagedForeachVec_push(&initial.values, value), STL_OK);
         managed_foreach_destroy(&value);
     }
     check_true(cflow_executor_serial_init(&executor));
@@ -292,7 +309,6 @@ spec("TurboSCXML CMeta managed foreach") {
   it("releases a partially constructed snapshot when an element copy fails") {
     const int inputs[] = {7, 11};
     scxml_managed_foreach_root root = {
-        .values = VecOf(scxml_foreach_managed_value),
         .item = {0}};
     scxml_foreach_program program = {0};
     scxml_foreach_snapshot snapshot = {0};
@@ -305,11 +321,12 @@ spec("TurboSCXML CMeta managed foreach") {
     managed_foreach_copy_fail_after = SIZE_MAX;
     root.item = managed_foreach_make(41);
     check_not_null(root.item.resource);
-    check_equal(vec_init(&root.values, 2u), STL_OK);
+    check_equal(ManagedForeachVec_construct_init_zero(&root.values), CMETA_OK);
+    check_equal(ManagedForeachVec_init(&root.values, 2u), STL_OK);
     for (index = 0u; index < 2u; ++index) {
         scxml_foreach_managed_value value = managed_foreach_make(inputs[index]);
         check_not_null(value.resource);
-        check_equal(vec_push(&root.values, &value), STL_OK);
+        check_equal(ManagedForeachVec_push(&root.values, value), STL_OK);
         managed_foreach_destroy(&value);
     }
     check_equal(scxml_foreach_compile(
@@ -335,7 +352,6 @@ spec("TurboSCXML CMeta managed foreach") {
   it("preserves the managed item when a snapshot value copy fails") {
     const int input = 7;
     scxml_managed_foreach_root root = {
-        .values = VecOf(scxml_foreach_managed_value),
         .item = {0}};
     scxml_foreach_program program = {0};
     scxml_foreach_snapshot snapshot = {0};
@@ -350,10 +366,11 @@ spec("TurboSCXML CMeta managed foreach") {
     managed_foreach_copy_fail_after = SIZE_MAX;
     root.item = managed_foreach_make(41);
     check_not_null(root.item.resource);
-    check_equal(vec_init(&root.values, 1u), STL_OK);
+    check_equal(ManagedForeachVec_construct_init_zero(&root.values), CMETA_OK);
+    check_equal(ManagedForeachVec_init(&root.values, 1u), STL_OK);
     source = managed_foreach_make(input);
     check_not_null(source.resource);
-    check_equal(vec_push(&root.values, &source), STL_OK);
+    check_equal(ManagedForeachVec_push(&root.values, source), STL_OK);
     managed_foreach_destroy(&source);
     check_equal(scxml_foreach_compile(
                     &program, "values", strlen("values"),
@@ -383,7 +400,7 @@ spec("TurboSCXML CMeta managed foreach") {
     check_equal(managed_foreach_live_resources, (size_t)0u);
   }
 
-  it("moves independently owned Range values into the staged item") {
+  it("copies borrowed collection values into independently owned staged items") {
     static const char source[] =
         "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
         "initial='work' datamodel='cmeta'><state id='work'><onentry>"

@@ -141,18 +141,12 @@ An optional `index` is a distinct NCName bound as a supplemental `size_t`; it
 must not resolve to an application-root location. It is updated atomically with
 the item for each iteration and follows the same staged, checkpoint, and
 committed lifecycle.
-The admitted element type must provide trivial-copy and trivial-destroy traits,
-and its semantic `cmeta_data_desc` must be built in, reachable from the root
-schema, or explicitly supplied through the optional size-versioned
-`ccxml_cmeta_datamodel_config_v1.semantic_data` registry. Registered descriptors
-are resolved by `cmeta_type_equal`, so separately emitted multi-translation-unit
-descriptors with the same semantic identity still match. The datamodel owner
-copies the pointer table; descriptor objects remain borrowed and must outlive
-every attached session. Registry entries must be valid, have storage types, and
-have no duplicate semantic storage type. Registry lookup precedes the
-root-reachable fallback, allowing a structured sequence element to expose
-`item.member` without an artificial root field. The original v1 config prefix
-ending at `max_string_bytes` remains accepted through `struct_size`.
+The admitted collection must expose concrete ordered, sized CollectionOps
+and its exact element `cmeta_data_desc`. The element storage type must provide
+trivial-copy and trivial-destroy traits. The supplemental item uses the
+collection's descriptor directly, including structured `item.member`
+conditions, without a separate registry or root-wide type lookup. Collection
+and element descriptors remain borrowed with the root schema.
 Opaque types and managed-copy types are rejected before attachment: the latter
 can allocate through user lifecycle hooks and therefore cannot honor this
 profile's hard byte budget.

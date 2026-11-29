@@ -28,12 +28,6 @@ bool scxml_scope_register(
         schema, name, name_size, value, out_slot, out_conflict);
 }
 
-const cmeta_data_desc *scxml_scope_find_data_for_type(
-    const cmeta_data_desc *root, const cmeta_type_desc *type,
-    size_t max_depth) {
-    return cmeta_scope_find_data_for_type(root, type, max_depth);
-}
-
 bool scxml_scope_view_valid(const scxml_scope_view *view) {
     return cmeta_scope_view_valid(view);
 }

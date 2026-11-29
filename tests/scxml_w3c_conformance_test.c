@@ -451,15 +451,17 @@ typedef struct w3c_copy_probe {
     size_t discards;
 } w3c_copy_probe;
 
-Struct(w3c_foreach_state,
-    (TYPE(Vec, int), values),
-    (int, item),
-    (size_t, index),
-    (int, previous),
-    (int, stage),
-    (int, total),
-    (int, valid)
-);
+cmeta_type(Vec, W3cForeachVec, int);
+
+typedef struct w3c_foreach_state {
+    W3cForeachVec values;
+    int item;
+    size_t index;
+    int previous;
+    int stage;
+    int total;
+    int valid;
+} w3c_foreach_state;
 
 static _Atomic(w3c_foreach_state *) w3c_foreach_staged_state;
 
@@ -470,13 +472,13 @@ static bool w3c_foreach_state_copy(void *destination_, const void *source_) {
     size_t index;
     if (destination == NULL || source == NULL) return false;
     memset(destination, 0, sizeof(*destination));
-    destination->values = VecOf(int);
-    if (vec_init(&destination->values, source->values.element_limit) != STL_OK)
+    if (W3cForeachVec_construct_init_zero(&destination->values) != CMETA_OK ||
+        W3cForeachVec_init(&destination->values, source->values.raw.element_limit) != STL_OK)
         return false;
-    for (index = 0u; index < vec_size(&source->values); ++index) {
-        const int *value = (const int *)vec_at_const(&source->values, index);
-        if (value == NULL || vec_push(&destination->values, value) != STL_OK) {
-            vec_destroy(&destination->values);
+    for (index = 0u; index < W3cForeachVec_size(&source->values); ++index) {
+        const int *value = (const int *)W3cForeachVec_at_const(&source->values, index);
+        if (value == NULL || W3cForeachVec_push(&destination->values, *value) != STL_OK) {
+            W3cForeachVec_destroy(&destination->values);
             memset(destination, 0, sizeof(*destination));
             return false;
         }
@@ -501,8 +503,8 @@ static void w3c_foreach_state_move(void *destination_, void *source_) {
 
 static void w3c_foreach_state_destroy(void *value_) {
     w3c_foreach_state *value = (w3c_foreach_state *)value_;
-    if (value != NULL && value->values.initialized)
-        vec_destroy(&value->values);
+    if (value != NULL && value->values.raw.initialized)
+        W3cForeachVec_destroy(&value->values);
 }
 
 static const cmeta_type_traits w3c_foreach_state_traits = {
@@ -518,7 +520,7 @@ static const cmeta_type_desc w3c_foreach_state_type = {
     .traits = &w3c_foreach_state_traits};
 static const cmeta_data_field_desc w3c_foreach_state_fields[] = {
     {"test.scxml.w3c.foreach.values", "values",
-     offsetof(w3c_foreach_state, values), &cmeta_data_sequence},
+     offsetof(w3c_foreach_state, values), &W3cForeachVec_collection_data},
     {"test.scxml.w3c.foreach.item", "item",
      offsetof(w3c_foreach_state, item), &cmeta_data_int},
     {"test.scxml.w3c.foreach.index", "index",
@@ -531,8 +533,29 @@ static const cmeta_data_field_desc w3c_foreach_state_fields[] = {
      offsetof(w3c_foreach_state, total), &cmeta_data_int},
     {"test.scxml.w3c.foreach.valid", "valid",
      offsetof(w3c_foreach_state, valid), &cmeta_data_int}};
+static const cmeta_field_desc w3c_foreach_state_layout_fields[] = {
+    {"values", "W3cForeachVec", offsetof(w3c_foreach_state, values),
+     sizeof(W3cForeachVec), _Alignof(W3cForeachVec), &W3cForeachVec_cmeta_type, NULL},
+    {"item", "int", offsetof(w3c_foreach_state, item),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"index", "size_t", offsetof(w3c_foreach_state, index),
+     sizeof(size_t), _Alignof(size_t), &cmeta_type_size, NULL},
+    {"previous", "int", offsetof(w3c_foreach_state, previous),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"stage", "int", offsetof(w3c_foreach_state, stage),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"total", "int", offsetof(w3c_foreach_state, total),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"valid", "int", offsetof(w3c_foreach_state, valid),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
+};
+static const cmeta_struct_desc w3c_foreach_state_layout = {
+    .name = "w3c_foreach_state", .size = sizeof(w3c_foreach_state),
+    .align = _Alignof(w3c_foreach_state), .fields = w3c_foreach_state_layout_fields,
+    .field_count = sizeof(w3c_foreach_state_layout_fields) / sizeof(w3c_foreach_state_layout_fields[0])
+};
 static const cmeta_data_struct_shape w3c_foreach_state_shape = {
-    .layout = StructMeta(w3c_foreach_state),
+    .layout = &w3c_foreach_state_layout,
     .fields = w3c_foreach_state_fields,
     .field_count = sizeof(w3c_foreach_state_fields) /
                    sizeof(w3c_foreach_state_fields[0])};
@@ -3960,8 +3983,8 @@ static scxml_adapter_status w3c_mutate_foreach_collection(
         out_error == NULL || staged == NULL || request->event == NULL ||
         request->event_size != sizeof(event) - 1u ||
         memcmp(request->event, event, sizeof(event) - 1u) != 0 ||
-        probe->prepares != 0u || vec_size(&staged->values) != 3u ||
-        vec_push(&staged->values, &appended) != STL_OK)
+        probe->prepares != 0u || W3cForeachVec_size(&staged->values) != 3u ||
+        W3cForeachVec_push(&staged->values, appended) != STL_OK)
         return SCXML_ADAPTER_INVALID_CONTRACT;
     ++probe->prepares;
     *out_ticket = (cflow_statechart_effect_ticket){
@@ -3977,24 +4000,24 @@ static bool run_w3c_foreach_fixture_with_options(
     size_t element_limit) {
     static const int values[] = {1, 2, 3};
     w3c_foreach_state initial = {
-        .values = VecOf(int),
         .valid = 1};
     bool succeeded = false;
     size_t index;
 
     if (fixture_name == NULL ||
         element_limit < sizeof(values) / sizeof(values[0]) ||
-        vec_init(&initial.values, element_limit) != STL_OK)
+        W3cForeachVec_construct_init_zero(&initial.values) != CMETA_OK ||
+        W3cForeachVec_init(&initial.values, element_limit) != STL_OK)
         return false;
     for (index = 0u; index < sizeof(values) / sizeof(values[0]); ++index) {
-        if (vec_push(&initial.values, &values[index]) != STL_OK)
+        if (W3cForeachVec_push(&initial.values, values[index]) != STL_OK)
             goto cleanup;
     }
     succeeded = run_w3c_cmeta_fixture_with_schema(
         fixture_name, options, &w3c_foreach_state_desc, &initial);
 
 cleanup:
-    vec_destroy(&initial.values);
+    W3cForeachVec_destroy(&initial.values);
     return succeeded;
 }
 

@@ -54,8 +54,8 @@ effect atomicity.
 ## Current restrictions
 
 Supported CCXML leaf actions and bounded conditional blocks are admitted in the
-body. Elements require trivial-copy/trivial-destroy traits plus a built-in,
-root-reachable, or explicitly registered semantic data descriptor. The optional
-size-versioned CMeta registry supports structured `item.member` conditions
-without an artificial root field. Managed/opaque elements, nested foreach,
+body. Elements require trivial-copy/trivial-destroy traits and the concrete
+ordered, sized collection's element data descriptor. Structured
+`item.member` conditions use that descriptor directly. Managed/opaque
+elements, nested foreach,
 XPath, and general ECMAScript are outside this profile.
