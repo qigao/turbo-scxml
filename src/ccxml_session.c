@@ -995,13 +995,13 @@ ccxml_status ccxml_session_init(
     for (action_index = 0u; action_index < program->action_count;
          ++action_index) {
         const ccxml_action_row *action = &program->actions[action_index];
-        ccxml_condition *condition = &impl->action_conditions[action_index];
         const char *error = NULL;
         scxml_adapter_status adapter_status;
         ccxml_status status = CCXML_OK;
         if (action->kind != CCXML_ACTION_IF &&
             action->kind != CCXML_ACTION_ELSEIF)
             continue;
+        ccxml_condition *condition = &impl->action_conditions[action_index];
         adapter_status = program->uses_foreach
             ? ccxml_cmeta_compile_condition_with_scope(
                   impl->datamodel_user, action->condition,

@@ -2336,7 +2336,8 @@ spec("CCXML CMeta datamodel") {
             "<dialogstart prepareddialogid='dialog.id' "
             "connectionid='event$.connectionid'/>"
             "</transition><transition event='dialog.stop' "
-            "cond=\"event$.dialogid == dialog.id &amp;&amp; event$.connectionid == 'call-e2e'\">"
+            "cond='event$.dialogid == dialog.id &amp;&amp; "
+            "event$.connectionid == &quot;call-e2e&quot;'>"
             "<dialogterminate dialogid='dialog.id'/>"
             "</transition></eventprocessor></ccxml>";
         ccxml_program program = {0};
