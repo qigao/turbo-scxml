@@ -1249,6 +1249,26 @@ spec("CCXML CMeta datamodel") {
             &datamodel, &expression, &event, &value, &error),
             SCXML_ADAPTER_ACCEPTED);
         check_equal(value.data, "dialog-42");
+        adapter->destroy_string_expression(&datamodel, &expression);
+        check_equal(adapter->compile_string_expression(
+            &datamodel, "event$.reason", sizeof("event$.reason") - 1u,
+            &expression, &error), SCXML_ADAPTER_ACCEPTED);
+        event.reason = "VXML_SEMANTIC_ERROR";
+        event.reason_size = sizeof("VXML_SEMANTIC_ERROR") - 1u;
+        check_equal(adapter->evaluate_string_expression(
+            &datamodel, &expression, &event, &value, &error),
+            SCXML_ADAPTER_ACCEPTED);
+        check_equal(value.data, "VXML_SEMANTIC_ERROR");
+        event.reason = NULL;
+        event.reason_size = 0u;
+        check_equal(adapter->evaluate_string_expression(
+            &datamodel, &expression, &event, &value, &error),
+            SCXML_ADAPTER_ERROR_EXECUTION);
+        check_null(value.data);
+        adapter->destroy_string_expression(&datamodel, &expression);
+        check_equal(adapter->compile_string_expression(
+            &datamodel, "event$.dialogid", sizeof("event$.dialogid") - 1u,
+            &expression, &error), SCXML_ADAPTER_ACCEPTED);
         event.dialog_id = NULL;
         event.dialog_id_size = 0u;
         check_equal(adapter->evaluate_string_expression(

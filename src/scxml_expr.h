@@ -57,8 +57,8 @@ enum {
     SCXML_EXPR_SYSTEM_EVENT_DATA = UINT32_C(1) << 9u,
     SCXML_EXPR_SYSTEM_IOPROCESSORS = UINT32_C(1) << 10u,
     SCXML_EXPR_SYSTEM_ALL = (UINT32_C(1) << 11u) - UINT32_C(1),
-    /* Explicit CCXML-only event$ identity projection, never in SCXML ALL. */
-    CCXML_EXPR_SYSTEM_EVENT_IDS = UINT32_C(1) << 11u,
+    /* CCXML-only event$ string projection, never in SCXML ALL. */
+    CCXML_EXPR_SYSTEM_EVENT_STRINGS = UINT32_C(1) << 11u,
     CCXML_EXPR_SYSTEM_EVENT_VALUES = UINT32_C(1) << 12u
 };
 
@@ -93,6 +93,7 @@ typedef struct scxml_expr_system_values {
     scxml_expr_string_view ccxml_connection_id;
     scxml_expr_string_view ccxml_conference_id;
     scxml_expr_string_view ccxml_dialog_id;
+    scxml_expr_string_view ccxml_reason;
     const vxml_exit_result_view *ccxml_result;
     size_t ccxml_result_entry_limit;
     /** Optional owned event object described by its event-specific root schema. */

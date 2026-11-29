@@ -565,7 +565,7 @@ scxml_adapter_status ccxml_cmeta_compile_condition_with_scope(
     ccxml_cmeta_condition *condition;
     scxml_expr_compile_policy policy = {
         .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME |
-            CCXML_EXPR_SYSTEM_EVENT_IDS | CCXML_EXPR_SYSTEM_EVENT_VALUES};
+            CCXML_EXPR_SYSTEM_EVENT_STRINGS | CCXML_EXPR_SYSTEM_EVENT_VALUES};
     scxml_expr_limits limits;
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status status;
@@ -708,6 +708,7 @@ static scxml_expr_system_values ccxml_expression_event(
         .ccxml_connection_id = {event->connection_id, event->connection_id_size},
         .ccxml_conference_id = {event->conference_id, event->conference_id_size},
         .ccxml_dialog_id = {event->dialog_id, event->dialog_id_size},
+        .ccxml_reason = {event->reason, event->reason_size},
         .ccxml_result = &event->result,
         .ccxml_result_entry_limit = result_limit,
         .supplemental = scope};
@@ -729,7 +730,7 @@ scxml_adapter_status ccxml_cmeta_evaluate_condition_with_scope(
     set_error(out_error, NULL);
     if (impl == NULL || compiled == NULL || event == NULL ||
         event->name == NULL || event->name_size == 0u || out_value == NULL ||
-        !ccxml_event_result_shape_valid(event)) {
+        !ccxml_event_payload_valid(event)) {
         set_error(out_error, "invalid CCXML CMeta condition evaluation");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
@@ -773,7 +774,7 @@ scxml_adapter_status ccxml_cmeta_compile_string_expression_with_scope(
     ccxml_cmeta_string_expression *expression;
     scxml_expr_compile_policy policy = {
         .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME |
-            CCXML_EXPR_SYSTEM_EVENT_IDS | CCXML_EXPR_SYSTEM_EVENT_VALUES};
+            CCXML_EXPR_SYSTEM_EVENT_STRINGS | CCXML_EXPR_SYSTEM_EVENT_VALUES};
     scxml_expr_limits limits;
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status status;
@@ -838,7 +839,7 @@ scxml_adapter_status ccxml_cmeta_evaluate_string_expression_with_scope(
     if (out_value != NULL) *out_value = (ccxml_string_view){0};
     if (impl == NULL || compiled == NULL || event == NULL ||
         event->name == NULL || event->name_size == 0u || out_value == NULL ||
-        !ccxml_event_result_shape_valid(event)) {
+        !ccxml_event_payload_valid(event)) {
         set_error(out_error, "invalid CCXML CMeta string expression evaluation");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }

@@ -7,8 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* event$ binding, name, three optional identity fields and values. */
-enum { CCXML_EVENT_PROPERTY_COUNT = 6u };
+/* event$ binding, name, three IDs, reason and values. */
+enum { CCXML_EVENT_PROPERTY_COUNT = 7u };
 
 typedef struct ccxml_quickjs_impl {
     ccxml_cmeta_datamodel state;
@@ -196,7 +196,9 @@ static quickjs_sandbox_status prepare_context(
         set_event_field(context, current, "conferenceid", event->conference_id,
             event->conference_id_size) &&
         set_event_field(context, current, "dialogid", event->dialog_id,
-            event->dialog_id_size);
+            event->dialog_id_size) &&
+        set_event_field(context, current, "reason", event->reason,
+            event->reason_size);
     if (ok) {
         JSValue values = import_event_result(context, &event->result,
             impl->conversion.max_string_bytes);
@@ -234,7 +236,9 @@ static scxml_adapter_status evaluate_expression(
             impl->conversion.max_string_bytes) ||
         !event_view_valid(event->dialog_id, event->dialog_id_size,
             impl->conversion.max_string_bytes) ||
-        !ccxml_event_result_shape_valid(event)) return SCXML_ADAPTER_INVALID_CONTRACT;
+        !event_view_valid(event->reason, event->reason_size,
+            impl->conversion.max_string_bytes) ||
+        !ccxml_event_payload_valid(event)) return SCXML_ADAPTER_INVALID_CONTRACT;
     if (event->result.kind == VXML_CMETA_EXIT_NAMELIST &&
         (event->result.count > impl->conversion.max_properties - CCXML_EVENT_PROPERTY_COUNT ||
          impl->conversion.max_conversion_depth < 3u))

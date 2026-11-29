@@ -2348,8 +2348,12 @@ static ccxml_status map_mailbox_status(cflow_mailbox_status status) {
     }
 }
 
-bool ccxml_event_result_shape_valid(const ccxml_event *event) {
+bool ccxml_event_payload_valid(const ccxml_event *event) {
     const vxml_exit_result_view *result = &event->result;
+    if (event->reason_size != 0u &&
+        (event->reason == NULL ||
+         memchr(event->reason, '\0', event->reason_size) != NULL))
+        return false;
     if (result->kind == VXML_CMETA_EXIT_EMPTY) return result->count == 0u;
     if (event->name == NULL ||
         event->name_size != sizeof("dialog.exit") - 1u ||
@@ -2377,7 +2381,7 @@ ccxml_status ccxml_session_dispatch(
         (event->dialog_id_size != 0u &&
          (event->dialog_id == NULL ||
           memchr(event->dialog_id, '\0', event->dialog_id_size) != NULL)) ||
-        !ccxml_event_result_shape_valid(event)) {
+        !ccxml_event_payload_valid(event)) {
         return CCXML_INVALID_ARGUMENT;
     }
     if (impl->closed || impl->terminated) return CCXML_CLOSED;

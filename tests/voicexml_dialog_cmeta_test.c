@@ -63,6 +63,7 @@ struct dialog_probe {
     size_t last_exit_count;
     char last_exit_name[32];
     char accepted_dialog_id[256], accepted_connection_id[256], accepted_result_name[32];
+    char accepted_reason[64];
     vxml_cmeta_exit_entry accepted_result_entry;
     vxml_exit_result_view accepted_result;
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
@@ -296,6 +297,10 @@ static vxml_dialog_event_sink_status publish(void *user, const vxml_dialog_event
     if (event->connection_id_size != 0u)
         memcpy(probe->accepted_connection_id, event->connection_id, event->connection_id_size);
     probe->accepted_connection_id[event->connection_id_size] = '\0';
+    check_less(event->reason_size, sizeof(probe->accepted_reason));
+    if (event->reason_size != 0u)
+        memcpy(probe->accepted_reason, event->reason, event->reason_size);
+    probe->accepted_reason[event->reason_size] = '\0';
     probe->accepted_result = (vxml_exit_result_view){0};
     probe->accepted_result_entry = (vxml_cmeta_exit_entry){0};
     if (event->result.kind != VXML_CMETA_EXIT_EMPTY) {
@@ -420,6 +425,8 @@ typedef struct language_probe {
     tstr name, dialog_id, connection_id;
     vxml_cmeta_exit_entry result_entry;
     char result_name[32];
+    char reason[64];
+    size_t reason_size;
     vxml_exit_result_view result;
     vxml_status voice_status;
     size_t published, received;
@@ -431,6 +438,7 @@ static void language_release_event(language_probe *probe) {
     tstr_free(probe->dialog_id);
     tstr_free(probe->connection_id);
     probe->name = probe->dialog_id = probe->connection_id = NULL;
+    probe->reason_size = 0u;
     probe->result = (vxml_exit_result_view){0};
     probe->result_entry = (vxml_cmeta_exit_entry){0};
     probe->pending = false;
@@ -468,6 +476,11 @@ static vxml_dialog_event_sink_status language_publish(void *user, const vxml_dia
         probe->result = (vxml_exit_result_view){
             event->result.kind, &probe->result_entry, 1u};
     }
+    check_less(event->reason_size, sizeof(probe->reason));
+    if (event->reason_size != 0u)
+        memcpy(probe->reason, event->reason, event->reason_size);
+    probe->reason[event->reason_size] = '\0';
+    probe->reason_size = event->reason_size;
     probe->voice_status = event->voice_status;
     probe->pending = true;
     ++probe->published;
@@ -508,7 +521,8 @@ static void language_init(language_probe *language, dialog_probe *probe,
         "(named_result ? event$.values.value === expected_first : event$.values === expected_first)) "
         "|| (event$.dialogid === second_id &amp;&amp; event$.values === expected_second))\">"
         "<accept/></transition>"
-        "<transition event='error.dialog.start' cond=\"event$.name === 'error.dialog.start' "
+        "<transition event='error.dialog' cond=\"event$.name === 'error.dialog' "
+        "&amp;&amp; event$.reason === 'VXML_SEMANTIC_ERROR' "
         "&amp;&amp; event$.connectionid === 'call' "
         "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
         "</eventprocessor></ccxml>";
@@ -548,7 +562,8 @@ static void language_receive(language_probe *probe, const char *name,
     const ccxml_event event = {.name = probe->name, .name_size = tstr_len(probe->name),
         .connection_id = probe->connection_id, .connection_id_size = tstr_len(probe->connection_id),
         .dialog_id = probe->dialog_id, .dialog_id_size = tstr_len(probe->dialog_id),
-        .result = probe->result};
+        .result = probe->result, .reason = probe->reason_size != 0u ? probe->reason : NULL,
+        .reason_size = probe->reason_size};
     const size_t received = probe->received;
     check_equal(ccxml_session_dispatch(&probe->session, &event), CCXML_OK);
     check_equal(probe->received, received + 1u);
@@ -659,7 +674,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         language_collect(&language, &probe);
         complete(&probe.collect[0], 7);
         tick(&probe);
-        language_receive(&language, "error.dialog.start", VXML_SEMANTIC_ERROR, language.state.id);
+        language_receive(&language, "error.dialog", VXML_SEMANTIC_ERROR, language.state.id);
         check_equal(probe.script_opens, (size_t)1u);
         check_equal(probe.script_closes, (size_t)1u);
         check_equal(language.received, (size_t)2u);
@@ -943,14 +958,36 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[1].barriers, (size_t)1u);
     }
-    it("publishes exact progress failure and settles the live provider once") {
+    it("retains exact progress failure across FULL and a later terminate request") {
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
-        start_dialog(&probe); tick(&probe); tick(&probe);
+        const ccxml_string_view id = start_dialog(&probe);
+        tick(&probe); tick(&probe);
         probe.progress_status = VXML_LIMIT_EXCEEDED;
+        probe.full = true;
+        size_t processed = 0u;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.event_count, (size_t)1u);
+        const size_t calls = probe.collect[0].progress_calls;
+        const ccxml_dialog_terminate_request request = {
+            .dialog_id = id.data, .dialog_id_size = id.size};
+        cflow_statechart_effect_ticket ticket = {0};
+        check_equal(vxml_dialog_manager_ccxml_adapter()->prepare_dialog_terminate(
+            vxml_dialog_manager_ccxml_user(&probe.manager), &request, &ticket, NULL),
+            SCXML_ADAPTER_ACCEPTED);
+        ticket.commit(ticket.user);
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.collect[0].progress_calls, calls);
+        check_equal(probe.event_count, (size_t)1u);
+        probe.full = false;
         tick(&probe);
-        check_equal(probe.events[1], "error.dialog.start");
+        check_equal(probe.event_count, (size_t)2u);
+        check_equal(probe.events[1], "error.dialog");
         check_equal(probe.statuses[1], VXML_LIMIT_EXCEEDED);
+        check_equal(probe.accepted_reason, "VXML_LIMIT_EXCEEDED");
         check_equal(probe.collect[0].cancels, (size_t)1u);
+        check_equal(probe.collect[0].barriers, (size_t)1u);
     }
     it("rejects partial progress tails and an unpaired quiescence barrier") {
         factory.struct_size = offsetof(vxml_session_factory_v1, quiesce);

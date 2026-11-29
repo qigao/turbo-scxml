@@ -234,6 +234,7 @@ typedef struct event_row {
     char name[64];
     char dialog_id[96];
     char connection_id[96];
+    char reason[64];
     vxml_status voice_status;
 } event_row;
 
@@ -257,7 +258,8 @@ static vxml_dialog_event_sink_status event_publish(
     if (event->name_size >= sizeof(probe->rows[0].name) ||
         event->dialog_id_size >= sizeof(probe->rows[0].dialog_id) ||
         event->connection_id_size >=
-            sizeof(probe->rows[0].connection_id))
+            sizeof(probe->rows[0].connection_id) ||
+        event->reason_size >= sizeof(probe->rows[0].reason))
         return VXML_DIALOG_EVENT_INVALID_ARGUMENT;
     row = &probe->rows[probe->count++];
     memcpy(row->name, event->name, event->name_size);
@@ -270,6 +272,9 @@ static vxml_dialog_event_sink_status event_publish(
             event->connection_id,
             event->connection_id_size);
     row->connection_id[event->connection_id_size] = '\0';
+    if (event->reason_size != 0u)
+        memcpy(row->reason, event->reason, event->reason_size);
+    row->reason[event->reason_size] = '\0';
     row->voice_status = event->voice_status;
     return VXML_DIALOG_EVENT_ACCEPTED;
 }
@@ -1021,7 +1026,7 @@ spec("VoiceXML dialog manager") {
         check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
     }
 
-    it("publishes error.dialog.start and releases the row when document acquisition fails") {
+    it("publishes error.dialog.notstarted and releases the row when document acquisition fails") {
         static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "call-error";
@@ -1064,8 +1069,9 @@ spec("VoiceXML dialog manager") {
         check_equal(documents.open_calls, (size_t)1u);
         check_equal(documents.close_calls, (size_t)0u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(events.rows[0].voice_status, VXML_INVALID_STATE);
+        check_equal(events.rows[0].reason, "VXML_INVALID_STATE");
         check_true(vxml_dialog_manager_get_stats(&manager, &stats));
         check_equal(stats.active, (size_t)0u);
 
@@ -1227,6 +1233,7 @@ spec("VoiceXML dialog manager") {
         check_equal(events.rows[1].name, "dialog.exit");
         check_equal(events.rows[1].voice_status,
                     VXML_SEMANTIC_ERROR);
+        check_equal(events.rows[1].reason, "VXML_SEMANTIC_ERROR");
 
         active_fake_profile = NULL;
         manager_close_destroy(&manager, &upstream);
@@ -1552,7 +1559,7 @@ spec("VoiceXML dialog manager") {
                     VXML_DIALOG_MANAGER_OK);
         check_equal(documents.open_calls, (size_t)0u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(events.rows[0].voice_status, VXML_UNSUPPORTED_FEATURE);
         check_true(vxml_document_store_get_stats(&store, &stats));
         check_equal(stats.entries, (size_t)0u);
@@ -1677,7 +1684,7 @@ spec("VoiceXML dialog manager") {
             VXML_DIALOG_MANAGER_OK);
         check_equal(documents.open_calls, (size_t)1u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(
             events.rows[0].voice_status,
             VXML_UNSUPPORTED_FEATURE);
@@ -2044,7 +2051,7 @@ spec("VoiceXML dialog manager") {
         check_equal(
             documents.fetch_audio_finish_calls, (size_t)0u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(
             events.rows[0].voice_status,
             VXML_UNSUPPORTED_FEATURE);
@@ -2637,7 +2644,7 @@ spec("VoiceXML dialog manager") {
         check_equal(submit.close_calls, (size_t)1u);
         check_equal(documents.open_calls, (size_t)1u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(
             events.rows[0].voice_status,
             VXML_LIMIT_EXCEEDED);
@@ -2709,7 +2716,7 @@ spec("VoiceXML dialog manager") {
         check_equal(submit.close_calls, (size_t)1u);
         check_equal(documents.open_calls, (size_t)1u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(events.rows[0].voice_status, VXML_XML_ERROR);
 
         manager_close_destroy(&manager, &upstream);
@@ -2781,7 +2788,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("Navigation publishes error.dialog.start when an external target form is missing") {
+    it("Navigation publishes error.dialog.notstarted when an external target form is missing") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -2840,7 +2847,7 @@ spec("VoiceXML dialog manager") {
                 &manager, 1u, &processed),
             VXML_DIALOG_MANAGER_OK);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(
             events.rows[0].voice_status,
             VXML_INVALID_STRUCTURE);
@@ -2853,7 +2860,7 @@ spec("VoiceXML dialog manager") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("Navigation publishes error.dialog.start when a navigated document cannot be acquired") {
+    it("Navigation publishes error.dialog.notstarted when a navigated document cannot be acquired") {
         static const char a_uri[] =
             "https://voice.example/app/dialogs/a.vxml";
         static const char b_uri[] =
@@ -2909,7 +2916,7 @@ spec("VoiceXML dialog manager") {
             VXML_DIALOG_MANAGER_OK);
         check_equal(documents.open_calls, (size_t)2u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_true(vxml_document_store_get_stats(&store, &stats));
         check_equal(stats.active_borrows, (size_t)0u);
 
@@ -2980,7 +2987,7 @@ spec("VoiceXML dialog manager") {
             VXML_DIALOG_MANAGER_OK);
         check_equal(documents.open_calls, (size_t)2u);
         check_equal(events.count, (size_t)1u);
-        check_equal(events.rows[0].name, "error.dialog.start");
+        check_equal(events.rows[0].name, "error.dialog.notstarted");
         check_equal(
             events.rows[0].voice_status,
             VXML_LIMIT_EXCEEDED);

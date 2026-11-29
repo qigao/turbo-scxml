@@ -10,9 +10,9 @@ static const char VXML_MEDIA_TYPE[] = "application/voicexml+xml";
 static const char EVENT_DIALOG_PREPARED[] = "dialog.prepared";
 static const char EVENT_DIALOG_STARTED[] = "dialog.started";
 static const char EVENT_DIALOG_EXIT[] = "dialog.exit";
-static const char EVENT_ERROR_PREPARE[] = "error.dialog.prepare";
-static const char EVENT_ERROR_START[] = "error.dialog.start";
-static const char EVENT_ERROR_TERMINATE[] = "error.dialog.terminate";
+static const char EVENT_ERROR_PREPARE[] = "error.dialog.notprepared";
+static const char EVENT_ERROR_START[] = "error.dialog.notstarted";
+static const char EVENT_ERROR_RUNTIME[] = "error.dialog";
 static const char EVENT_CONNECTION_DISCONNECT_HANGUP[] =
     "connection.disconnect.hangup";
 
@@ -46,7 +46,7 @@ typedef enum vxml_dialog_event_kind {
     VXML_DIALOG_EVENT_EXIT,
     VXML_DIALOG_EVENT_ERROR_PREPARE,
     VXML_DIALOG_EVENT_ERROR_START,
-    VXML_DIALOG_EVENT_ERROR_TERMINATE
+    VXML_DIALOG_EVENT_ERROR_RUNTIME
 } vxml_dialog_event_kind;
 
 typedef struct vxml_dialog_manager_impl vxml_dialog_manager_impl;
@@ -657,11 +657,40 @@ static const char *event_name(vxml_dialog_event_kind kind) {
         return EVENT_ERROR_PREPARE;
     case VXML_DIALOG_EVENT_ERROR_START:
         return EVENT_ERROR_START;
-    case VXML_DIALOG_EVENT_ERROR_TERMINATE:
-        return EVENT_ERROR_TERMINATE;
+    case VXML_DIALOG_EVENT_ERROR_RUNTIME:
+        return EVENT_ERROR_RUNTIME;
     default:
         return NULL;
     }
+}
+
+/* The CCXML reason is platform-specific. Preserve the precise VoiceXML
+ * status identity without manufacturing a diagnostic or exposing script data. */
+static const char *event_reason(vxml_status status) {
+    switch (status) {
+    case VXML_OK: return NULL;
+    case VXML_INVALID_ARGUMENT: return "VXML_INVALID_ARGUMENT";
+    case VXML_XML_ERROR: return "VXML_XML_ERROR";
+    case VXML_ALLOCATION_FAILED: return "VXML_ALLOCATION_FAILED";
+    case VXML_LIMIT_EXCEEDED: return "VXML_LIMIT_EXCEEDED";
+    case VXML_INVALID_NAMESPACE: return "VXML_INVALID_NAMESPACE";
+    case VXML_INVALID_VERSION: return "VXML_INVALID_VERSION";
+    case VXML_DUPLICATE_ID: return "VXML_DUPLICATE_ID";
+    case VXML_INVALID_STRUCTURE: return "VXML_INVALID_STRUCTURE";
+    case VXML_UNSUPPORTED_FEATURE: return "VXML_UNSUPPORTED_FEATURE";
+    case VXML_INVALID_STATE: return "VXML_INVALID_STATE";
+    case VXML_CLOSED: return "VXML_CLOSED";
+    case VXML_INVALID_CONTRACT: return "VXML_INVALID_CONTRACT";
+    case VXML_SEMANTIC_ERROR: return "VXML_SEMANTIC_ERROR";
+    }
+    return NULL;
+}
+
+static bool terminal_event(vxml_dialog_event_kind kind) {
+    return kind == VXML_DIALOG_EVENT_EXIT ||
+        kind == VXML_DIALOG_EVENT_ERROR_PREPARE ||
+        kind == VXML_DIALOG_EVENT_ERROR_START ||
+        kind == VXML_DIALOG_EVENT_ERROR_RUNTIME;
 }
 
 static vxml_dialog_manager_status queue_event(
@@ -670,7 +699,10 @@ static vxml_dialog_manager_status queue_event(
     vxml_status voice_status) {
     if (row == NULL || kind == VXML_DIALOG_EVENT_NONE)
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
-    row->event_kind = kind;
+    /* Handoffs can fail both during initial startup and after startup.
+       The already-published dialog.started boundary determines the event. */
+    row->event_kind = kind == VXML_DIALOG_EVENT_ERROR_START && row->started
+        ? VXML_DIALOG_EVENT_ERROR_RUNTIME : kind;
     row->voice_status = voice_status;
     row->state = VXML_DIALOG_ROW_EVENT_PENDING;
     return VXML_DIALOG_MANAGER_OK;
@@ -679,7 +711,7 @@ static vxml_dialog_manager_status queue_event(
 static vxml_dialog_manager_status publish_event(
     vxml_dialog_row *row) {
     vxml_dialog_manager_impl *impl;
-    const char *name;
+    const char *name, *reason;
     vxml_dialog_event_v1 event;
     vxml_dialog_event_sink_status status;
     if (row == NULL || row->owner == NULL ||
@@ -687,7 +719,8 @@ static vxml_dialog_manager_status publish_event(
         return VXML_DIALOG_MANAGER_INVALID_STATE;
     impl = row->owner;
     name = event_name(row->event_kind);
-    if (name == NULL)
+    reason = event_reason(row->voice_status);
+    if (name == NULL || (row->voice_status != VXML_OK && reason == NULL))
         return VXML_DIALOG_MANAGER_INVALID_STATE;
     event = (vxml_dialog_event_v1){
         .abi_version = 1u,
@@ -698,7 +731,9 @@ static vxml_dialog_manager_status publish_event(
         .dialog_id_size = row->dialog_id_size,
         .connection_id = row->connection_id,
         .connection_id_size = row->connection_id_size,
-        .voice_status = row->voice_status};
+        .voice_status = row->voice_status,
+        .reason = reason,
+        .reason_size = reason != NULL ? strlen(reason) : 0u};
     if (row->event_kind == VXML_DIALOG_EVENT_EXIT &&
         row->voice_status == VXML_OK && row->session_live &&
         vxml_session_get_state(&row->session) == VXML_SESSION_EXITED) {
@@ -729,7 +764,7 @@ static vxml_dialog_manager_status publish_event(
     case VXML_DIALOG_EVENT_EXIT:
     case VXML_DIALOG_EVENT_ERROR_PREPARE:
     case VXML_DIALOG_EVENT_ERROR_START:
-    case VXML_DIALOG_EVENT_ERROR_TERMINATE:
+    case VXML_DIALOG_EVENT_ERROR_RUNTIME:
         row_clear(row);
         break;
     default:
@@ -1474,7 +1509,7 @@ static vxml_dialog_manager_status progress_row(
         /* A terminal event already selected before terminate keeps its result
            and status, including when publication was blocked by FULL. */
         if (row->restore_state == VXML_DIALOG_ROW_EVENT_PENDING &&
-            row->restore_event_kind == VXML_DIALOG_EVENT_EXIT) {
+            terminal_event(row->restore_event_kind)) {
             row->state = VXML_DIALOG_ROW_EVENT_PENDING;
             break;
         }

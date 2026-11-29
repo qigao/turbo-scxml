@@ -726,7 +726,7 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_OK);
         check_equal(probe.executions, (size_t)1u);
         check_equal(probe.event_count, (size_t)1u);
-        check_equal(probe.event_names[0], "error.dialog.start");
+        check_equal(probe.event_names[0], "error.dialog.notstarted");
         check_equal(probe.event_status[0], VXML_SEMANTIC_ERROR);
     }
     it("bounds a callback that returns success without advancing its Session") {
@@ -737,7 +737,7 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
         check_equal(probe.executions, (size_t)2u);
         check_equal(probe.scripts.open_calls, (size_t)0u);
         check_equal(probe.event_count, (size_t)1u);
-        check_equal(probe.event_names[0], "error.dialog.start");
+        check_equal(probe.event_names[0], "error.dialog.notstarted");
         check_equal(probe.event_status[0], VXML_LIMIT_EXCEEDED);
     }
     it("resolves scripts against the navigated document and preserves the dialog budget") {
@@ -756,7 +756,7 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
         check_equal(probe.executions, (size_t)2u);
         check_equal(probe.last_base, quickjs_dialog_uris[1]);
         check_equal(probe.scripts.last_uri, "https://voice.example/app/next/second.js");
-        check_equal(probe.event_names[0], "error.dialog.start");
+        check_equal(probe.event_names[0], "error.dialog.notstarted");
         check_equal(probe.event_status[0], VXML_LIMIT_EXCEEDED);
     }
     it("executes scripts from a submit-response Program using its effective URI") {
