@@ -112,6 +112,27 @@ destruction until upstream quiescence, and new-generation direct start after
 the old module unloads. The controller and manager are destroyed before their
 borrowed Component scope is released.
 
+## Component document adapter
+
+When Component support is enabled, include
+`<voicexml/component_resource.h>` and link `TurboSCXML::Component`.
+Bind a dedicated `scxml_component_text_resource_provider` in the selected
+scope, then set the DialogManager or DocumentStore's `documents` field
+to `vxml_component_document_adapter()` and `document_user` to the binding.
+The public adapter maps the VoiceXML media contract to the existing
+canonical UTF-8 text Resource Interface; it does not implement HTTP,
+caching or URI authorization.
+
+The binding and scope remain live until every borrower is destroyed.
+An open document blocks binding destruction and a live binding blocks
+scope release. The text Interface has no explicit deadline argument:
+DocumentStore rejects an explicit per-fetch timeout on a cache miss
+before provider admission. A cache hit is not a fetch. The existing
+DocumentStore owns and compiles its copied document bytes, not the
+Component provider. Use the existing transport-specific adapter for
+any unsupported fetch policy. No duplicate provider registry or actor
+is introduced.
+
 ## Progress
 
 `run_ready()` performs the expensive/fallible work:
