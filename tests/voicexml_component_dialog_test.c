@@ -1,5 +1,6 @@
 #include <scxml/component.h>
 #include <voicexml/dialog_manager.h>
+#include <voicexml/component_resource.h>
 #include <cflow/actor.h>
 #include <core/clock.h>
 #include <threads/threads.h>
@@ -234,43 +235,6 @@ static const vxml_dialog_document_adapter_v1 voice_documents = {
     .struct_size = sizeof(vxml_dialog_document_adapter_v1),
     .open = voice_document_open,
     .close = voice_document_close
-};
-
-/* Production Component binding used by a normal VoiceXML document adapter.
- * The adapter maps media admission and status; the binding owns the lease. */
-static vxml_dialog_manager_status voice_scoped_document_open(
-    void *user, const char *source, size_t source_size,
-    const char *media, size_t media_size, size_t max_bytes,
-    vxml_dialog_document *out) {
-    static const char expected_media[] = "application/voicexml+xml";
-    scxml_component_text_resource_provider *binding =
-        (scxml_component_text_resource_provider *)user;
-    const char *data = NULL;
-    size_t size = 0u;
-    if (media == NULL || media_size != sizeof(expected_media) - 1u ||
-        memcmp(media, expected_media, media_size) != 0)
-        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
-    if (scxml_component_text_resource_provider_open(
-            binding, source, source_size, max_bytes, &data, &size) !=
-        SCXML_RESOURCE_OK)
-        return VXML_DIALOG_MANAGER_DOCUMENT_ERROR;
-    *out = (vxml_dialog_document){.data = data, .size = size, .lease = binding};
-    return VXML_DIALOG_MANAGER_OK;
-}
-
-static void voice_scoped_document_close(
-    void *user, vxml_dialog_document *document) {
-    scxml_component_text_resource_provider *binding =
-        (scxml_component_text_resource_provider *)user;
-    (void)scxml_component_text_resource_provider_close(binding);
-    *document = (vxml_dialog_document){0};
-}
-
-static const vxml_dialog_document_adapter_v1 voice_scoped_documents = {
-    .abi_version = VXML_DIALOG_DOCUMENT_ADAPTER_ABI_V1,
-    .struct_size = sizeof(vxml_dialog_document_adapter_v1),
-    .open = voice_scoped_document_open,
-    .close = voice_scoped_document_close
 };
 
 static vxml_dialog_event_sink_status voice_publish(
@@ -993,7 +957,7 @@ spec("VoiceXML Host Active Object terminal ownership") {
 
 spec("VoiceXML/CCXML Component resource generation") {
     it("pins a public text resource binding through DialogManager progress and refuses active destruction") {
-        static const char source[] = "mem:voice-public-resource";
+        static const char source[] = "https://voice.example/public.vxml";
         static const char media[] = "application/voicexml+xml";
         static const char connection[] = "call";
         voice_resource_state state = {0};
@@ -1067,8 +1031,32 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(state.close_count, (size_t)1u);
         check_equal(state.outstanding, (size_t)0u);
 
+        /* The installed adapter rejects incompatible media before provider
+           admission, and keeps a live lease exclusive until close. */
+        const vxml_dialog_document_adapter_v1 *documents =
+            vxml_component_document_adapter();
+        vxml_dialog_document document = {0}, rejected = {0};
+        check_equal(documents->open(&binding, source, sizeof(source) - 1u,
+            "text/plain", sizeof("text/plain") - 1u, sizeof(voice_document), &rejected),
+            VXML_DIALOG_MANAGER_INVALID_ARGUMENT);
+        check_null(rejected.lease);
+        check_equal(state.open_count, (size_t)1u);
+        check_equal(documents->open(&binding, source, sizeof(source) - 1u,
+            media, sizeof(media) - 1u, sizeof(voice_document), &document),
+            VXML_DIALOG_MANAGER_OK);
+        check_equal(documents->open(&binding, source, sizeof(source) - 1u,
+            media, sizeof(media) - 1u, sizeof(voice_document), &rejected),
+            VXML_DIALOG_MANAGER_BUSY);
+        check_null(rejected.lease);
+        check_equal(state.open_count, (size_t)2u);
+        check_equal(scxml_component_text_resource_provider_destroy(&binding),
+                    SCXML_COMPONENT_BUSY);
+        documents->close(&binding, &document);
+        check_null(document.lease);
+        check_equal(state.close_count, (size_t)2u);
+
         config.capacity = 1u;
-        config.documents = &voice_scoped_documents;
+        config.documents = vxml_component_document_adapter();
         config.document_user = &binding;
         config.upstream = &voice_upstream;
         config.upstream_user = &upstream;
@@ -1080,18 +1068,66 @@ spec("VoiceXML/CCXML Component resource generation") {
             SCXML_ADAPTER_ACCEPTED);
         check_not_null(ticket.commit);
         ticket.commit(ticket.user);
-        check_equal(state.open_count, (size_t)1u);
+        check_equal(state.open_count, (size_t)2u);
         check_equal(vxml_dialog_manager_run_ready(&manager, 1u, &progressed),
                     VXML_DIALOG_MANAGER_OK);
         check_equal(progressed, (size_t)1u);
         check_equal(events.count, (size_t)2u);
         check_equal(events.names[0], "dialog.started");
         check_equal(events.names[1], "dialog.exit");
-        check_equal(state.open_count, (size_t)2u);
-        check_equal(state.close_count, (size_t)2u);
+        check_equal(state.open_count, (size_t)3u);
+        check_equal(state.close_count, (size_t)3u);
         check_equal(state.outstanding, (size_t)0u);
         check_false(binding.active);
         voice_manager_close_destroy(&manager, &upstream);
+
+        /* A Store uses the same public adapter and owns its compiled bytes.
+           The canonical text Interface cannot accept a per-fetch timeout. */
+        vxml_document_store store = {0};
+        vxml_document_store_error store_error = {0};
+        vxml_document_ref first = {0}, second = {0};
+        vxml_document_view view = {0};
+        vxml_document_fetch_policy_v1 policy = VXML_DOCUMENT_FETCH_POLICY_V1_INIT;
+        const vxml_document_store_config_v1 store_config = {
+            .abi_version = VXML_DOCUMENT_STORE_CONFIG_ABI_V1,
+            .struct_size = sizeof(vxml_document_store_config_v1),
+            .application_uri = source,
+            .application_uri_size = sizeof(source) - 1u,
+            .capacity = 2u,
+            .max_uri_bytes = 255u,
+            .max_document_bytes = 1024u,
+            .max_cache_bytes = 4096u,
+            .voice_limits = vxml_default_limits(),
+            .documents = documents,
+            .document_user = &binding
+        };
+        check_equal(vxml_document_store_init(&store, &store_config), VXML_DOCUMENT_STORE_OK);
+        policy.has_timeout = true;
+        policy.timeout_us = UINT64_C(1000);
+        check_equal(vxml_document_store_acquire_with_policy(
+            &store, source, sizeof(source) - 1u, &policy, &first, &store_error),
+            VXML_DOCUMENT_STORE_RESOURCE_ERROR);
+        check_equal(first.slot, (uint32_t)0u);
+        check_equal(state.open_count, (size_t)3u);
+        check_equal(vxml_document_store_acquire(
+            &store, source, sizeof(source) - 1u, &first, &store_error),
+            VXML_DOCUMENT_STORE_OK);
+        check_equal(state.open_count, (size_t)4u);
+        check_equal(state.close_count, (size_t)4u);
+        check_equal(vxml_document_store_view(&store, first, &view), VXML_DOCUMENT_STORE_OK);
+        check_not_null(view.program);
+        check_true(view.source != voice_document);
+        check_equal(view.source_size, sizeof(voice_document) - 1u);
+        check_true(memcmp(view.source, voice_document, view.source_size) == 0);
+        check_equal(vxml_document_store_acquire_with_policy(
+            &store, source, sizeof(source) - 1u, &policy, &second, &store_error),
+            VXML_DOCUMENT_STORE_OK);
+        check_equal(state.open_count, (size_t)4u);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_BUSY);
+        check_equal(vxml_document_store_release(&store, &second), VXML_DOCUMENT_STORE_OK);
+        check_equal(vxml_document_store_release(&store, &first), VXML_DOCUMENT_STORE_OK);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
+        check_equal(state.outstanding, (size_t)0u);
         check_equal(scxml_component_scope_release(&scope), SCXML_COMPONENT_BUSY);
         check_equal(scxml_component_text_resource_provider_destroy(&binding),
                     SCXML_COMPONENT_OK);

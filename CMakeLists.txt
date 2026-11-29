@@ -172,7 +172,8 @@ endif()
 
 if(TURBOSCXML_ENABLE_COMPONENT)
   add_library(turbo_scxml_component STATIC
-    src/scxml_component.c)
+    src/scxml_component.c
+    src/voicexml_component_resource.c)
   add_library(TurboSCXML::Component ALIAS turbo_scxml_component)
   set_target_properties(turbo_scxml_component PROPERTIES
     EXPORT_NAME Component
@@ -692,6 +693,9 @@ if(TURBOSCXML_ENABLE_COMPONENT)
   install(
     FILES include/scxml/component.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/scxml)
+  install(
+    FILES include/voicexml/component_resource.h
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/voicexml)
 endif()
 if(TURBOSCXML_ENABLE_HOST)
   install(
