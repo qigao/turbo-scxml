@@ -102,7 +102,7 @@ struct vxml_dialog_manager_impl {
     vxml_document_store *document_store;
     bool navigation_enabled;
     bool submit_enabled;
-    vxml_submit_resource_adapter_v1 submit;
+    vxml_submit_resource_adapter_v2 submit;
     void *submit_user;
     size_t max_submit_response_bytes;
     size_t max_submit_body_bytes;
@@ -163,17 +163,12 @@ static bool session_factory_valid(
         ((factory->run_ready != NULL) == (factory->quiesce != NULL));
 }
 
-static bool submit_prefix_valid(
-    const vxml_submit_resource_adapter_v1 *adapter) {
-    const size_t required =
-        offsetof(vxml_submit_resource_adapter_v1, close) +
-        sizeof(adapter->close);
+static bool submit_adapter_valid(
+    const vxml_submit_resource_adapter_v2 *adapter) {
     return adapter != NULL &&
-           adapter->abi_version ==
-               VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= required &&
-           adapter->execute != NULL &&
-           adapter->close != NULL;
+        adapter->abi_version == VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V2 &&
+        adapter->struct_size == sizeof(*adapter) &&
+        adapter->execute != NULL && adapter->close != NULL;
 }
 
 static bool upstream_prefix_valid(
@@ -885,31 +880,6 @@ static vxml_status start_current_session(
         : vxml_session_start(&row->session);
 }
 
-static bool submit_multipart_provider_capable(
-    const vxml_submit_resource_adapter_v1 *adapter) {
-    const size_t tail =
-        offsetof(vxml_submit_resource_adapter_v1, execute_v2) +
-        sizeof(adapter->execute_v2);
-    return adapter != NULL &&
-        adapter->abi_version ==
-            VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= tail &&
-        adapter->execute_v2 != NULL;
-}
-
-static bool submit_timeout_provider_capable(
-    const vxml_submit_resource_adapter_v1 *adapter) {
-    const size_t tail =
-        offsetof(vxml_submit_resource_adapter_v1, capabilities) +
-        sizeof(adapter->capabilities);
-    return adapter != NULL &&
-        adapter->abi_version ==
-            VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= tail &&
-        (adapter->capabilities &
-         VXML_SUBMIT_RESOURCE_CAP_TIMEOUT) != 0u;
-}
-
 static vxml_status submit_failure_voice_status(
     vxml_submit_resource_status status) {
     switch (status) {
@@ -980,7 +950,7 @@ static vxml_dialog_manager_status follow_one_submit(
     if (submit.enctype ==
             VXML_SUBMIT_ENCTYPE_MULTIPART_FORM_DATA &&
         (!impl->multipart_submit_enabled ||
-         !submit_multipart_provider_capable(&impl->submit)))
+         (impl->submit.capabilities & VXML_SUBMIT_RESOURCE_CAP_MULTIPART) == 0u))
         return queue_event(
             row, VXML_DIALOG_EVENT_ERROR_START,
             VXML_UNSUPPORTED_FEATURE);
@@ -992,7 +962,7 @@ static vxml_dialog_manager_status follow_one_submit(
             VXML_UNSUPPORTED_FEATURE);
 
     if (submit.has_timeout &&
-        !submit_timeout_provider_capable(&impl->submit))
+        (impl->submit.capabilities & VXML_SUBMIT_RESOURCE_CAP_TIMEOUT) == 0u)
         return queue_event(
             row, VXML_DIALOG_EVENT_ERROR_START,
             VXML_UNSUPPORTED_FEATURE);
@@ -1630,7 +1600,7 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v4(
          (config->max_navigation_hops == 0u ||
           config->max_submit_response_bytes == 0u ||
           config->max_submit_response_bytes == SIZE_MAX ||
-          !submit_prefix_valid(config->submit) ||
+          !submit_adapter_valid(config->submit) ||
           config->max_submit_body_bytes == 0u ||
           config->max_submit_body_bytes == SIZE_MAX ||
           config->max_submit_parts == 0u ||
@@ -1675,8 +1645,7 @@ vxml_dialog_manager_status vxml_dialog_manager_init_v4(
     impl->navigation_enabled = config->max_navigation_hops != 0u;
     impl->max_navigation_hops = config->max_navigation_hops;
     if (config->submit != NULL) {
-        memcpy(&impl->submit, config->submit,
-            min_size(config->submit->struct_size, sizeof(impl->submit)));
+        impl->submit = *config->submit;
         impl->submit_user = config->submit_user;
         impl->submit_enabled = true;
         impl->max_submit_response_bytes = config->max_submit_response_bytes;

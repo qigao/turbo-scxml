@@ -29,113 +29,16 @@ static bool view_equal_literal(
         memcmp(data, literal, size) == 0;
 }
 
-static bool adapter_close_valid(
-    const vxml_submit_resource_adapter_v1 *adapter) {
-    const size_t prefix =
-        offsetof(vxml_submit_resource_adapter_v1, close) +
-        sizeof(adapter->close);
-    return adapter != NULL &&
-        adapter->abi_version == VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= prefix &&
-        adapter->close != NULL;
-}
-
 static bool adapter_valid(
-    const vxml_submit_resource_adapter_v1 *adapter) {
-    return adapter_close_valid(adapter) &&
-        adapter->execute != NULL;
-}
-
-static bool adapter_v2_valid(
-    const vxml_submit_resource_adapter_v1 *adapter) {
-    const size_t tail =
-        offsetof(vxml_submit_resource_adapter_v1, execute_v2) +
-        sizeof(adapter->execute_v2);
-    return adapter_close_valid(adapter) &&
-        adapter->struct_size >= tail &&
-        adapter->execute_v2 != NULL;
-}
-
-static bool adapter_timeout_capable(
-    const vxml_submit_resource_adapter_v1 *adapter) {
-    const size_t tail =
-        offsetof(vxml_submit_resource_adapter_v1, capabilities) +
-        sizeof(adapter->capabilities);
+    const vxml_submit_resource_adapter_v2 *adapter) {
     return adapter != NULL &&
-        adapter->struct_size >= tail &&
-        (adapter->capabilities &
-         VXML_SUBMIT_RESOURCE_CAP_TIMEOUT) != 0u;
-}
-
-static bool optional_timeout_tail_valid(
-    size_t struct_size,
-    size_t historical_prefix,
-    size_t timeout_tail) {
-    return struct_size == historical_prefix ||
-        struct_size >= timeout_tail;
-}
-
-static bool submit_request_timeout(
-    const vxml_submit_request_v1 *request,
-    bool *out_has_timeout,
-    uint64_t *out_timeout_us) {
-    const size_t historical_prefix =
-        offsetof(vxml_submit_request_v1, has_timeout);
-    const size_t timeout_tail =
-        offsetof(vxml_submit_request_v1, timeout_us) +
-        sizeof(request->timeout_us);
-    if (out_has_timeout != NULL) *out_has_timeout = false;
-    if (out_timeout_us != NULL) *out_timeout_us = UINT64_C(0);
-    if (request == NULL ||
-        out_has_timeout == NULL ||
-        out_timeout_us == NULL ||
-        !optional_timeout_tail_valid(
-            request->struct_size,
-            historical_prefix,
-            timeout_tail))
-        return false;
-    if (request->struct_size >= timeout_tail) {
-        if (!request->has_timeout &&
-            request->timeout_us != UINT64_C(0))
-            return false;
-        *out_has_timeout = request->has_timeout;
-        *out_timeout_us = request->timeout_us;
-    }
-    return true;
-}
-
-static bool multipart_request_timeout(
-    const vxml_submit_multipart_request_v1 *request,
-    bool *out_has_timeout,
-    uint64_t *out_timeout_us) {
-    const size_t legacy_prefix =
-        offsetof(vxml_submit_multipart_request_v1, parts);
-    const size_t ordered_prefix =
-        offsetof(vxml_submit_multipart_request_v1, has_timeout);
-    const size_t timeout_tail =
-        offsetof(vxml_submit_multipart_request_v1, timeout_us) +
-        sizeof(request->timeout_us);
-    if (out_has_timeout != NULL) *out_has_timeout = false;
-    if (out_timeout_us != NULL) *out_timeout_us = UINT64_C(0);
-    if (request == NULL ||
-        out_has_timeout == NULL ||
-        out_timeout_us == NULL ||
-        (request->struct_size != legacy_prefix &&
-         request->struct_size != ordered_prefix &&
-         request->struct_size < timeout_tail))
-        return false;
-    if (request->struct_size >= timeout_tail) {
-        if (!request->has_timeout &&
-            request->timeout_us != UINT64_C(0))
-            return false;
-        *out_has_timeout = request->has_timeout;
-        *out_timeout_us = request->timeout_us;
-    }
-    return true;
+        adapter->abi_version == VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V2 &&
+        adapter->struct_size == sizeof(*adapter) &&
+        adapter->execute != NULL && adapter->close != NULL;
 }
 
 static void close_if_live(
-    const vxml_submit_resource_adapter_v1 *adapter,
+    const vxml_submit_resource_adapter_v2 *adapter,
     void *user,
     vxml_submit_response *response) {
     if (adapter != NULL && adapter->close != NULL &&
@@ -289,9 +192,44 @@ const char *vxml_submit_resource_status_string(
     }
 }
 
+static vxml_submit_resource_status settle_response(
+    const vxml_submit_resource_adapter_v2 *adapter,
+    void *adapter_user, size_t max_response_bytes,
+    vxml_submit_resource_status status, vxml_submit_response response,
+    vxml_submit_response *out_response) {
+    if (status != VXML_SUBMIT_RESOURCE_OK) {
+        close_if_live(adapter, adapter_user, &response);
+        return status;
+    }
+    if (response.lease == NULL ||
+        (response.size != 0u && response.data == NULL) ||
+        response.size > max_response_bytes ||
+        !bytes_valid(
+            response.media_type,
+            response.media_type_size, false) ||
+        !view_equal_literal(
+            response.media_type,
+            response.media_type_size,
+            submit_vxml_type) ||
+        (response.effective_uri_size != 0u &&
+         !bytes_valid(
+             response.effective_uri,
+             response.effective_uri_size, false))) {
+        const vxml_submit_resource_status failure =
+            response.size > max_response_bytes
+                ? VXML_SUBMIT_RESOURCE_LIMIT_EXCEEDED
+                : VXML_SUBMIT_RESOURCE_INVALID_RESPONSE;
+        close_if_live(adapter, adapter_user, &response);
+        return failure;
+    }
+
+    *out_response = response;
+    return VXML_SUBMIT_RESOURCE_OK;
+}
+
 vxml_submit_resource_status vxml_submit_resource_execute(
     const vxml_document_store *resolver,
-    const vxml_submit_resource_adapter_v1 *adapter,
+    const vxml_submit_resource_adapter_v2 *adapter,
     void *adapter_user,
     const vxml_submit_request_v1 *request,
     vxml_submit_response *out_response) {
@@ -302,14 +240,11 @@ vxml_submit_resource_status vxml_submit_resource_execute(
     size_t encoded_size = 0u;
     size_t wire_uri_size = 0u;
     vxml_resolved_uri_v1 resolved = VXML_RESOLVED_URI_V1_INIT;
-    vxml_submit_wire_request_v1 wire = {0};
+    vxml_submit_wire_request_v2 wire = {0};
+    vxml_submit_body_segment_v1 segment = {0};
     vxml_submit_response response = {0};
     vxml_submit_resource_status status;
     vxml_document_store_status resolve_status;
-    bool has_timeout = false;
-    uint64_t timeout_us = UINT64_C(0);
-    const size_t historical_prefix =
-        offsetof(vxml_submit_request_v1, has_timeout);
 
     if (out_response != NULL)
         *out_response = (vxml_submit_response){0};
@@ -317,9 +252,8 @@ vxml_submit_resource_status vxml_submit_resource_execute(
         !adapter_valid(adapter) ||
         request == NULL || out_response == NULL ||
         request->abi_version != VXML_SUBMIT_REQUEST_ABI_V1 ||
-        request->struct_size < historical_prefix ||
-        !submit_request_timeout(
-            request, &has_timeout, &timeout_us) ||
+        request->struct_size != sizeof(*request) ||
+        (!request->has_timeout && request->timeout_us != UINT64_C(0)) ||
         !bytes_valid(request->target, request->target_size, false) ||
         (request->base_document_uri_size != 0u &&
          !bytes_valid(
@@ -343,7 +277,8 @@ vxml_submit_resource_status vxml_submit_resource_execute(
             submit_urlencoded_type))
         return VXML_SUBMIT_RESOURCE_UNSUPPORTED_ENCODING;
 
-    if (has_timeout && !adapter_timeout_capable(adapter))
+    if (request->has_timeout &&
+        (adapter->capabilities & VXML_SUBMIT_RESOURCE_CAP_TIMEOUT) == 0u)
         return VXML_SUBMIT_RESOURCE_UNSUPPORTED_POLICY;
 
     status = validate_fields(request, &encoded_size);
@@ -403,11 +338,12 @@ vxml_submit_resource_status vxml_submit_resource_execute(
         wire_uri[wire_uri_size] = '\0';
     }
 
-    wire = (vxml_submit_wire_request_v1){
-        .abi_version = VXML_SUBMIT_WIRE_REQUEST_ABI_V1,
-        .struct_size = has_timeout
-            ? sizeof(vxml_submit_wire_request_v1)
-            : offsetof(vxml_submit_wire_request_v1, has_timeout),
+    if (request->method == VXML_SUBMIT_METHOD_POST && encoded_size != 0u)
+        segment = (vxml_submit_body_segment_v1){encoded, encoded_size};
+
+    wire = (vxml_submit_wire_request_v2){
+        .abi_version = VXML_SUBMIT_WIRE_REQUEST_ABI_V2,
+        .struct_size = sizeof(wire),
         .uri = wire_uri,
         .uri_size = wire_uri_size,
         .fragment = resolved.fragment_size != 0u ? fragment : NULL,
@@ -419,15 +355,11 @@ vxml_submit_resource_status vxml_submit_resource_execute(
         .content_type_size =
             request->method == VXML_SUBMIT_METHOD_POST
                 ? sizeof(submit_urlencoded_type) - 1u : 0u,
-        .body =
-            request->method == VXML_SUBMIT_METHOD_POST &&
-                    encoded_size != 0u
-                ? encoded : NULL,
-        .body_size =
-            request->method == VXML_SUBMIT_METHOD_POST
-                ? encoded_size : 0u,
-        .has_timeout = has_timeout,
-        .timeout_us = timeout_us};
+        .segments = segment.size != 0u ? &segment : NULL,
+        .segment_count = segment.size != 0u ? 1u : 0u,
+        .body_size = segment.size,
+        .has_timeout = request->has_timeout,
+        .timeout_us = request->timeout_us};
 
     /*
      * Exactly one provider attempt. There is intentionally no loop here:
@@ -440,34 +372,8 @@ vxml_submit_resource_status vxml_submit_resource_execute(
     free(fragment);
     free(resolved_uri);
 
-    if (status != VXML_SUBMIT_RESOURCE_OK) {
-        close_if_live(adapter, adapter_user, &response);
-        return status;
-    }
-    if (response.lease == NULL ||
-        (response.size != 0u && response.data == NULL) ||
-        response.size > request->max_response_bytes ||
-        !bytes_valid(
-            response.media_type,
-            response.media_type_size, false) ||
-        !view_equal_literal(
-            response.media_type,
-            response.media_type_size,
-            submit_vxml_type) ||
-        (response.effective_uri_size != 0u &&
-         !bytes_valid(
-             response.effective_uri,
-             response.effective_uri_size, false))) {
-        const vxml_submit_resource_status failure =
-            response.size > request->max_response_bytes
-                ? VXML_SUBMIT_RESOURCE_LIMIT_EXCEEDED
-                : VXML_SUBMIT_RESOURCE_INVALID_RESPONSE;
-        close_if_live(adapter, adapter_user, &response);
-        return failure;
-    }
-
-    *out_response = response;
-    return VXML_SUBMIT_RESOURCE_OK;
+    return settle_response(adapter, adapter_user, request->max_response_bytes,
+                           status, response, out_response);
 }
 
 static bool checked_add_size(
@@ -620,21 +526,9 @@ static bool multipart_name_duplicate(
 }
 
 
-static bool multipart_order_tail_present(
-    const vxml_submit_multipart_request_v1 *request) {
-    const size_t tail =
-        offsetof(
-            vxml_submit_multipart_request_v1,
-            part_count) +
-        sizeof(request->part_count);
-    return request != NULL &&
-        request->struct_size >= tail;
-}
-
 static bool multipart_order_enabled(
     const vxml_submit_multipart_request_v1 *request) {
-    return multipart_order_tail_present(request) &&
-        request->part_count != 0u;
+    return request->part_count != 0u;
 }
 
 static bool multipart_part_name(
@@ -673,8 +567,6 @@ static bool multipart_order_valid(
     const vxml_submit_multipart_request_v1 *request,
     size_t part_count) {
     size_t index;
-    if (!multipart_order_tail_present(request))
-        return true;
     if ((request->parts == NULL) !=
         (request->part_count == 0u))
         return false;
@@ -833,20 +725,6 @@ static vxml_submit_resource_status multipart_validate(
     size_t *out_body_size) {
     static const size_t trailer_fixed =
         sizeof("\r\n----\r\n") - 1u;
-    const size_t historical_prefix =
-        offsetof(
-            vxml_submit_multipart_request_v1,
-            max_segments) +
-        sizeof(request->max_segments);
-    const size_t policy_prefix =
-        offsetof(
-            vxml_submit_multipart_request_v1,
-            has_timeout);
-    const size_t timeout_tail =
-        offsetof(
-            vxml_submit_multipart_request_v1,
-            timeout_us) +
-        sizeof(request->timeout_us);
     uint64_t hash = UINT64_C(1469598103934665603);
     size_t parts;
     size_t metadata = 0u;
@@ -865,10 +743,8 @@ static vxml_submit_resource_status multipart_validate(
         out_body_size == NULL ||
         request->abi_version !=
             VXML_SUBMIT_MULTIPART_REQUEST_ABI_V1 ||
-        request->struct_size < historical_prefix ||
-        (request->struct_size != historical_prefix &&
-         request->struct_size != policy_prefix &&
-         request->struct_size < timeout_tail) ||
+        request->struct_size != sizeof(*request) ||
+        (!request->has_timeout && request->timeout_us != UINT64_C(0)) ||
         !bytes_valid(
             request->target,
             request->target_size, false) ||
@@ -1308,7 +1184,7 @@ static vxml_submit_resource_status multipart_build(
 
 vxml_submit_resource_status vxml_submit_resource_execute_multipart(
     const vxml_document_store *resolver,
-    const vxml_submit_resource_adapter_v1 *adapter,
+    const vxml_submit_resource_adapter_v2 *adapter,
     void *adapter_user,
     const vxml_submit_multipart_request_v1 *request,
     vxml_submit_response *out_response) {
@@ -1329,16 +1205,13 @@ vxml_submit_resource_status vxml_submit_resource_execute_multipart(
     vxml_submit_response response = {0};
     vxml_submit_resource_status status;
     vxml_document_store_status resolve_status;
-    bool has_timeout = false;
-    uint64_t timeout_us = UINT64_C(0);
-
     if (out_response != NULL)
         *out_response = (vxml_submit_response){0};
     if (resolver == NULL || resolver->impl == NULL ||
-        !adapter_close_valid(adapter) ||
+        !adapter_valid(adapter) ||
         request == NULL || out_response == NULL)
         return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
-    if (!adapter_v2_valid(adapter))
+    if ((adapter->capabilities & VXML_SUBMIT_RESOURCE_CAP_MULTIPART) == 0u)
         return VXML_SUBMIT_RESOURCE_UNSUPPORTED_ENCODING;
 
     status = multipart_validate(
@@ -1347,10 +1220,8 @@ vxml_submit_resource_status vxml_submit_resource_execute_multipart(
     if (status != VXML_SUBMIT_RESOURCE_OK)
         return status;
 
-    if (!multipart_request_timeout(
-            request, &has_timeout, &timeout_us))
-        return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
-    if (has_timeout && !adapter_timeout_capable(adapter))
+    if (request->has_timeout &&
+        (adapter->capabilities & VXML_SUBMIT_RESOURCE_CAP_TIMEOUT) == 0u)
         return VXML_SUBMIT_RESOURCE_UNSUPPORTED_POLICY;
 
     content_type_size =
@@ -1423,9 +1294,7 @@ vxml_submit_resource_status vxml_submit_resource_execute_multipart(
 
     wire = (vxml_submit_wire_request_v2){
         .abi_version = VXML_SUBMIT_WIRE_REQUEST_ABI_V2,
-        .struct_size = has_timeout
-            ? sizeof(vxml_submit_wire_request_v2)
-            : offsetof(vxml_submit_wire_request_v2, has_timeout),
+        .struct_size = sizeof(wire),
         .uri = resolved_uri,
         .uri_size = resolved.document_uri_size,
         .fragment =
@@ -1437,14 +1306,14 @@ vxml_submit_resource_status vxml_submit_resource_execute_multipart(
         .segments = segments,
         .segment_count = segment_count,
         .body_size = body_size,
-        .has_timeout = has_timeout,
-        .timeout_us = timeout_us};
+        .has_timeout = request->has_timeout,
+        .timeout_us = request->timeout_us};
 
     /*
-     * Exactly one provider attempt. There is no V1 buffering fallback and no
+     * Exactly one provider attempt. There is no buffering fallback and no
      * retry after POSSIBLY_PROCESSED.
      */
-    status = adapter->execute_v2(
+    status = adapter->execute(
         adapter_user, &wire, &response);
 
     free(segments);
@@ -1452,41 +1321,15 @@ vxml_submit_resource_status vxml_submit_resource_execute_multipart(
     free(fragment);
     free(resolved_uri);
 
-    if (status != VXML_SUBMIT_RESOURCE_OK) {
-        close_if_live(adapter, adapter_user, &response);
-        return status;
-    }
-    if (response.lease == NULL ||
-        (response.size != 0u && response.data == NULL) ||
-        response.size > request->max_response_bytes ||
-        !bytes_valid(
-            response.media_type,
-            response.media_type_size, false) ||
-        !view_equal_literal(
-            response.media_type,
-            response.media_type_size,
-            submit_vxml_type) ||
-        (response.effective_uri_size != 0u &&
-         !bytes_valid(
-             response.effective_uri,
-             response.effective_uri_size, false))) {
-        const vxml_submit_resource_status failure =
-            response.size > request->max_response_bytes
-                ? VXML_SUBMIT_RESOURCE_LIMIT_EXCEEDED
-                : VXML_SUBMIT_RESOURCE_INVALID_RESPONSE;
-        close_if_live(adapter, adapter_user, &response);
-        return failure;
-    }
-
-    *out_response = response;
-    return VXML_SUBMIT_RESOURCE_OK;
+    return settle_response(adapter, adapter_user, request->max_response_bytes,
+                           status, response, out_response);
 }
 
 vxml_submit_resource_status vxml_submit_resource_close(
-    const vxml_submit_resource_adapter_v1 *adapter,
+    const vxml_submit_resource_adapter_v2 *adapter,
     void *adapter_user,
     vxml_submit_response *response) {
-    if (!adapter_close_valid(adapter) || response == NULL)
+    if (!adapter_valid(adapter) || response == NULL)
         return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
     if (response->lease == NULL) {
         if (response->data != NULL || response->size != 0u ||

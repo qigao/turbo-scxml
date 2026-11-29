@@ -20,7 +20,7 @@ resolver. Fragments are retained separately from the wire document URI.
 
 ## Encoding
 
-The first slice supports
+The scalar encoder supports
 `application/x-www-form-urlencoded`.
 
 Fields preserve caller order. Names and values are UTF-8 byte views and are
@@ -81,7 +81,7 @@ The wire contract is segmented:
 multipart metadata segments
   + caller text-value segments
   + caller recording-payload segments
-  -> one execute_v2() provider call
+  -> one execute() provider call
 ```
 
 Recording bytes are borrowed for the synchronous callback only and are never
@@ -94,8 +94,11 @@ admission. Field names/filenames reject CR/LF injection and are quoted
 deterministically. The complete body size, metadata/header bytes, boundary
 bytes, part count, and segment count all have caller-supplied hard ceilings.
 
-There is no V1 buffering fallback. A provider that does not expose
-`execute_v2` cannot execute multipart. As with urlencoded POST,
+The sole V2 adapter `execute` receives the exact segmented wire request.
+GET and empty POST have zero segments; nonempty urlencoded POST has one.
+Multipart requires `VXML_SUBMIT_RESOURCE_CAP_MULTIPART`. A provider without
+that capability is rejected before attempting the request, with no buffering
+fallback. Timeout remains an explicit independent capability. As with urlencoded POST,
 `VXML_SUBMIT_RESOURCE_POSSIBLY_PROCESSED` is returned unchanged after exactly
 one provider attempt.
 

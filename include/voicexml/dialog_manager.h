@@ -135,7 +135,7 @@ typedef struct vxml_dialog_manager_config_v4 {
 
     vxml_document_store *document_store;
 
-    const vxml_submit_resource_adapter_v1 *submit;
+    const vxml_submit_resource_adapter_v2 *submit;
     void *submit_user;
 
     const vxml_dialog_event_sink_v1 *events;

@@ -92,13 +92,15 @@ static const vxml_script_resource_adapter_v1 script_adapter = {
     .abi_version = VXML_SCRIPT_RESOURCE_ADAPTER_ABI_V1, .struct_size = sizeof(script_adapter),
     .open = open_script, .close = close_script};
 static vxml_submit_resource_status submit_response(void *user,
-    const vxml_submit_wire_request_v1 *request, vxml_submit_response *out) {
+    const vxml_submit_wire_request_v2 *request, vxml_submit_response *out) {
     dialog_probe *probe = user;
     check_equal(request->method, VXML_SUBMIT_METHOD_POST);
     check_equal(request->uri_size, strlen("https://voice.example/submit"));
     check_equal(request->uri, "https://voice.example/submit", request->uri_size);
     check_equal(request->body_size, (size_t)7u);
-    check_equal(request->body, "value=7", 7u);
+    check_equal(request->segment_count, (size_t)1u);
+    check_equal(request->segments[0].size, (size_t)7u);
+    check_equal(request->segments[0].data, "value=7", 7u);
     ++probe->submit_opens;
     static const char effective_uri[] = "https://voice.example/replies/final.vxml";
     static const char media_type[] = "application/voicexml+xml";
@@ -113,8 +115,8 @@ static void close_submit(void *user, vxml_submit_response *response) {
     ++probe->submit_closes;
     *response = (vxml_submit_response){0};
 }
-static const vxml_submit_resource_adapter_v1 submit_adapter = {
-    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1, .struct_size = sizeof(submit_adapter),
+static const vxml_submit_resource_adapter_v2 submit_adapter = {
+    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V2, .struct_size = sizeof(submit_adapter),
     .execute = submit_response, .close = close_submit};
 #endif
 
