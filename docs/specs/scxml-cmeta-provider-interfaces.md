@@ -112,10 +112,11 @@ Session executor is idle.
 
 The retained `scxml_component_test` checks exact native Interface admission,
 capability mismatch and typed interception rejection before and after
-dispatch. General Session effect-ticket cleanup remains in the native
-language suites. The former dynamic composition benchmark and DSO
-tests are removed; a static end-to-end interceptor witness is tracked
-in issue #302.
+dispatch. The same target also runs real Sessions on two static generations:
+successful ticket commit, rejection after reservation with exactly one
+discard, recoverable error.execution, and continued new-generation progress
+after old-generation drain (#344, tracked in #302). The former dynamic
+composition benchmark and DSO tests are removed.
 
 Run the existing Component-enabled native test graph with the configured
 ordinary SDKs. No loader or installed-consumer probes are needed.

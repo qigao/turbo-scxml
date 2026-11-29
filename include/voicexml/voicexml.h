@@ -81,9 +81,6 @@ typedef enum vxml_submit_enctype {
     VXML_SUBMIT_ENCTYPE_MULTIPART_FORM_DATA
 } vxml_submit_enctype;
 
-#define VXML_SUBMIT_TARGET_ABI_V1 1u
-#define VXML_SUBMIT_TARGET_ABI_V2 2u
-#define VXML_SUBMIT_TARGET_ABI_V3 3u
 #define VXML_SUBMIT_TARGET_ABI_V4 4u
 
 typedef struct vxml_submit_field_v1 {
@@ -116,67 +113,11 @@ typedef struct vxml_submit_multipart_part_ref_v1 {
     size_t index;
 } vxml_submit_multipart_part_ref_v1;
 
-typedef struct vxml_submit_target_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const char *uri;
-    size_t uri_size;
-    vxml_submit_method method;
-    vxml_submit_enctype enctype;
-} vxml_submit_target_v1;
-
 /**
- * Profile-neutral submit handoff with ordered borrowed fields.
- *
- * The V1 prefix is layout-compatible. fields are Session-owned or
- * Program-owned borrowed views valid while the Session remains in
- * VXML_SESSION_SUBMITTING.
- */
-typedef struct vxml_submit_target_v2 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const char *uri;
-    size_t uri_size;
-    vxml_submit_method method;
-    vxml_submit_enctype enctype;
-    const vxml_submit_field_v1 *fields;
-    size_t field_count;
-} vxml_submit_target_v2;
-
-/**
- * Profile-neutral submit policy handoff.
- *
- * V3 preserves the exact V2 prefix and appends one explicit resource timeout
- * plus optional fetch-audio playback policy. Views remain borrowed while the
- * Session stays VXML_SESSION_SUBMITTING.
- */
-typedef struct vxml_submit_target_v3 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const char *uri;
-    size_t uri_size;
-    vxml_submit_method method;
-    vxml_submit_enctype enctype;
-    const vxml_submit_field_v1 *fields;
-    size_t field_count;
-
-    bool has_timeout;
-    uint64_t timeout_us;
-
-    const char *fetchaudio_uri;
-    size_t fetchaudio_uri_size;
-    bool has_fetchaudio_delay;
-    uint64_t fetchaudio_delay_us;
-    bool has_fetchaudio_minimum;
-    uint64_t fetchaudio_minimum_us;
-} vxml_submit_target_v3;
-
-/**
- * Profile-neutral multipart submit handoff.
- *
- * V4 preserves the exact V3 prefix and appends explicit borrowed recording
- * views plus one global ordered part sequence. These views never own or
- * release recording storage.
+ * Complete profile-neutral submit handoff, with ordered scalar fields,
+ * resource policy and optional multipart recordings. All views remain
+ * borrowed while the Session stays VXML_SESSION_SUBMITTING; they never
+ * own or release recording storage.
  */
 typedef struct vxml_submit_target_v4 {
     uint32_t abi_version;
@@ -294,26 +235,6 @@ vxml_status vxml_session_navigation(
 vxml_status vxml_session_navigation_request(
     const vxml_session *session,
     vxml_navigation_request_v1 *out_request);
-
-/** Borrow the literal submit target while state is VXML_SESSION_SUBMITTING. */
-vxml_status vxml_session_submit(
-    const vxml_session *session,
-    vxml_submit_target_v1 *out_target);
-
-/** Borrow the submit target plus ordered field snapshot. */
-vxml_status vxml_session_submit_v2(
-    const vxml_session *session,
-    vxml_submit_target_v2 *out_target);
-
-/**
- * Borrow the submit target plus resource policy.
- *
- * V2 fails closed when V3-only policy is present so older callers cannot
- * silently discard an explicit timeout or fetch-audio request.
- */
-vxml_status vxml_session_submit_v3(
-    const vxml_session *session,
-    vxml_submit_target_v3 *out_target);
 
 /** Borrow the full scalar/recording/policy submit handoff. */
 vxml_status vxml_session_submit_v4(

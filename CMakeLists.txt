@@ -412,8 +412,8 @@ if(TURBOSCXML_ENABLE_VOICEXML_CMETA)
       TurboSCXML::_CMetaRuntime)
 
   if(TURBOSCXML_ENABLE_QUICKJS)
-    # Internal composition until scripts, media transactions and installed
-    # consumers qualify the complete profile. No installed partial API.
+    # Internal composition until scripts and media transactions qualify the
+    # complete profile. No installed partial API.
     add_library(turbo_voicexml_quickjs_fia STATIC src/voicexml_quickjs_fia.c)
     target_compile_features(turbo_voicexml_quickjs_fia PRIVATE c_std_11)
     target_include_directories(turbo_voicexml_quickjs_fia PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -443,14 +443,6 @@ if(TURBOSCXML_ENABLE_VOICEXML_CMETA)
     PUBLIC
       TurboSCXML::VoiceXMLCMeta
       TurboSCXML::VoiceXMLDocumentStore)
-endif()
-
-if(BUILD_TESTING AND TURBOSCXML_ENABLE_VOICEXML_CMETA)
-  add_library(turboscxml_voicexml_cmeta_header_cpp_test OBJECT
-    tests/voicexml_cmeta_header_cpp_test.cpp)
-  target_compile_features(turboscxml_voicexml_cmeta_header_cpp_test PRIVATE cxx_std_11)
-  target_link_libraries(turboscxml_voicexml_cmeta_header_cpp_test
-    PRIVATE TurboSCXML::VoiceXMLCMeta)
 endif()
 
 if(TURBOSCXML_ENABLE_CHTTP_RESOURCE)

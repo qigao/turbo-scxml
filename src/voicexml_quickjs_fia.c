@@ -638,7 +638,7 @@ vxml_status vxml_session_init_quickjs_fia(
     if (scripts != NULL) {
         const vxml_script_resource_adapter_v1 *provider = scripts->resources;
         if (provider == NULL || provider->abi_version != VXML_SCRIPT_RESOURCE_ADAPTER_ABI_V1 ||
-            provider->struct_size < sizeof(*provider) || provider->open == NULL || provider->close == NULL ||
+            provider->struct_size != sizeof(*provider) || provider->open == NULL || provider->close == NULL ||
             scripts->max_uri_bytes == 0u || scripts->max_uri_bytes == SIZE_MAX || scripts->max_source_bytes == 0u)
             return VXML_INVALID_CONTRACT;
         context = vxml_calloc(1u, sizeof(*context));
