@@ -41,6 +41,7 @@ typedef struct fia_binding {
     unsigned namespace_id;
     bool dialog_result;
     bool defined;
+    quickjs_cmeta_state_lifecycle lifecycle;
     quickjs_cmeta_state_scratch pending;
 } fia_binding;
 
@@ -337,7 +338,8 @@ static vxml_status bindings_create(const fia_expression *expression,
     for (size_t i = 0u; i < count; ++i) {
         const cmeta_type_desc *type = bindings[i].type;
         size_t properties = 0u;
-        if (!quickjs_cmeta_value_lifecycle_supported(bindings[i].data) ||
+        bindings[i].lifecycle = quickjs_cmeta_value_lifecycle_of(bindings[i].data);
+        if (bindings[i].lifecycle == QUICKJS_CMETA_STATE_INVALID ||
             !quickjs_cmeta_value_schema_supported(bindings[i].data, 1u,
                 &expression->limits.values, &properties))
             return VXML_INVALID_CONTRACT;
@@ -579,17 +581,17 @@ static vxml_status expression_evaluate(const void *opaque, vxml_cmeta_value_kind
                 cmeta_scope_view_clear_slot(&view, binding->slot);
             } else {
                 if (*binding->bound) {
-                    quickjs_cmeta_state_scratch old = {.value = binding->destination, .live = true};
-                    quickjs_cmeta_state_scratch_destroy(&old, binding->data);
+                    quickjs_cmeta_value_destroy(binding->data,
+                        binding->destination, binding->lifecycle);
                 }
                 memset(binding->destination, 0, binding->type->size);
                 *binding->bound = 0u;
             }
         } else if (!*binding->bound) {
-            (void)quickjs_cmeta_value_move_construct(binding->data, binding->destination, &binding->pending);
+            quickjs_cmeta_value_move_construct(binding->destination, &binding->pending);
             *binding->bound = 1u;
         } else {
-            (void)quickjs_cmeta_state_publish(binding->data, binding->destination, &binding->pending);
+            quickjs_cmeta_state_publish(binding->destination, &binding->pending);
             *binding->bound = 1u;
         }
     }
@@ -600,7 +602,7 @@ exception:
     status = engine_status(quickjs_sandbox_exception(&engine, NULL, 0u));
 done:
     for (size_t i = 0u; i < count; ++i)
-        quickjs_cmeta_state_scratch_destroy(&bindings[i].pending, bindings[i].data);
+        quickjs_cmeta_state_scratch_destroy(&bindings[i].pending);
     vxml_free(bindings);
     if (context != NULL) {
         JS_FreeValue(context, result);

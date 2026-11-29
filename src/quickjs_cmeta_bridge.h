@@ -33,7 +33,18 @@ struct quickjs_cmeta_bridge {
     size_t properties;
 };
 
+typedef enum quickjs_cmeta_state_lifecycle {
+    QUICKJS_CMETA_STATE_INVALID = 0,
+    QUICKJS_CMETA_STATE_TRIVIAL,
+    QUICKJS_CMETA_STATE_NATIVE,
+    QUICKJS_CMETA_STATE_REFLECTED
+} quickjs_cmeta_state_lifecycle;
+
+/* A successful snapshot owns its admitted descriptor and lifecycle until
+ * publication or discard. No caller supplies a second descriptor at cleanup. */
 typedef struct quickjs_cmeta_state_scratch {
+    const cmeta_data_desc *descriptor;
+    quickjs_cmeta_state_lifecycle lifecycle;
     void *allocation;
     void *value;
     bool live;
@@ -90,8 +101,13 @@ bool quickjs_cmeta_state_lifecycle_supported(
     const cmeta_data_desc *root);
 
 /* The same snapshot/move contract for a single lexical binding. */
-bool quickjs_cmeta_value_lifecycle_supported(
+quickjs_cmeta_state_lifecycle quickjs_cmeta_value_lifecycle_of(
     const cmeta_data_desc *value);
+
+/* Destroy a bound value with its already admitted lifecycle. */
+void quickjs_cmeta_value_destroy(
+    const cmeta_data_desc *value, void *object,
+    quickjs_cmeta_state_lifecycle lifecycle);
 
 bool quickjs_cmeta_state_snapshot(
     quickjs_cmeta_state_scratch *scratch,
@@ -111,17 +127,13 @@ bool quickjs_cmeta_value_zero_snapshot(
     const cmeta_data_desc *value, size_t max_snapshot_bytes);
 
 /* Move into unconstructed storage after lifecycle admission. */
-bool quickjs_cmeta_value_move_construct(
-    const cmeta_data_desc *value, void *destination,
-    quickjs_cmeta_state_scratch *scratch);
+void quickjs_cmeta_value_move_construct(
+    void *destination, quickjs_cmeta_state_scratch *scratch);
 
 void quickjs_cmeta_state_scratch_destroy(
-    quickjs_cmeta_state_scratch *scratch,
-    const cmeta_data_desc *root);
-
-bool quickjs_cmeta_state_publish(
-    const cmeta_data_desc *root,
-    void *committed,
     quickjs_cmeta_state_scratch *scratch);
+
+void quickjs_cmeta_state_publish(
+    void *committed, quickjs_cmeta_state_scratch *scratch);
 
 #endif

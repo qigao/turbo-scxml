@@ -28,50 +28,6 @@ cmeta_reflect_value(voice_quickjs_view_parent, "test.voicexml.quickjs.view-paren
         cmeta_reflected_storage(voice_quickjs_view))
 );
 
-static const cmeta_type_identity voice_quickjs_state_identity =
-    CMETA_TYPE_ID_ATOM_INIT("test.voicexml.quickjs.state");
-static const cmeta_type_traits voice_quickjs_state_traits = {
-    .flags = CMETA_TRAIT_TRIVIAL_COPY |
-             CMETA_TRAIT_TRIVIAL_DESTROY
-};
-static const cmeta_type_desc voice_quickjs_state_type = {
-    .name = "voice_quickjs_state",
-    .size = sizeof(voice_quickjs_state),
-    .align = _Alignof(voice_quickjs_state),
-    .kind = CMETA_T_OBJECT,
-    .traits = &voice_quickjs_state_traits,
-    .identity = &voice_quickjs_state_identity
-};
-static const cmeta_field_desc voice_quickjs_state_layout_fields[] = {
-    {"value", "int", offsetof(voice_quickjs_state, value),
-     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
-};
-static const cmeta_struct_desc voice_quickjs_state_layout = {
-    .name = "voice_quickjs_state",
-    .size = sizeof(voice_quickjs_state),
-    .align = _Alignof(voice_quickjs_state),
-    .fields = voice_quickjs_state_layout_fields,
-    .field_count = 1u
-};
-static const cmeta_data_field_desc voice_quickjs_state_fields[] = {
-    {"test.voicexml.quickjs.state.value", "value",
-     offsetof(voice_quickjs_state, value), &cmeta_data_int}
-};
-static const cmeta_data_struct_shape voice_quickjs_state_shape = {
-    .layout = &voice_quickjs_state_layout,
-    .fields = voice_quickjs_state_fields,
-    .field_count = 1u
-};
-static const cmeta_data_desc voice_quickjs_state_data = {
-    .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
-    .stable_id = "test.voicexml.quickjs.state.data",
-    .display_name = "VoiceXML QuickJS test state",
-    .kind = CMETA_DATA_STRUCT,
-    .storage_type = &voice_quickjs_state_type,
-    .shape = &voice_quickjs_state_shape
-};
-
 /* Native owners may retain resources outside the script-visible projection. */
 typedef struct voice_quickjs_owned_state {
     int value;
@@ -497,7 +453,7 @@ static vxml_quickjs_compile_options_v1
 typed_compile_options(void) {
     vxml_quickjs_compile_options_v1 options =
         vxml_quickjs_default_compile_options();
-    options.root = &voice_quickjs_state_data;
+    options.root = cmeta_reflected_data(voice_quickjs_state);
     return options;
 }
 
@@ -904,15 +860,10 @@ spec("VoiceXML QuickJS script target profile") {
             vxml_session_destroy(&session);
             vxml_program_destroy(&program);
         }
-        it("rejects read-only and traitless roots during compilation") {
-            cmeta_type_desc traitless_type = voice_quickjs_state_type;
-            cmeta_data_desc traitless_data = voice_quickjs_state_data;
-            traitless_type.traits = NULL;
-            traitless_data.storage_type = &traitless_type;
+        it("rejects read-only roots and nested views during compilation") {
             const cmeta_data_desc *roots[] = {
                 cmeta_reflected_data(voice_quickjs_view),
-                cmeta_reflected_data(voice_quickjs_view_parent),
-                &traitless_data};
+                cmeta_reflected_data(voice_quickjs_view_parent)};
             for (size_t index = 0u; index < sizeof(roots) / sizeof(roots[0]); ++index) {
                 compile.root = roots[index];
                 check_equal(vxml_compile_quickjs_script_profile(document, sizeof(document) - 1u,
