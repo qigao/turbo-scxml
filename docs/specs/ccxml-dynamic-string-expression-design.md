@@ -117,9 +117,9 @@ void (*destroy_string_expression)(
     void *user, ccxml_string_expression *expression);
 ```
 
-These fields are an additive, size-versioned tail. Existing adapter prefixes
-remain valid for programs that use literals only. A program containing a
-dynamic string action requires the complete tail at session admission.
+The exact current adapter table contains optional expression callbacks.
+Literal-only programs may omit them; dynamic string actions require the
+complete callback group at session admission.
 
 The returned string is borrowed through the immediately following provider
 prepare callback. Neither the CCXML core nor the provider may retain the
@@ -203,9 +203,9 @@ releasing the datamodel owner relationship.
 
 ## Compatibility and non-goals
 
-- `CCXML_DATAMODEL_ADAPTER_ABI_V1` remains unchanged; `struct_size` gates the
-  appended callbacks.
-- Literal-only programs accept legacy adapter prefixes and do not compile or
+- `CCXML_DATAMODEL_ADAPTER_ABI_V1` requires exact `struct_size`; actual callback
+  availability determines supported features.
+- Literal-only programs may omit expression callbacks and do not compile or
   evaluate expressions.
 - Conference IDs and assignment values are not migrated in this facility.
 - Legacy numeric send-delay locations keep their payload-read semantics.
@@ -216,8 +216,8 @@ releasing the datamodel owner relationship.
 
 ## Verification
 
-Tests must cover XML classification and retention, legacy-prefix compatibility,
-missing-tail rejection, compile failure cleanup, successful CMeta root lookup,
+Tests must cover XML classification and retention, exact layout and unused optional callbacks,
+missing-callback rejection, compile failure cleanup, successful CMeta root lookup,
 typed foreach staged lookup, empty/NUL runtime rejection, provider failure
 rollback, and exact-once handle destruction. Release configuration must build
 without QuickJS and the full CTest suite must pass.

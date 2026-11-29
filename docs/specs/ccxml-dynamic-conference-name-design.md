@@ -25,8 +25,8 @@ No public ABI changes are required. The action reuses `destination`,
 `destination_size`, and `destination_is_dynamic`. Dynamic names set the
 program's existing `uses_string_expression` capability and use the additive
 `compile_string_expression`, `evaluate_string_expression`, and
-`destroy_string_expression` datamodel tail. Omitted and literal names do not
-require that tail beyond the datamodel write capability already required for
+`destroy_string_expression` datamodel callbacks. Omitted and literal names do not
+require those callbacks beyond the datamodel write capability already required for
 `conferenceid`.
 
 ## Dispatch and transaction behavior
@@ -54,7 +54,7 @@ the staged supplemental scope for the current iteration.
 
 ## Verification
 
-Tests cover decoded classification, legacy expression-tail compatibility,
+Tests cover decoded classification, optional expression callbacks,
 per-session handle lifecycle, provider delivery, empty/NUL evaluation errors,
 rollback before provider admission, returned-ID writeback ordering, and staged
 CMeta foreach lookup. The full Release CTest suite must remain green.

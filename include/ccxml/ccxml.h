@@ -202,6 +202,7 @@ typedef struct ccxml_dialog_terminate_request {
  * views under the lifetime documented below. Payload reads are side-effect
  * free and return either one scalar or one borrowed CMeta object view.
  */
+/* Exact current table. Programs require only the callback groups they use. */
 typedef struct ccxml_datamodel_adapter_v1 {
     uint32_t abi_version;
     size_t struct_size;

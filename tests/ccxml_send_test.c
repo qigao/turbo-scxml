@@ -1417,7 +1417,7 @@ spec("CCXML send") {
             datamodel_probe datamodel = {.effects.quiescent = true};
             send_probe send = {.effects.quiescent = true};
             scxml_event_io_adapter capable = event_io_adapter;
-            ccxml_datamodel_adapter_v1 legacy = datamodel_adapter;
+            ccxml_datamodel_adapter_v1 incomplete = datamodel_adapter;
             ccxml_session_config config;
 
             capable.capabilities |= SCXML_EVENT_IO_CAP_PAYLOAD;
@@ -1435,12 +1435,11 @@ spec("CCXML send") {
                 .program = &program,
                 .telephony = &telephony_adapter,
                 .telephony_user = &telephony,
-                .datamodel = &legacy,
+                .datamodel = &incomplete,
                 .datamodel_user = &datamodel,
                 .event_io = &capable,
                 .event_io_user = &send};
-            legacy.struct_size = offsetof(
-                ccxml_datamodel_adapter_v1, validate_payload_location);
+            incomplete.validate_payload_location = NULL;
             check_equal(
                 ccxml_session_init(&session, &config),
                 CCXML_INVALID_ARGUMENT);
@@ -1934,7 +1933,7 @@ spec("CCXML send") {
             ccxml_program_destroy(&program);
         }
 
-        it("does not read the Event I/O tail for a legacy no-send config") {
+        it("does not read the Event I/O tail for a incomplete no-send config") {
             typedef struct legacy_session_config {
                 const ccxml_program *program;
                 const ccxml_telephony_adapter_v1 *telephony;
@@ -1945,7 +1944,7 @@ spec("CCXML send") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             effect_probe telephony = {.quiescent = true};
-            const legacy_session_config legacy = {
+            const legacy_session_config incomplete = {
                 .program = &program,
                 .telephony = &telephony_adapter,
                 .telephony_user = &telephony};
@@ -1953,7 +1952,7 @@ spec("CCXML send") {
             check_equal(compile_actions(&program, "<accept/>"), CCXML_OK);
             check_equal(
                 ccxml_session_init(
-                    &session, (const ccxml_session_config *)&legacy),
+                    &session, (const ccxml_session_config *)&incomplete),
                 CCXML_OK);
             check_equal(ccxml_session_destroy(&session), CCXML_OK);
             ccxml_program_destroy(&program);

@@ -23,9 +23,9 @@ the existing `max_name_bytes` budget, and the action's existing
 
 No public ABI changes are required. Dynamic redirects use the additive
 `compile_string_expression`, `evaluate_string_expression`, and
-`destroy_string_expression` tail already present in
+`destroy_string_expression` callbacks in
 `ccxml_datamodel_adapter_v1`. A literal redirect continues to work without
-that tail. Each dynamic action owns one compiled handle per session, and all
+those callbacks. Each dynamic action owns one compiled handle per session, and all
 normal admission rollback and exact-once destruction rules apply.
 
 ## Dispatch and transaction behavior
@@ -48,7 +48,7 @@ scope otherwise, so each redirect observes the current typed iteration.
 
 ## Compatibility and non-goals
 
-- Literal redirect programs remain compatible with legacy datamodel prefixes.
+- Literal redirect programs do not require expression callbacks.
 - Telephony adapter layout and redirect request layout do not change.
 - Explicit `connectionid`, `reason`, `hints`, and other redirect options remain
   unsupported.
@@ -57,7 +57,7 @@ scope otherwise, so each redirect observes the current typed iteration.
 
 ## Verification
 
-Tests cover decoded dynamic classification, literal compatibility, adapter-tail
+Tests cover decoded dynamic classification, literal compatibility, callback
 requirements, handle lifecycle, evaluation ordering, invalid result rejection,
 rollback, provider delivery, and typed staged foreach evaluation. The full
 Release CTest suite must remain green.

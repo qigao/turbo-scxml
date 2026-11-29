@@ -27,8 +27,7 @@ slots at runtime: one provider reservation and one datamodel writeback.
 A dynamic name is compiled once per session and evaluated immediately before
 provider prepare. Its borrowed result must be nonempty and contain no embedded
 NUL. During foreach, the built-in CMeta adapter resolves the current staged
-iteration scope. Quoted literal and omitted names retain the original adapter
-prefix compatibility.
+iteration scope. Quoted literal and omitted names require no expression callbacks.
 
 The retained `conferenceid` syntax is one or more NCName segments separated by
 dots. Empty segments, leading/trailing dots, quotes, brackets, and invalid
@@ -87,5 +86,5 @@ and must not be destroyed concurrently with a session call.
 Tests cover strict syntax and storage bounds, source-independent copies,
 session-time location validation, exact provider requests and returned-ID
 writeback, commit ordering, reverse rollback, malformed provider/datamodel
-tickets, callback-tail ABI checks, CMeta nested owned-string assignment, and
+tickets, required callback checks, CMeta nested owned-string assignment, and
 the supported build/install matrix.

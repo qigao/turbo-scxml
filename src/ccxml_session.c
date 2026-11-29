@@ -33,68 +33,6 @@ static bool event_io_send_adapter_valid(
              adapter->prepare_cancel != NULL));
 }
 
-static bool datamodel_write_adapter_valid(
-    const ccxml_datamodel_adapter_v1 *adapter) {
-    const size_t write_size =
-        offsetof(ccxml_datamodel_adapter_v1, prepare_assign_string) +
-        sizeof(adapter->prepare_assign_string);
-    return adapter != NULL &&
-           adapter->abi_version == CCXML_DATAMODEL_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= write_size &&
-           adapter->validate_string_location != NULL &&
-           adapter->prepare_assign_string != NULL;
-}
-
-static bool datamodel_read_adapter_valid(
-    const ccxml_datamodel_adapter_v1 *adapter) {
-    const size_t read_size =
-        offsetof(ccxml_datamodel_adapter_v1, read_string) +
-        sizeof(adapter->read_string);
-    return adapter != NULL &&
-           adapter->abi_version == CCXML_DATAMODEL_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= read_size &&
-           adapter->validate_readable_string_location != NULL &&
-           adapter->read_string != NULL;
-}
-
-static bool datamodel_condition_adapter_valid(
-    const ccxml_datamodel_adapter_v1 *adapter) {
-    const size_t condition_size =
-        offsetof(ccxml_datamodel_adapter_v1, destroy_condition) +
-        sizeof(adapter->destroy_condition);
-    return adapter != NULL &&
-           adapter->abi_version == CCXML_DATAMODEL_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= condition_size &&
-           adapter->compile_condition != NULL &&
-           adapter->evaluate_condition != NULL &&
-           adapter->destroy_condition != NULL;
-}
-
-static bool datamodel_payload_adapter_valid(
-    const ccxml_datamodel_adapter_v1 *adapter) {
-    const size_t payload_size =
-        offsetof(ccxml_datamodel_adapter_v1, read_payload) +
-        sizeof(adapter->read_payload);
-    return adapter != NULL &&
-           adapter->abi_version == CCXML_DATAMODEL_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= payload_size &&
-           adapter->validate_payload_location != NULL &&
-           adapter->read_payload != NULL;
-}
-
-static bool datamodel_string_expression_adapter_valid(
-    const ccxml_datamodel_adapter_v1 *adapter) {
-    const size_t expression_size =
-        offsetof(ccxml_datamodel_adapter_v1, destroy_string_expression) +
-        sizeof(adapter->destroy_string_expression);
-    return adapter != NULL &&
-           adapter->abi_version == CCXML_DATAMODEL_ADAPTER_ABI_V1 &&
-           adapter->struct_size >= expression_size &&
-           adapter->compile_string_expression != NULL &&
-           adapter->evaluate_string_expression != NULL &&
-           adapter->destroy_string_expression != NULL;
-}
-
 static bool payload_content_valid(const scxml_content_view *content) {
     if (content == NULL) return false;
     if (content->kind == SCXML_CONTENT_SCALAR) {
@@ -155,17 +93,6 @@ static ccxml_status read_delay_milliseconds(
         default:
             return CCXML_INVALID_CONTRACT;
     }
-}
-
-static ccxml_datamodel_adapter_v1 copy_datamodel_adapter(
-    const ccxml_datamodel_adapter_v1 *adapter) {
-    ccxml_datamodel_adapter_v1 copy = {0};
-    if (adapter != NULL) {
-        const size_t copy_size = adapter->struct_size < sizeof(copy)
-            ? adapter->struct_size : sizeof(copy);
-        memcpy(&copy, adapter, copy_size);
-    }
-    return copy;
 }
 
 static void destroy_conditions(ccxml_session_impl *impl) {
@@ -611,6 +538,36 @@ ccxml_status ccxml_session_init(
     }
     program = (const ccxml_program_impl *)config->program->impl;
     telephony = *config->telephony;
+    if (config->datamodel != NULL) {
+        if (config->datamodel->abi_version != CCXML_DATAMODEL_ADAPTER_ABI_V1 ||
+            config->datamodel->struct_size != sizeof(datamodel))
+            return CCXML_INVALID_ARGUMENT;
+        datamodel = *config->datamodel;
+    }
+    if ((program->initial_variable != NULL || program->uses_assign ||
+         program->uses_send_id || program->uses_create_conference ||
+         program->uses_dialog_prepare || program->uses_dialog_start) &&
+        (datamodel.validate_string_location == NULL ||
+         datamodel.prepare_assign_string == NULL))
+        return CCXML_INVALID_ARGUMENT;
+    if ((program->uses_statevariable || program->uses_datamodel_read) &&
+        (datamodel.validate_readable_string_location == NULL ||
+         datamodel.read_string == NULL))
+        return CCXML_INVALID_ARGUMENT;
+    if (program->uses_condition &&
+        (datamodel.compile_condition == NULL ||
+         datamodel.evaluate_condition == NULL ||
+         datamodel.destroy_condition == NULL))
+        return CCXML_INVALID_ARGUMENT;
+    if (program->uses_string_expression &&
+        (datamodel.compile_string_expression == NULL ||
+         datamodel.evaluate_string_expression == NULL ||
+         datamodel.destroy_string_expression == NULL))
+        return CCXML_INVALID_ARGUMENT;
+    if ((program->uses_send_payload || program->uses_send_delay) &&
+        (datamodel.validate_payload_location == NULL ||
+         datamodel.read_payload == NULL))
+        return CCXML_INVALID_ARGUMENT;
     if (program->uses_send || program->uses_cancel) {
         if (!event_io_send_adapter_valid(config->event_io))
             return CCXML_INVALID_ARGUMENT;
@@ -631,9 +588,6 @@ ccxml_status ccxml_session_init(
     }
     if (program->initial_variable != NULL || program->uses_assign ||
         program->uses_send_id) {
-        if (!datamodel_write_adapter_valid(config->datamodel))
-            return CCXML_INVALID_ARGUMENT;
-        datamodel = copy_datamodel_adapter(config->datamodel);
         if (program->initial_variable != NULL) {
             const char *error = NULL;
             if (datamodel.validate_string_location(
@@ -662,9 +616,6 @@ ccxml_status ccxml_session_init(
     }
     if (program->uses_statevariable) {
         const char *error = NULL;
-        if (!datamodel_read_adapter_valid(config->datamodel))
-            return CCXML_INVALID_ARGUMENT;
-        datamodel = copy_datamodel_adapter(config->datamodel);
         if (datamodel.validate_readable_string_location(
                 config->datamodel_user, program->statevariable,
                 program->statevariable_size, &error) !=
@@ -673,27 +624,13 @@ ccxml_status ccxml_session_init(
             return CCXML_INVALID_ARGUMENT;
         }
     }
-    if (program->uses_condition) {
-        if (!datamodel_condition_adapter_valid(config->datamodel))
-            return CCXML_INVALID_ARGUMENT;
-        datamodel = copy_datamodel_adapter(config->datamodel);
-    }
-    if (program->uses_string_expression) {
-        if (!datamodel_string_expression_adapter_valid(config->datamodel))
-            return CCXML_INVALID_ARGUMENT;
-        datamodel = copy_datamodel_adapter(config->datamodel);
-    }
     if (program->uses_foreach) {
         if (config->datamodel != ccxml_cmeta_datamodel_adapter() ||
             config->datamodel_user == NULL)
             return CCXML_INVALID_ARGUMENT;
-        datamodel = copy_datamodel_adapter(config->datamodel);
     }
     if (program->uses_send_payload || program->uses_send_delay) {
         size_t payload_index;
-        if (!datamodel_payload_adapter_valid(config->datamodel))
-            return CCXML_INVALID_ARGUMENT;
-        datamodel = copy_datamodel_adapter(config->datamodel);
         for (payload_index = 0u; payload_index < program->payload_count;
              ++payload_index) {
             const ccxml_payload_row *payload =
@@ -757,11 +694,9 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_create_conference) {
-        if (telephony.prepare_create_conference == NULL ||
-            !datamodel_write_adapter_valid(config->datamodel)) {
+        if (telephony.prepare_create_conference == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
-        datamodel = copy_datamodel_adapter(config->datamodel);
         for (action_index = 0u; action_index < program->action_count;
              ++action_index) {
             const ccxml_action_row *action = &program->actions[action_index];
@@ -782,11 +717,9 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_dialog_prepare) {
-        if (telephony.prepare_dialog_prepare == NULL ||
-            !datamodel_write_adapter_valid(config->datamodel)) {
+        if (telephony.prepare_dialog_prepare == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
-        datamodel = copy_datamodel_adapter(config->datamodel);
         for (action_index = 0u; action_index < program->action_count;
              ++action_index) {
             const ccxml_action_row *action = &program->actions[action_index];
@@ -802,11 +735,9 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_dialog_start) {
-        if (telephony.prepare_dialog_start == NULL ||
-            !datamodel_write_adapter_valid(config->datamodel)) {
+        if (telephony.prepare_dialog_start == NULL) {
             return CCXML_INVALID_ARGUMENT;
         }
-        datamodel = copy_datamodel_adapter(config->datamodel);
         for (action_index = 0u; action_index < program->action_count;
              ++action_index) {
             const ccxml_action_row *action = &program->actions[action_index];
@@ -832,9 +763,6 @@ ccxml_status ccxml_session_init(
         }
     }
     if (program->uses_datamodel_read) {
-        if (!datamodel_read_adapter_valid(config->datamodel))
-            return CCXML_INVALID_ARGUMENT;
-        datamodel = copy_datamodel_adapter(config->datamodel);
         for (action_index = 0u; action_index < program->action_count;
              ++action_index) {
             const ccxml_action_row *action = &program->actions[action_index];

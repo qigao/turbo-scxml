@@ -32,8 +32,8 @@ one provider effect slot.
 
 ## Runtime and provider contract
 
-Session initialization requires the existing readable datamodel prefix,
-validates the prepared-ID location once, and requires the append-only
+Session initialization requires read callbacks in the exact current datamodel table,
+validates the prepared-ID location once, and requires the
 `prepare_prepared_dialog_start` telephony callback.
 
 Dispatch validates the current event connection before reading the datamodel.

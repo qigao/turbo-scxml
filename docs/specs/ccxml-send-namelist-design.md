@@ -20,7 +20,7 @@ values sent through the `ccxml` processor map to nested event properties.
 - Each retained token is charged, including its terminator, to
   `ccxml_limits.max_name_bytes`.
 - A non-empty namelist requires `SCXML_EVENT_IO_CAP_PAYLOAD` and the datamodel
-  payload-read tail operations during session initialization.
+  payload-read callbacks during session initialization.
 
 General ECMAScript variable references, computed property access, inline XML
 content and `hints` remain outside this bounded profile. Dynamic
@@ -38,7 +38,7 @@ name is the exact decoded token:
 - Structured or other schema-backed values use `SCXML_CONTENT_CMETA` and
   borrow the resolved `cmeta_data_desc` plus object.
 
-The datamodel adapter gains a struct-size-protected tail consisting of
+The exact current datamodel adapter provides optional callbacks
 `validate_payload_location` and `read_payload`. Validation runs before the
 session is published. A read is side-effect free and returns a callback-scoped
 `scxml_content_view` valid through the immediately following Event I/O
