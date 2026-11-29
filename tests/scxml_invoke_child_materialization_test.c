@@ -577,7 +577,7 @@ static bool run_one_child(
     size_t ignored = 0u;
     const scxml_cmeta_compile_options_v1 compile_options =
         scxml_cmeta_default_compile_options(&child_state_schema_desc);
-    scxml_cmeta_session_options_v1 data = {0};
+    scxml_cmeta_session_options_v5 data = {0};
     const scxml_event_io_adapter event_io = {
         .abi_version = SCXML_ADAPTER_ABI,
         .struct_size = sizeof(event_io),
@@ -635,11 +635,11 @@ static bool run_one_child(
         .adapter_internal_event_capacity = 1u,
         .event_io = &event_io,
         .adapter_user = &send};
-    data = (scxml_cmeta_session_options_v1){
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    data = (scxml_cmeta_session_options_v5){
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    if (scxml_session_init_cmeta(&session, &config, &data) !=
+    if (scxml_session_init_cmeta_v5(&session, &config, &data) !=
         CFLOW_STATECHART_INSTANCE_OK) {
         info("child source=%s init_error=%s",
              row->src[0] != '\0' ? row->src : "<inline>",
@@ -720,7 +720,7 @@ static bool run_child_materialization_fixture(
     parent_state initial = {0};
     const scxml_cmeta_compile_options_v1 compile_options =
         scxml_cmeta_default_compile_options(&parent_state_schema_desc);
-    scxml_cmeta_session_options_v1 data = {0};
+    scxml_cmeta_session_options_v5 data = {0};
     const scxml_event_io_adapter event_io = {
         .abi_version = SCXML_ADAPTER_ABI,
         .struct_size = sizeof(event_io),
@@ -773,11 +773,11 @@ static bool run_child_materialization_fixture(
         .adapter_user = &result,
         .invoke = &invoke,
         .invoke_user = &host};
-    data = (scxml_cmeta_session_options_v1){
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    data = (scxml_cmeta_session_options_v5){
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
-    if (scxml_session_init_cmeta(&session, &config, &data) !=
+    if (scxml_session_init_cmeta_v5(&session, &config, &data) !=
         CFLOW_STATECHART_INSTANCE_OK) {
         info("fixture=%s init_error=%s", fixture_name,
              scxml_session_error(&session));

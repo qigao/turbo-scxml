@@ -326,10 +326,10 @@ static bool fixture_init(
             scxml_chttp_binding_adapter_user(&fixture->binding),
         .ioprocessors = &fixture->descriptor, .ioprocessor_count = 1u};
     if (cmeta_profile) {
-        const scxml_cmeta_session_options_v1 options = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 options = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(options), .initial_state = &initial_data};
-        status = (int)scxml_session_init_cmeta(
+        status = (int)scxml_session_init_cmeta_v5(
             &fixture->session, &session_config, &options);
     } else {
         status = (int)scxml_session_init(&fixture->session, &session_config);

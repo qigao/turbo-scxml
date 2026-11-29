@@ -172,9 +172,9 @@ static cflow_statechart_instance_stats run_foreach_with_event(
         .effect_capacity = 1u,
         .max_storage_bytes = FOREACH_TEST_MAX_STORAGE_BYTES
     };
-    scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-        .struct_size = sizeof(scxml_cmeta_session_options_v1),
+    scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+        .struct_size = sizeof(scxml_cmeta_session_options_v5),
         .initial_state = &initial
     };
     cflow_event_view event = {0};
@@ -184,7 +184,7 @@ static cflow_statechart_instance_stats run_foreach_with_event(
     for (value_index = 0u; value_index < value_count; ++value_index)
         check_equal(vec_push(&initial.values, &values[value_index]), STL_OK);
     check_true(cflow_executor_serial_init(&executor));
-    check_equal(scxml_session_init_cmeta(&session, &config, &data),
+    check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                 CFLOW_STATECHART_INSTANCE_OK);
     check_true(cflow_executor_wait_idle(&executor));
     if (event_name != NULL) {
@@ -753,8 +753,8 @@ spec("TurboSCXML CMeta foreach") {
         .close = foreach_finalize_adapter_close,
         .is_quiescent = foreach_finalize_adapter_quiescent};
     scxml_foreach_root initial = {.values = VecOf(int)};
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
         .initial_state = &initial};
     foreach_finalize_probe probe = {0};
@@ -786,7 +786,7 @@ spec("TurboSCXML CMeta foreach") {
     for (value_index = 0u; value_index < 3u; ++value_index)
         check_equal(vec_push(&initial.values, &values[value_index]), STL_OK);
     check_true(cflow_executor_serial_init(&executor));
-    init_status = scxml_session_init_cmeta(&session, &config, &data);
+    init_status = scxml_session_init_cmeta_v5(&session, &config, &data);
     if (init_status != CFLOW_STATECHART_INSTANCE_OK)
         info("finalize foreach session error=%s", scxml_session_error(&session));
     check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);

@@ -1,73 +1,37 @@
 # CMeta Environment Overrides Design
 
-## Context
+## Contract
 
-W3C SCXML data binding requires values supplied by the host environment when a
-session is instantiated to replace the contained values of matching top-level
-`<data>` declarations. The existing `scxml_session_init_cmeta` API copies one
-complete CMeta state value and then evaluates every document initializer. It
-therefore cannot distinguish a host-supplied field from an ordinary initial
-state field and cannot implement W3C test 276 without changing V1 behavior.
-
-This decision affects the public CMeta session API, the analyzer/emitter
-contract, early and late data initialization, session-owned storage, and the
-W3C conformance adapter. The existing StateChart lowering and CFlow execution
-ownership remain unchanged.
-
-## Decision
-
-Add an explicit V2 session initialization API. V1 remains source- and
-behavior-compatible.
-
-```c
-#define SCXML_CMETA_SESSION_OPTIONS_ABI_V2 2u
-
-typedef struct scxml_cmeta_environment_override {
-    const char *location;
-    size_t location_size;
-} scxml_cmeta_environment_override;
-
-typedef struct scxml_cmeta_session_options_v2 {
-    uint32_t abi_version;
-    size_t struct_size;
-    const void *initial_state;
-    const scxml_cmeta_environment_override *environment_overrides;
-    size_t environment_override_count;
-} scxml_cmeta_session_options_v2;
-
-cflow_statechart_instance_status scxml_session_init_cmeta_v2(
-    scxml_session *out,
-    const scxml_session_config *config,
-    const scxml_cmeta_session_options_v2 *options);
-```
-
-The full `initial_state` is still the only source of values. Each override row
-only identifies a top-level `<data>` location whose contained initializer must
-not overwrite that value. The caller owns the options, rows, strings, and
-initial state; all may be released or modified after the function returns.
-
-Example:
+W3C SCXML host-provided values can suppress matching top-level data
+initializers. Use the only CMeta Session entry, `scxml_session_init_cmeta_v5`,
+with its complete `scxml_cmeta_session_options_v5` configuration. The
+previous V1/V2 entry points are removed; there are no compatibility aliases.
+An empty override table keeps ordinary initialization semantics.
 
 ```c
 const scxml_cmeta_environment_override overrides[] = {
     {"sequence", sizeof("sequence") - 1u}
 };
-const scxml_cmeta_session_options_v2 options = {
-    SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
-    sizeof(scxml_cmeta_session_options_v2),
-    &initial_state,
-    overrides,
-    1u
+const scxml_cmeta_session_options_v5 options = {
+    .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+    .struct_size = sizeof(options),
+    .initial_state = &initial_state,
+    .environment_overrides = overrides,
+    .environment_override_count = 1u
 };
 cflow_statechart_instance_status status =
-    scxml_session_init_cmeta_v2(&session, &config, &options);
+    scxml_session_init_cmeta_v5(&session, &config, &options);
 ```
+
+The initial object supplies values; override rows identify which compiled
+initializers to skip. The Session retains bounded resolved assignment
+indices, not the caller's name strings.
 
 ## Data and ownership protocol
 
 - Data unit: one compiled top-level data-initializer assignment index.
 - Fact source: the mutable CMeta object owned by the CFlow StateChart instance.
-- Input ownership: all V2 option views are borrowed until initialization
+- Input ownership: all initializer option views are borrowed until initialization
   returns.
 - Session ownership: a bounded `size_t` array of validated assignment indices.
 - Lifetime: the session array is immutable after successful initialization and

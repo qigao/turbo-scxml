@@ -1135,15 +1135,15 @@ static bool run_guarded_transition(
         .completion_capacity = 2u,
         .microstep_limit = 16u
     };
-    scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-        .struct_size = sizeof(scxml_cmeta_session_options_v1),
+    scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+        .struct_size = sizeof(scxml_cmeta_session_options_v5),
         .initial_state = &initial
     };
     bool done = false;
 
     check_true(cflow_executor_serial_init(&executor));
-    check_equal(scxml_session_init_cmeta(&session, &config, &data),
+    check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                 CFLOW_STATECHART_INSTANCE_OK);
     initial.enabled = mutate_after_init ? !initial.enabled : initial.enabled;
     check_true(scxml_program_event(program, "go", 2u, &go));
@@ -1181,9 +1181,9 @@ static cflow_statechart_instance_stats run_to_idle(
         .microstep_limit = 32u,
         .effect_capacity = 2u
     };
-    const scxml_cmeta_session_options_v1 data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-        .struct_size = sizeof(scxml_cmeta_session_options_v1),
+    const scxml_cmeta_session_options_v5 data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+        .struct_size = sizeof(scxml_cmeta_session_options_v5),
         .initial_state = &initial
     };
     uint32_t requirements = 0u;
@@ -1195,7 +1195,7 @@ static cflow_statechart_instance_stats run_to_idle(
         config.event_io = &event_io;
         config.adapter_user = &probe;
     }
-    check_equal(scxml_session_init_cmeta(&session, &config, &data),
+    check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                 CFLOW_STATECHART_INSTANCE_OK);
     check_true(cflow_executor_wait_idle(&executor));
     check_true(scxml_session_get_stats(&session, &stats));
@@ -1315,9 +1315,9 @@ spec("TurboSCXML public CMeta data model") {
             .microstep_limit = 8u
         };
         scxml_public_data initial = {true, 2};
-        scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-            .struct_size = sizeof(scxml_cmeta_session_options_v1),
+        scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+            .struct_size = sizeof(scxml_cmeta_session_options_v5),
             .initial_state = &initial
         };
 
@@ -1333,12 +1333,12 @@ spec("TurboSCXML public CMeta data model") {
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         check_null(legacy_session.impl);
         data.abi_version = 0u;
-        check_equal(scxml_session_init_cmeta(
+        check_equal(scxml_session_init_cmeta_v5(
                         &legacy_session, &legacy_config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
-        data.abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1;
+        data.abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5;
         data.initial_state = NULL;
-        check_equal(scxml_session_init_cmeta(
+        check_equal(scxml_session_init_cmeta_v5(
                         &legacy_session, &legacy_config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         cflow_executor_destroy(&legacy_executor);
@@ -1782,8 +1782,8 @@ spec("TurboSCXML public CMeta data model") {
             .is_quiescent = dynamic_adapter_quiescent};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_cmeta_compile_options_v2 options =
@@ -1822,7 +1822,7 @@ spec("TurboSCXML public CMeta data model") {
             info("finalize compile diagnostic=%s", diagnostic.message);
         check_equal(compile_status, SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.starts, (size_t)1u);
@@ -2011,15 +2011,15 @@ spec("TurboSCXML public CMeta data model") {
             .microstep_limit = 16u,
             .ioprocessors = &basic_http,
             .ioprocessor_count = 1u};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-            .struct_size = sizeof(scxml_cmeta_session_options_v1),
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+            .struct_size = sizeof(scxml_cmeta_session_options_v5),
             .initial_state = &initial};
 
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "go", 2u, &go));
         check_equal(scxml_session_try_send_with_metadata(
@@ -2062,8 +2062,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
@@ -2077,7 +2077,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "go", 2u, &go));
         copies_before_send = atomic_load_explicit(
@@ -2124,8 +2124,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
@@ -2137,7 +2137,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "go", 2u, &go));
         check_equal(scxml_session_try_send_with_metadata(
@@ -2177,8 +2177,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view go = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
@@ -2190,7 +2190,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "go", 2u, &go));
         metadata.abi_version = 0u;
@@ -2256,8 +2256,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
@@ -2269,7 +2269,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(
             &program, "first", sizeof("first") - 1u, &first));
@@ -2346,8 +2346,8 @@ spec("TurboSCXML public CMeta data model") {
         uint32_t requirements = 0u;
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -2368,11 +2368,11 @@ spec("TurboSCXML public CMeta data model") {
             &program, &requirements));
         check_true((requirements & SCXML_REQUIREMENT_PAYLOAD) != 0u);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(
+        check_equal(scxml_session_init_cmeta_v5(
                         &session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         event_io.capabilities |= SCXML_EVENT_IO_CAP_PAYLOAD;
-        check_equal(scxml_session_init_cmeta(
+        check_equal(scxml_session_init_cmeta_v5(
                         &session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
@@ -2441,15 +2441,15 @@ spec("TurboSCXML public CMeta data model") {
             .invocation_capacity = 1u,
             .invoke = &invoke,
             .invoke_user = &probe};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-            .struct_size = sizeof(scxml_cmeta_session_options_v1),
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+            .struct_size = sizeof(scxml_cmeta_session_options_v5),
             .initial_state = &initial};
 
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -2546,8 +2546,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view finish = {0};
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -2565,7 +2565,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -2619,8 +2619,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {
             .count = 7};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -2637,7 +2637,7 @@ spec("TurboSCXML public CMeta data model") {
 
         check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -2675,8 +2675,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -2695,7 +2695,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -2745,8 +2745,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view finish = {0};
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -2766,7 +2766,7 @@ spec("TurboSCXML public CMeta data model") {
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
         probe.session = &session;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -2958,8 +2958,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         const scxml_public_data initial = {
             true, 7, SCXML_PUBLIC_SOURCE_GOOD, 11u, 2.5};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -2976,7 +2976,7 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         config.event_io = &event_io;
         config.adapter_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -3029,8 +3029,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {
             true, 7, SCXML_PUBLIC_SOURCE_FAIL};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -3047,7 +3047,7 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         config.event_io = &event_io;
         config.adapter_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)0u);
@@ -3090,8 +3090,8 @@ spec("TurboSCXML public CMeta data model") {
             scxml_session session = {0};
             cflow_executor executor = {0};
             cflow_statechart_instance_stats stats = {0};
-            const scxml_cmeta_session_options_v1 data = {
-                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+            const scxml_cmeta_session_options_v5 data = {
+                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
                 .struct_size = sizeof(data),
                 .initial_state = &initial};
             scxml_session_config config = {
@@ -3108,7 +3108,7 @@ spec("TurboSCXML public CMeta data model") {
             check_true(cflow_executor_serial_init(&executor));
             config.event_io = &event_io;
             config.adapter_user = &probe;
-            check_equal(scxml_session_init_cmeta(
+            check_equal(scxml_session_init_cmeta_v5(
                             &session, &config, &data),
                         index == 0u
                             ? CFLOW_STATECHART_INSTANCE_OK
@@ -3150,8 +3150,8 @@ spec("TurboSCXML public CMeta data model") {
             .invalid_send_ticket = true};
         const scxml_public_data initial = {
             false, 7, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_program program = {0};
@@ -3184,7 +3184,7 @@ spec("TurboSCXML public CMeta data model") {
         atomic_store_explicit(
             &public_data_destroy_count, 0u, memory_order_relaxed);
 
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_ACTION_FAILED);
         check_true(cflow_executor_wait_idle(&executor));
         check_null(session.impl);
@@ -3223,8 +3223,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         const scxml_public_data initial = {
             true, 7, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -3246,19 +3246,19 @@ spec("TurboSCXML public CMeta data model") {
             &program, &requirements));
         check_true((requirements & SCXML_REQUIREMENT_PAYLOAD) != 0u);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(
+        check_equal(scxml_session_init_cmeta_v5(
                         &session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         event_io.capabilities |= SCXML_EVENT_IO_CAP_PAYLOAD;
         event_io.abi_version = SCXML_ADAPTER_ABI + 1u;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         event_io.abi_version = SCXML_ADAPTER_ABI;
         event_io.struct_size = sizeof(event_io) + 1u;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         event_io.struct_size = sizeof(event_io);
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(payload_probe.sends, (size_t)1u);
@@ -3295,8 +3295,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view finish = {0};
         const scxml_public_data initial = {
             true, 9, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -3314,7 +3314,7 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         config.invoke = &invoke;
         config.invoke_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.starts, (size_t)1u);
@@ -3363,8 +3363,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view finish = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -3382,7 +3382,7 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         config.invoke = &invoke;
         config.invoke_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.starts, (size_t)1u);
@@ -3438,8 +3438,8 @@ spec("TurboSCXML public CMeta data model") {
             cflow_executor executor = {0};
             cflow_event_view finish = {0};
             const scxml_public_data initial = {0};
-            const scxml_cmeta_session_options_v1 data = {
-                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+            const scxml_cmeta_session_options_v5 data = {
+                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
                 .struct_size = sizeof(data),
                 .initial_state = &initial};
             scxml_session_config config = {
@@ -3462,7 +3462,7 @@ spec("TurboSCXML public CMeta data model") {
             check_true(cflow_executor_serial_init(&executor));
             config.invoke = &invoke;
             config.invoke_user = &probe;
-            check_equal(scxml_session_init_cmeta(
+            check_equal(scxml_session_init_cmeta_v5(
                             &session, &config, &data),
                         CFLOW_STATECHART_INSTANCE_OK);
             check_true(cflow_executor_wait_idle(&executor));
@@ -3530,8 +3530,8 @@ spec("TurboSCXML public CMeta data model") {
             cflow_executor executor = {0};
             cflow_statechart_instance_stats stats = {0};
             scxml_invoke_stats invoke_stats = {0};
-            const scxml_cmeta_session_options_v1 data = {
-                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+            const scxml_cmeta_session_options_v5 data = {
+                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
                 .struct_size = sizeof(data),
                 .initial_state = &initial[index]};
             scxml_session_config config = {
@@ -3549,7 +3549,7 @@ spec("TurboSCXML public CMeta data model") {
             check_true(cflow_executor_serial_init(&executor));
             config.invoke = &invoke;
             config.invoke_user = &probe;
-            check_equal(scxml_session_init_cmeta(
+            check_equal(scxml_session_init_cmeta_v5(
                             &session, &config, &data),
                         CFLOW_STATECHART_INSTANCE_OK);
             check_true(cflow_executor_wait_idle(&executor));
@@ -3606,8 +3606,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_FAIL};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -3626,7 +3626,7 @@ spec("TurboSCXML public CMeta data model") {
         config.adapter_user = &probe;
         config.invoke = &invoke;
         config.invoke_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -3660,8 +3660,8 @@ spec("TurboSCXML public CMeta data model") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -3673,7 +3673,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(probe.prepare_starts, (size_t)1u);
         check_equal(probe.start_commits, (size_t)1u);
@@ -3706,8 +3706,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -3719,7 +3719,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(probe.prepare_starts, (size_t)0u);
         check_true(scxml_session_get_stats(&session, &stats));
@@ -3751,8 +3751,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view leave = {0};
         cflow_event_view again = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -3764,7 +3764,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "leave", 5u, &leave));
         check_true(scxml_program_event(&program, "again", 5u, &again));
@@ -3803,8 +3803,8 @@ spec("TurboSCXML public CMeta data model") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -3816,7 +3816,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(probe.prepare_starts, (size_t)2u);
         check_equal(probe.start_ids[0], "left.1", sizeof("left.1"));
@@ -3848,8 +3848,8 @@ spec("TurboSCXML public CMeta data model") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -3861,7 +3861,7 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         config.invoke = &adapter;
         config.invoke_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(probe.prepare_starts, (size_t)1u);
         check_equal(probe.start_ids[0], "worker.1", sizeof("worker.1"));
@@ -3897,8 +3897,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -3910,7 +3910,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_session_get_stats(&session, &stats));
         check_true(stats.done);
@@ -3943,8 +3943,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         scxml_invoke_stats invoke_stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 4u,
@@ -3957,7 +3957,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_session_get_stats(&session, &stats));
         check_true(stats.done);
@@ -3994,8 +3994,8 @@ spec("TurboSCXML public CMeta data model") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -4008,7 +4008,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_HOOK_FAILED);
         check_null(session.impl);
         check_equal(probe.prepare_starts, (size_t)2u);
@@ -4039,8 +4039,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         cflow_statechart_instance_stats stats = {0};
         scxml_public_data initial = {0};
-        scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 4u,
@@ -4054,7 +4054,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_session_get_stats(&session, &stats));
         check_true(stats.done);
@@ -4084,8 +4084,8 @@ spec("TurboSCXML public CMeta data model") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -4097,7 +4097,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_EFFECT_JOURNAL_FULL);
         check_null(session.impl);
         check_equal(probe.prepare_starts, (size_t)0u);
@@ -4129,8 +4129,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view overwrite = {0};
         cflow_event_view leave = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -4142,7 +4142,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(
             &program, "overwrite", 9u, &overwrite));
@@ -4184,8 +4184,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_event_view go = {0};
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -4197,7 +4197,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         probe.session = &session;
         probe.cancel_during_prepare = true;
@@ -4238,8 +4238,8 @@ spec("TurboSCXML public CMeta data model") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -4251,7 +4251,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         scxml_session_close(&session);
         scxml_session_close(&session);
@@ -4291,8 +4291,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_statechart_instance_stats stats = {0};
         scxml_invoke_stats invoke_stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 2u,
@@ -4304,7 +4304,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(scxml_session_report_invoke_done(&session, 0u),
                     CFLOW_MAILBOX_INVALID_ARGUMENT);
@@ -4351,8 +4351,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_session_config config = {
@@ -4369,7 +4369,7 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         config.event_io = &event_io;
         config.adapter_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -4408,8 +4408,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         const scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
@@ -4426,10 +4426,10 @@ spec("TurboSCXML public CMeta data model") {
             ~SCXML_EVENT_IO_CAP_CONTENT;
         config.event_io = &incomplete_event_io;
         config.adapter_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         config.event_io = &event_io;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -4473,8 +4473,8 @@ spec("TurboSCXML public CMeta data model") {
             scxml_session session = {0};
             cflow_executor executor = {0};
             cflow_statechart_instance_stats stats = {0};
-            const scxml_cmeta_session_options_v1 data = {
-                SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+            const scxml_cmeta_session_options_v5 data = {
+                SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
                 sizeof(data), &initial};
             scxml_session_config config = {
                 .program = &program, .executor = &executor,
@@ -4488,7 +4488,7 @@ spec("TurboSCXML public CMeta data model") {
             check_true(cflow_executor_serial_init(&executor));
             config.event_io = &event_io;
             config.adapter_user = &probe;
-            check_equal(scxml_session_init_cmeta(
+            check_equal(scxml_session_init_cmeta_v5(
                             &session, &config, &data),
                         index == 0u
                             ? CFLOW_STATECHART_INSTANCE_OK
@@ -4537,8 +4537,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         scxml_public_data initial = {
             true, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
@@ -4555,7 +4555,7 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         config.invoke = &invoke;
         config.invoke_user = &probe;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.starts, (size_t)1u);
@@ -4600,8 +4600,8 @@ spec("TurboSCXML public CMeta data model") {
         cflow_executor executor = {0};
         cflow_statechart_instance_stats stats = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 4u,
@@ -4613,7 +4613,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_session_get_stats(&session, &stats));
         check_true(stats.done);
@@ -4844,8 +4844,8 @@ spec("TurboSCXML public CMeta data model") {
         scxml_session session = {0};
         cflow_executor executor = {0};
         const scxml_public_data initial = {0};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
         const scxml_session_config config = {
             .program = &program,
             .executor = &executor,
@@ -4861,7 +4861,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_equal(probe.sends, (size_t)1u);
@@ -5031,15 +5031,15 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 2u,
             .completion_capacity = 2u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
 
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(
+        check_equal(scxml_session_init_cmeta_v5(
                         &session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
@@ -5077,8 +5077,8 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 1u,
             .completion_capacity = 1u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v2 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
             .environment_overrides = overrides,
@@ -5088,7 +5088,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v2(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -5126,8 +5126,8 @@ spec("TurboSCXML public CMeta data model") {
             .completion_capacity = 1u,
             .microstep_limit = 16u,
             .effect_capacity = 1u};
-        const scxml_cmeta_session_options_v2 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
             .environment_overrides = overrides,
@@ -5137,7 +5137,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v2(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -5203,14 +5203,14 @@ spec("TurboSCXML public CMeta data model") {
         check_true(cflow_executor_serial_init(&executor));
         for (index = 0u; index < sizeof(invalid) / sizeof(invalid[0]);
              ++index) {
-            const scxml_cmeta_session_options_v2 data = {
-                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
+            const scxml_cmeta_session_options_v5 data = {
+                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
                 .struct_size = sizeof(data),
                 .initial_state = &initial,
                 .environment_overrides = invalid[index].rows,
                 .environment_override_count = invalid[index].count};
             check_equal(
-                scxml_session_init_cmeta_v2(&session, &config, &data),
+                scxml_session_init_cmeta_v5(&session, &config, &data),
                 CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
             check_null(session.impl);
         }
@@ -5244,8 +5244,8 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 1u,
             .completion_capacity = 1u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v2 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
             .environment_overrides = overrides,
@@ -5253,7 +5253,7 @@ spec("TurboSCXML public CMeta data model") {
 
         check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v2(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -5285,8 +5285,8 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 1u,
             .completion_capacity = 1u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v2 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial,
             .environment_overrides = overrides,
@@ -5294,7 +5294,7 @@ spec("TurboSCXML public CMeta data model") {
 
         check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v2(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         check_null(session.impl);
         cflow_executor_destroy(&executor);
@@ -5344,61 +5344,6 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
         check_true(scxml_program_requirements(&program, &requirements));
         check_true((requirements & SCXML_REQUIREMENT_DATA_RESOURCE) != 0u);
-        check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
-                    CFLOW_STATECHART_INSTANCE_OK);
-        check_true(cflow_executor_wait_idle(&executor));
-        check_true(scxml_session_get_stats(&session, &stats));
-        check_true(stats.done);
-        check_false(stats.errored);
-        check_equal(probe.open_calls, (size_t)1u);
-        check_equal(probe.close_calls, (size_t)1u);
-        check_equal(scxml_session_destroy(&session),
-                    CFLOW_STATECHART_INSTANCE_OK);
-        cflow_executor_destroy(&executor);
-        scxml_program_destroy(&program);
-    }
-
-    it("loads early data src from raw JSON through DataBind") {
-        static const char source[] =
-            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
-            "datamodel='cmeta' binding='early' initial='active'>"
-            "<datamodel><data id='count' src='mem:count'/></datamodel>"
-            "<state id='active'><transition cond='count == 7' "
-            "target='done'/><transition target='failed'/></state>"
-            "<final id='done'/><state id='failed'/></scxml>";
-        const scxml_public_data initial = {
-            false, 0, SCXML_PUBLIC_SOURCE_GOOD};
-        raw_data_resource_probe probe = {
-            .data = "7",
-            .size = sizeof("7") - 1u,
-            .format = DATA_BIND_FORMAT_JSON};
-        scxml_program program = {0};
-        scxml_diagnostic diagnostic = {0};
-        scxml_session session = {0};
-        cflow_executor executor = {0};
-        cflow_statechart_instance_stats stats = {0};
-        const scxml_session_config config = {
-            .program = &program,
-            .executor = &executor,
-            .external_event_capacity = 1u,
-            .internal_event_capacity = 1u,
-            .completion_capacity = 1u,
-            .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v5 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
-            .struct_size = sizeof(data),
-            .initial_state = &initial,
-            .data_resources = &raw_data_resource_adapter,
-            .data_resource_user = &probe,
-            .data_bind_workspace_bytes = 16384u,
-            .max_data_depth = 8u,
-            .max_data_items = 64u,
-            .max_data_owned_bytes = 4096u,
-            .max_data_buffer_bytes = 1024u,
-            .max_data_resource_bytes = 1024u};
-
-        check_equal(compile_cmeta_v4(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
         check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
@@ -5854,10 +5799,10 @@ spec("TurboSCXML public CMeta data model") {
             .internal_event_capacity = 1u,
             .completion_capacity = 1u,
             .microstep_limit = 16u};
-        const scxml_cmeta_session_options_v1 v1 = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(v1), &initial};
-        const scxml_cmeta_session_options_v2 v2 = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V2,
+        const scxml_cmeta_session_options_v5 v1 = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(v1), &initial};
+        const scxml_cmeta_session_options_v5 v2 = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(v2),
             .initial_state = &initial,
             .environment_overrides = overrides,
@@ -5865,10 +5810,10 @@ spec("TurboSCXML public CMeta data model") {
 
         check_equal(compile_cmeta(source, &program, &diagnostic), SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &v1),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &v1),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         check_null(session.impl);
-        check_equal(scxml_session_init_cmeta_v2(&session, &config, &v2),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &v2),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -6192,13 +6137,13 @@ spec("TurboSCXML public CMeta data model") {
             .completion_capacity = 2u,
             .microstep_limit = 16u,
             .effect_capacity = 1u};
-        const scxml_cmeta_session_options_v1 data = {
-            SCXML_CMETA_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_cmeta_session_options_v5 data = {
+            SCXML_CMETA_SESSION_OPTIONS_ABI_V5, sizeof(data), &initial};
 
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "leave", 5u, &leave));
         check_true(scxml_program_event(
@@ -6338,15 +6283,15 @@ spec("TurboSCXML public CMeta data model") {
             .completion_capacity = 2u,
             .microstep_limit = 16u,
             .effect_capacity = 1u};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
 
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "leave", 5u, &leave));
         check_true(scxml_program_event(
@@ -6429,15 +6374,15 @@ spec("TurboSCXML public CMeta data model") {
             .completion_capacity = 2u,
             .microstep_limit = 16u,
             .effect_capacity = 1u};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
 
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(scxml_program_event(&program, "leave", 5u, &leave));
         check_true(scxml_program_event(
@@ -6590,18 +6535,18 @@ spec("TurboSCXML public CMeta data model") {
             .completion_capacity = 1u,
             .microstep_limit = 16u,
             .effect_capacity = 0u};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
 
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
         config.effect_capacity = 1u;
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
@@ -7072,12 +7017,12 @@ spec("TurboSCXML public CMeta data model") {
                 .completion_capacity = 2u,
                 .microstep_limit = 32u,
                 .effect_capacity = 2u};
-            const scxml_cmeta_session_options_v1 data = {
-                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
-                .struct_size = sizeof(scxml_cmeta_session_options_v1),
+            const scxml_cmeta_session_options_v5 data = {
+                .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
+                .struct_size = sizeof(scxml_cmeta_session_options_v5),
                 .initial_state = &initial};
             check_true(cflow_executor_serial_init(&executor));
-            check_equal(scxml_session_init_cmeta(&session, &config, &data),
+            check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                         CFLOW_STATECHART_INSTANCE_OK);
             check_true(cflow_executor_wait_idle(&executor));
             check_true(scxml_session_get_stats(&session, &stats));
@@ -7221,8 +7166,8 @@ spec("TurboSCXML public CMeta data model") {
             "</state></scxml>";
         const scxml_public_data initial = {
             true, 7, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_program program = {0};
@@ -7240,7 +7185,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_LIMIT_EXCEEDED);
         check_null(session.impl);
         cflow_executor_destroy(&executor);
@@ -7258,8 +7203,8 @@ spec("TurboSCXML public CMeta data model") {
             "</donedata></final></state></scxml>";
         const scxml_public_data initial = {
             true, 7, SCXML_PUBLIC_SOURCE_GOOD};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_program program = {0};
@@ -7277,7 +7222,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_LIMIT_EXCEEDED);
         check_null(session.impl);
         cflow_executor_destroy(&executor);
@@ -7362,8 +7307,8 @@ spec("TurboSCXML public CMeta data model") {
             "<final id='success'/><state id='failed'/></scxml>";
         const scxml_public_data initial = {
             false, 7, SCXML_PUBLIC_SOURCE_FAIL};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_program program = {0};
@@ -7391,7 +7336,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         copies = atomic_load_explicit(
             &public_data_copy_count, memory_order_relaxed);
@@ -7523,8 +7468,8 @@ spec("TurboSCXML public CMeta data model") {
             "<final id='success'/><state id='failed'/></scxml>";
         const scxml_public_data initial = {
             false, 7, SCXML_PUBLIC_SOURCE_FAIL};
-        const scxml_cmeta_session_options_v1 data = {
-            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        const scxml_cmeta_session_options_v5 data = {
+            .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
             .struct_size = sizeof(data),
             .initial_state = &initial};
         scxml_program program = {0};
@@ -7546,7 +7491,7 @@ spec("TurboSCXML public CMeta data model") {
         check_equal(compile_cmeta(source, &program, &diagnostic),
                     SCXML_OK);
         check_true(cflow_executor_serial_init(&executor));
-        check_equal(scxml_session_init_cmeta(&session, &config, &data),
+        check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_program_event(&program, "one", 3u, &one));

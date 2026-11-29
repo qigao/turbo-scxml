@@ -341,6 +341,16 @@ This profile integrates VoiceXML data-model behavior with CMeta while preserving
 
 **Salts CFlow provides the Statechart machine. TurboSCXML provides W3C SCXML semantics on top of it.**
 
+## Refactoring principles
+
+See [AGENTS.md](AGENTS.md) for the mandatory single-implementation/API,
+direct migration, fail-fast, production-boundary and behavior-based testing
+rules.
+
+CMeta Session initialization uses only `scxml_session_init_cmeta_v5()`,
+including ordinary initial state, environment overrides and raw DataBind
+resource acquisition. No earlier initialization aliases remain.
+
 ## ACE provider qualification
 
 `TurboSCXML::Component` uses `CMeta::ACE` for ServiceHost generation and scope
