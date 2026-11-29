@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* One global event$ binding plus name and three optional identity fields. */
+enum { CCXML_EVENT_PROPERTY_COUNT = 5u };
+
 typedef struct ccxml_quickjs_impl {
     ccxml_cmeta_datamodel state;
     const cmeta_data_desc *root;
@@ -107,8 +110,7 @@ static quickjs_sandbox_status prepare_context(
     if (status != QUICKJS_SANDBOX_OK) return status;
     if (!quickjs_cmeta_bridge_init(&bridge, &impl->runtime, impl->root,
         &impl->conversion)) return QUICKJS_SANDBOX_INVALID_ARGUMENT;
-    /* Reserve the event$ binding and its three fields in the common budget. */
-    bridge.properties = 4u;
+    bridge.properties = CCXML_EVENT_PROPERTY_COUNT;
     if (!quickjs_cmeta_import_root(&bridge, impl->object))
         return quickjs_sandbox_exception(&impl->runtime, NULL, 0u);
     context = impl->runtime.context;
@@ -119,7 +121,9 @@ static quickjs_sandbox_status prepare_context(
         set_event_field(context, current, "connectionid", event->connection_id,
             event->connection_id_size) &&
         set_event_field(context, current, "conferenceid", event->conference_id,
-            event->conference_id_size);
+            event->conference_id_size) &&
+        set_event_field(context, current, "dialogid", event->dialog_id,
+            event->dialog_id_size);
     if (ok) {
         ok = JS_DefinePropertyValueStr(context, global, "event$", current,
             JS_PROP_ENUMERABLE) >= 0;
@@ -147,6 +151,8 @@ static scxml_adapter_status evaluate_expression(
         !event_view_valid(event->connection_id, event->connection_id_size,
             impl->conversion.max_string_bytes) ||
         !event_view_valid(event->conference_id, event->conference_id_size,
+            impl->conversion.max_string_bytes) ||
+        !event_view_valid(event->dialog_id, event->dialog_id_size,
             impl->conversion.max_string_bytes)) return SCXML_ADAPTER_INVALID_CONTRACT;
     owns_deadline = quickjs_sandbox_deadline_begin(&impl->runtime,
         impl->runtime.options.max_eval_milliseconds);
@@ -316,7 +322,7 @@ ccxml_status ccxml_quickjs_datamodel_init(ccxml_quickjs_datamodel *datamodel,
         .max_string_bytes = config->state_config.max_string_bytes};
     if (!quickjs_sandbox_limits_valid(&limits) ||
         !quickjs_cmeta_schema_supported(config->state_config.root,
-            &conversion, 4u)) return CCXML_INVALID_ARGUMENT;
+            &conversion, CCXML_EVENT_PROPERTY_COUNT)) return CCXML_INVALID_ARGUMENT;
     if (config->state_config.root->storage_type->size > config->max_snapshot_bytes)
         return CCXML_LIMIT_EXCEEDED;
     shape = config->state_config.root->shape;

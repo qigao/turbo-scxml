@@ -62,7 +62,9 @@ ccxml_status ccxml_compile(
 
 void ccxml_program_destroy(ccxml_program *program);
 
-/** Borrowed event fields valid only for one synchronous dispatch call. */
+/** Borrowed event fields valid only for one synchronous dispatch call.
+ * Dialog identity is independent of connection and conference identity.
+ * An absent optional ID has zero size; a nonempty ID is a NUL-free view. */
 typedef struct ccxml_event {
     const char *name;
     size_t name_size;
@@ -70,6 +72,8 @@ typedef struct ccxml_event {
     size_t connection_id_size;
     const char *conference_id;
     size_t conference_id_size;
+    const char *dialog_id;
+    size_t dialog_id_size;
 } ccxml_event;
 
 typedef struct ccxml_string_view {

@@ -428,7 +428,10 @@ spec("CCXML QuickJS-NG expression adapter") {
     }
 
     it("evaluates JavaScript concatenation against current state and event fields") {
-        static const char source[] = "id + '/' + (count + 1) + '/' + event$.connectionid + '.vxml'";
+        static const char source[] = "id + '/' + (count + 1) + '/' + event$.connectionid + '/' + event$.dialogid + '.vxml'";
+        ccxml_event correlated = event;
+        correlated.dialog_id = "dlg-1";
+        correlated.dialog_id_size = sizeof("dlg-1") - 1u;
         ccxml_string_view value = {0};
         config.struct_size = sizeof(config) + 1u;
         check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_INVALID_ARGUMENT);
@@ -438,9 +441,9 @@ spec("CCXML QuickJS-NG expression adapter") {
         check_equal(adapter->compile_string_expression(&owner, source, sizeof(source)-1u,
             &expression, &error), SCXML_ADAPTER_ACCEPTED);
         state.count = 8;
-        check_equal(adapter->evaluate_string_expression(&owner, &expression, &event,
+        check_equal(adapter->evaluate_string_expression(&owner, &expression, &correlated,
             &value, &error), SCXML_ADAPTER_ACCEPTED);
-        check_equal(value.data, "old/9/call-7.vxml");
+        check_equal(value.data, "old/9/call-7/dlg-1.vxml");
         check_equal(value.size, strlen(value.data));
     }
 
@@ -550,7 +553,7 @@ spec("CCXML QuickJS-NG expression adapter") {
 
     it("exposes absent event IDs as undefined and rejects invalid byte views") {
         static const char source[] =
-            "event$.connectionid === undefined && event$.conferenceid === undefined";
+            "event$.connectionid === undefined && event$.conferenceid === undefined && event$.dialogid === undefined";
         ccxml_event current = {.name = "go", .name_size = 2u};
         bool value = false;
         check_equal(ccxml_quickjs_datamodel_init(&owner, &config), CCXML_OK);
@@ -562,6 +565,19 @@ spec("CCXML QuickJS-NG expression adapter") {
         current.connection_id_size = 1u;
         check_equal(adapter->evaluate_condition(&owner, &condition, &current,
             &value, &error), SCXML_ADAPTER_INVALID_CONTRACT);
+        check_false(value);
+        current.connection_id_size = 0u;
+        current.dialog_id_size = 1u;
+        check_equal(adapter->evaluate_condition(&owner, &condition, &current,
+            &value, &error), SCXML_ADAPTER_INVALID_CONTRACT);
+        current.dialog_id = "a\0b";
+        current.dialog_id_size = 3u;
+        check_equal(adapter->evaluate_condition(&owner, &condition, &current,
+            &value, &error), SCXML_ADAPTER_INVALID_CONTRACT);
+        current.dialog_id = "d";
+        current.dialog_id_size = 1u;
+        check_equal(adapter->evaluate_condition(&owner, &condition, &current,
+            &value, &error), SCXML_ADAPTER_ACCEPTED);
         check_false(value);
     }
 

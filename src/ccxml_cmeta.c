@@ -562,7 +562,8 @@ scxml_adapter_status ccxml_cmeta_compile_condition_with_scope(
         ? (const ccxml_cmeta_datamodel_impl *)datamodel->impl : NULL;
     ccxml_cmeta_condition *condition;
     const scxml_expr_compile_policy policy = {
-        .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME};
+        .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME |
+            CCXML_EXPR_SYSTEM_EVENT_IDS};
     scxml_expr_limits limits;
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status status;
@@ -696,6 +697,16 @@ bool ccxml_cmeta_datamodel_state(void *user, void **out_state) {
     return true;
 }
 
+static scxml_expr_system_values ccxml_expression_event(
+    const ccxml_event *event, scxml_scope_view *scope) {
+    return (scxml_expr_system_values){
+        .event_name = {event->name, event->name_size},
+        .ccxml_connection_id = {event->connection_id, event->connection_id_size},
+        .ccxml_conference_id = {event->conference_id, event->conference_id_size},
+        .ccxml_dialog_id = {event->dialog_id, event->dialog_id_size},
+        .supplemental = scope};
+}
+
 scxml_adapter_status ccxml_cmeta_evaluate_condition_with_scope(
     void *user, const ccxml_condition *condition,
     const ccxml_event *event, scxml_scope_view *scope, bool *out_value,
@@ -715,9 +726,7 @@ scxml_adapter_status ccxml_cmeta_evaluate_condition_with_scope(
         set_error(out_error, "invalid CCXML CMeta condition evaluation");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
-    system_values.event_name = (scxml_expr_string_view){
-        .data = event->name, .size = event->name_size};
-    system_values.supplemental = scope;
+    system_values = ccxml_expression_event(event, scope);
     status = scxml_expr_evaluate_with_system(
         &compiled->program, impl->state, no_active_state, NULL,
         &system_values, out_value, &diagnostic);
@@ -756,7 +765,8 @@ scxml_adapter_status ccxml_cmeta_compile_string_expression_with_scope(
         ? (const ccxml_cmeta_datamodel_impl *)datamodel->impl : NULL;
     ccxml_cmeta_string_expression *expression;
     const scxml_expr_compile_policy policy = {
-        .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME};
+        .allowed_system_operands = SCXML_EXPR_SYSTEM_EVENT_NAME |
+            CCXML_EXPR_SYSTEM_EVENT_IDS};
     scxml_expr_limits limits;
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status status;
@@ -822,9 +832,7 @@ scxml_adapter_status ccxml_cmeta_evaluate_string_expression_with_scope(
         set_error(out_error, "invalid CCXML CMeta string expression evaluation");
         return SCXML_ADAPTER_INVALID_CONTRACT;
     }
-    system_values.event_name = (scxml_expr_string_view){
-        .data = event->name, .size = event->name_size};
-    system_values.supplemental = scope;
+    system_values = ccxml_expression_event(event, scope);
     status = scxml_expr_evaluate_value_with_system(
         &compiled->program, impl->state, no_active_state, NULL,
         &system_values, &value, &diagnostic);
