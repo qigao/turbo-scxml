@@ -12,7 +12,7 @@ selected field / collect generation G
     +-- prompt commit  -> one media generation in flight
     |
     +-- completion producer
-    |      -> try_complete({G, outcome})
+    |      -> try_complete({G, outcome, failure, optional elapsed})
     |      -> one fixed mailbox slot
     |
     +-- single-owner run_ready()
@@ -32,7 +32,7 @@ The prompt completion mailbox is fixed-capacity and generation scoped.
 - `FULL`: another completion is being written or is already ready;
 - `CLOSED`: the Session no longer accepts producers;
 - `STALE`: the generation is no longer active;
-- `INVALID_ARGUMENT`: malformed completion ABI/outcome.
+- `INVALID_ARGUMENT`: malformed exact ABI, outcome, failure or timing.
 
 No provider-borrowed memory is retained.
 

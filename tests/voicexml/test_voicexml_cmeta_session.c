@@ -2100,8 +2100,8 @@ spec("VoiceXML CMeta aggregate owner progress") {
         const vxml_cmeta_collect_completion_v1 result = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(result),
             .generation = collect.generation, .data = &cmeta_data_int, .value = &value};
-        const vxml_cmeta_prompt_media_completion_v1 playback = {
-            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1, .struct_size = sizeof(playback),
+        const vxml_cmeta_prompt_media_completion_v3 playback = {
+            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3, .struct_size = sizeof(playback),
             .generation = media.generation, .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
         check_equal(vxml_session_cmeta_collect_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_prompt_media_try_complete(&session, &playback), VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED);
@@ -5900,11 +5900,11 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_prompt_media_batch_request_v1 batch = {0};
         vxml_cmeta_prompt_mark_view_v1 mark = {0};
-        vxml_cmeta_prompt_media_completion_v1 completion = {
+        vxml_cmeta_prompt_media_completion_v3 completion = {
             .abi_version =
-                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
+                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
             .struct_size =
-                sizeof(vxml_cmeta_prompt_media_completion_v1),
+                sizeof(vxml_cmeta_prompt_media_completion_v3),
             .outcome =
                 VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
         vxml_cmeta_prompt_media_outcome outcome = 0;
@@ -6190,11 +6190,11 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_prompt_media_batch_request_v1 media_request = {0};
-        vxml_cmeta_prompt_media_completion_v1 completion = {
+        vxml_cmeta_prompt_media_completion_v3 completion = {
             .abi_version =
-                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
+                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
             .struct_size =
-                sizeof(vxml_cmeta_prompt_media_completion_v1),
+                sizeof(vxml_cmeta_prompt_media_completion_v3),
             .outcome =
                 VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
 
@@ -6290,11 +6290,11 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 collect_request = {0};
         vxml_cmeta_prompt_media_batch_request_v1 media_request = {0};
-        vxml_cmeta_prompt_media_completion_v1 completion = {
+        vxml_cmeta_prompt_media_completion_v3 completion = {
             .abi_version =
-                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
+                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
             .struct_size =
-                sizeof(vxml_cmeta_prompt_media_completion_v1),
+                sizeof(vxml_cmeta_prompt_media_completion_v3),
             .outcome =
                 VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
         vxml_cmeta_prompt_media_outcome outcome = 0;
@@ -6379,11 +6379,11 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_prompt_media_batch_request_v1 request = {0};
-        vxml_cmeta_prompt_media_completion_v1 completion = {
+        vxml_cmeta_prompt_media_completion_v3 completion = {
             .abi_version =
-                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
+                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
             .struct_size =
-                sizeof(vxml_cmeta_prompt_media_completion_v1),
+                sizeof(vxml_cmeta_prompt_media_completion_v3),
             .outcome =
                 VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
         vxml_cmeta_prompt_media_outcome outcome = 0;
@@ -6512,7 +6512,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("maps exact and historical FAILED prompt completions to scoped Events") {
+    it("maps explicit FAILED prompt completions to scoped Events") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><field name='value'>"
@@ -6527,25 +6527,11 @@ spec("VoiceXML CMeta session execution") {
             "</field></form></vxml>";
         static const struct {
             vxml_cmeta_prompt_media_failure failure;
-            size_t struct_size;
             int expected_other;
         } cases[] = {
-            {
-                VXML_CMETA_PROMPT_MEDIA_FAILURE_BADFETCH,
-                sizeof(vxml_cmeta_prompt_media_completion_v1), 1
-            },
-            {
-                VXML_CMETA_PROMPT_MEDIA_FAILURE_UNSUPPORTED_FORMAT,
-                sizeof(vxml_cmeta_prompt_media_completion_v1), 2
-            },
-            {
-                VXML_CMETA_PROMPT_MEDIA_FAILURE_NORESOURCE,
-                sizeof(vxml_cmeta_prompt_media_completion_v1), 3
-            },
-            {
-                VXML_CMETA_PROMPT_MEDIA_FAILURE_BADFETCH,
-                offsetof(vxml_cmeta_prompt_media_completion_v1, failure), 3
-            }
+            {VXML_CMETA_PROMPT_MEDIA_FAILURE_BADFETCH, 1},
+            {VXML_CMETA_PROMPT_MEDIA_FAILURE_UNSUPPORTED_FORMAT, 2},
+            {VXML_CMETA_PROMPT_MEDIA_FAILURE_NORESOURCE, 3}
         };
         const vxml_cmeta_name_view undefined[] = {
             {"value", sizeof("value") - 1u}};
@@ -6577,10 +6563,10 @@ spec("VoiceXML CMeta session execution") {
                     &root, &collect_adapter, &collect_probe);
             vxml_session session = {0};
             vxml_cmeta_prompt_media_batch_request_v1 request = {0};
-            vxml_cmeta_prompt_media_completion_v1 completion = {
+            vxml_cmeta_prompt_media_completion_v3 completion = {
                 .abi_version =
-                    VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
-                .struct_size = cases[index].struct_size,
+                    VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
+                .struct_size = sizeof(completion),
                 .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_FAILED,
                 .failure = cases[index].failure};
             vxml_cmeta_prompt_media_outcome outcome = 0;
@@ -6606,6 +6592,21 @@ spec("VoiceXML CMeta session execution") {
                         VXML_OK);
 
             completion.generation = request.generation;
+            /* Invalid completions must not claim the active mailbox. */
+            completion.failure = VXML_CMETA_PROMPT_MEDIA_FAILURE_NONE;
+            check_equal(vxml_session_cmeta_prompt_media_try_complete(
+                            &session, &completion),
+                        VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT);
+            completion.failure = cases[index].failure;
+            completion.struct_size = sizeof(completion) - 1u;
+            check_equal(vxml_session_cmeta_prompt_media_try_complete(
+                            &session, &completion),
+                        VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT);
+            completion.struct_size = sizeof(completion) + 1u;
+            check_equal(vxml_session_cmeta_prompt_media_try_complete(
+                            &session, &completion),
+                        VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT);
+            completion.struct_size = sizeof(completion);
             check_equal(vxml_session_cmeta_prompt_media_try_complete(
                             &session, &completion),
                         VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED);
@@ -6662,11 +6663,11 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_prompt_media_batch_request_v1 request = {0};
-        vxml_cmeta_prompt_media_completion_v1 completion = {
+        vxml_cmeta_prompt_media_completion_v3 completion = {
             .abi_version =
-                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
+                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
             .struct_size =
-                sizeof(vxml_cmeta_prompt_media_completion_v1),
+                sizeof(vxml_cmeta_prompt_media_completion_v3),
             .outcome =
                 VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
 
@@ -14601,11 +14602,11 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_prompt_mark_view_v1 mark = {0};
         vxml_cmeta_prompt_media_batch_request_v1 immutable_batch = {0};
-        vxml_cmeta_prompt_media_completion_v1 completion = {
+        vxml_cmeta_prompt_media_completion_v3 completion = {
             .abi_version =
-                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
+                VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
             .struct_size =
-                sizeof(vxml_cmeta_prompt_media_completion_v1),
+                sizeof(vxml_cmeta_prompt_media_completion_v3),
             .outcome =
                 VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
         vxml_cmeta_prompt_media_outcome outcome = 0;
@@ -16235,9 +16236,10 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_prompt_mark_progress_v2 progress = {
             .abi_version = VXML_CMETA_PROMPT_MARK_PROGRESS_ABI_V2,
             .struct_size = sizeof(vxml_cmeta_prompt_mark_progress_v2)};
-        vxml_cmeta_prompt_media_completion_v2 media_completion = {
-            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_prompt_media_completion_v2),
+        vxml_cmeta_prompt_media_completion_v3 media_completion = {
+            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_prompt_media_completion_v3),
+            .has_playback_elapsed = true,
             .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED,
             .failure = VXML_CMETA_PROMPT_MEDIA_FAILURE_NONE};
         vxml_cmeta_collect_request_v2 collect_request = {0};
@@ -16288,13 +16290,13 @@ spec("VoiceXML CMeta session execution") {
         media_completion.generation = media_probe.generation;
         media_completion.playback_elapsed_ms = UINT64_C(90);
         check_equal(
-            vxml_session_cmeta_prompt_media_try_complete_v2(
+            vxml_session_cmeta_prompt_media_try_complete(
                 &session, &media_completion),
             VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT);
         media_completion.playback_elapsed_ms = UINT64_C(145);
         media_probe.active = false;
         check_equal(
-            vxml_session_cmeta_prompt_media_try_complete_v2(
+            vxml_session_cmeta_prompt_media_try_complete(
                 &session, &media_completion),
             VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED);
         check_equal(
@@ -16390,7 +16392,7 @@ spec("VoiceXML CMeta session execution") {
         media_completion.playback_elapsed_ms = UINT64_C(20);
         media_probe.active = false;
         check_equal(
-            vxml_session_cmeta_prompt_media_try_complete_v2(
+            vxml_session_cmeta_prompt_media_try_complete(
                 &session, &media_completion),
             VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED);
         progressed = false;
@@ -16607,7 +16609,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("does not fabricate mark timing from V1 terminal observations") {
+    it("does not fabricate mark timing when terminal timing is absent") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><field name='value'>"
@@ -16639,9 +16641,9 @@ spec("VoiceXML CMeta session execution") {
             .abi_version = VXML_CMETA_PROMPT_MARK_PROGRESS_ABI_V2,
             .struct_size = sizeof(vxml_cmeta_prompt_mark_progress_v2),
             .playback_elapsed_ms = UINT64_C(100)};
-        vxml_cmeta_prompt_media_completion_v1 completion = {
-            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_prompt_media_completion_v1),
+        vxml_cmeta_prompt_media_completion_v3 completion = {
+            .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_prompt_media_completion_v3),
             .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
         vxml_cmeta_prompt_media_outcome outcome = 0;
         vxml_cmeta_value_view value_view = {0};
@@ -16673,6 +16675,11 @@ spec("VoiceXML CMeta session execution") {
                 &session, &progress),
             VXML_CMETA_PROMPT_MARK_ACCEPTED);
         completion.generation = media_probe.generation;
+        completion.playback_elapsed_ms = UINT64_C(100);
+        check_equal(
+            vxml_session_cmeta_prompt_media_try_complete(&session, &completion),
+            VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT);
+        completion.playback_elapsed_ms = UINT64_C(0);
         media_probe.active = false;
         check_equal(
             vxml_session_cmeta_prompt_media_try_complete(

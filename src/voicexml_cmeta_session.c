@@ -14143,14 +14143,19 @@ vxml_status vxml_session_cmeta_prompt_media_discard(
     return VXML_OK;
 }
 
-static vxml_cmeta_prompt_media_ingress_result
-prompt_media_try_complete_impl(
+vxml_cmeta_prompt_media_ingress_result
+vxml_session_cmeta_prompt_media_try_complete(
     vxml_session *session,
-    uint64_t generation_value,
-    vxml_cmeta_prompt_media_outcome outcome,
-    vxml_cmeta_prompt_media_failure failure,
-    bool timing_valid,
-    uint64_t playback_elapsed_ms) {
+    const vxml_cmeta_prompt_media_completion_v3 *completion) {
+    if (session == NULL || completion == NULL ||
+        completion->abi_version != VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3 ||
+        completion->struct_size != sizeof(*completion))
+        return VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
+    const uint64_t generation_value = completion->generation;
+    const vxml_cmeta_prompt_media_outcome outcome = completion->outcome;
+    const vxml_cmeta_prompt_media_failure failure = completion->failure;
+    const bool timing_valid = completion->has_playback_elapsed;
+    const uint64_t playback_elapsed_ms = completion->playback_elapsed_ms;
     vxml_session_impl *impl;
     vxml_cmeta_session_data *profile;
     vxml_cmeta_prompt_media_mailbox *mailbox;
@@ -14158,13 +14163,12 @@ prompt_media_try_complete_impl(
     unsigned expected;
     uint64_t generation;
 
-    if (session == NULL || generation_value == 0u ||
+    if (generation_value == 0u ||
+        (!timing_valid && playback_elapsed_ms != UINT64_C(0)) ||
         (outcome != VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED &&
          outcome != VXML_CMETA_PROMPT_MEDIA_OUTCOME_FAILED))
         return VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
     if (outcome == VXML_CMETA_PROMPT_MEDIA_OUTCOME_FAILED) {
-        if (failure == VXML_CMETA_PROMPT_MEDIA_FAILURE_NONE)
-            failure = VXML_CMETA_PROMPT_MEDIA_FAILURE_NORESOURCE;
         if (failure != VXML_CMETA_PROMPT_MEDIA_FAILURE_BADFETCH &&
             failure != VXML_CMETA_PROMPT_MEDIA_FAILURE_UNSUPPORTED_FORMAT &&
             failure != VXML_CMETA_PROMPT_MEDIA_FAILURE_NORESOURCE)
@@ -14259,46 +14263,6 @@ prompt_media_try_complete_impl(
         return VXML_CMETA_PROMPT_MEDIA_INGRESS_FULL;
     }
     return VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED;
-}
-
-vxml_cmeta_prompt_media_ingress_result
-vxml_session_cmeta_prompt_media_try_complete(
-    vxml_session *session,
-    const vxml_cmeta_prompt_media_completion_v1 *completion) {
-    vxml_cmeta_prompt_media_failure failure =
-        VXML_CMETA_PROMPT_MEDIA_FAILURE_NONE;
-    const size_t completion_prefix =
-        offsetof(vxml_cmeta_prompt_media_completion_v1, outcome) +
-        sizeof(completion->outcome);
-    const size_t failure_tail =
-        offsetof(vxml_cmeta_prompt_media_completion_v1, failure) +
-        sizeof(completion->failure);
-    if (session == NULL || completion == NULL ||
-        completion->abi_version !=
-            VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1 ||
-        completion->struct_size < completion_prefix)
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
-    if (completion->struct_size >= failure_tail)
-        failure = completion->failure;
-    return prompt_media_try_complete_impl(
-        session, completion->generation,
-        completion->outcome, failure,
-        false, UINT64_C(0));
-}
-
-vxml_cmeta_prompt_media_ingress_result
-vxml_session_cmeta_prompt_media_try_complete_v2(
-    vxml_session *session,
-    const vxml_cmeta_prompt_media_completion_v2 *completion) {
-    if (session == NULL || completion == NULL ||
-        completion->abi_version !=
-            VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V2 ||
-        completion->struct_size < sizeof(*completion))
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
-    return prompt_media_try_complete_impl(
-        session, completion->generation,
-        completion->outcome, completion->failure,
-        true, completion->playback_elapsed_ms);
 }
 
 static vxml_status prompt_media_last_mark_name_view(

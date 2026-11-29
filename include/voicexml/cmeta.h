@@ -926,28 +926,21 @@ typedef enum vxml_cmeta_prompt_media_ingress_result {
     VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT
 } vxml_cmeta_prompt_media_ingress_result;
 
-typedef struct vxml_cmeta_prompt_media_completion_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    uint64_t generation;
-    vxml_cmeta_prompt_media_outcome outcome;
-
-    /* Optional append-only terminal failure classification. */
-    vxml_cmeta_prompt_media_failure failure;
-} vxml_cmeta_prompt_media_completion_v1;
-
-#define VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V1 1u
-
-typedef struct vxml_cmeta_prompt_media_completion_v2 {
+/* Exact terminal record. Failure is explicit; an absent playback timeline
+ * has has_playback_elapsed=false and playback_elapsed_ms=0.
+ * A present timeline may legitimately report zero milliseconds.
+ */
+typedef struct vxml_cmeta_prompt_media_completion_v3 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t generation;
     vxml_cmeta_prompt_media_outcome outcome;
     vxml_cmeta_prompt_media_failure failure;
+    bool has_playback_elapsed;
     uint64_t playback_elapsed_ms;
-} vxml_cmeta_prompt_media_completion_v2;
+} vxml_cmeta_prompt_media_completion_v3;
 
-#define VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V2 2u
+#define VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3 3u
 
 typedef struct vxml_cmeta_prompt_barge_v2 {
     uint32_t abi_version;
@@ -1339,24 +1332,17 @@ vxml_status vxml_session_cmeta_prompt_media_commit(vxml_session *session);
 vxml_status vxml_session_cmeta_prompt_media_discard(vxml_session *session);
 
 /**
- * MPSC admission of one generation-scoped prompt playback completion.
+ * MPSC admission of one exact generation-scoped prompt playback completion.
  *
- * The record contains no borrowed provider data. The Session must outlive
- * concurrent producers; stop producers before close/destroy.
+ * No borrowed provider data. FAILED requires a specific failure classification;
+ * COMPLETED requires NONE. Optional playback timing is explicit and is
+ * consumed by run_ready(); TurboSCXML does not read a clock.
+ * Stop concurrent producers before close/destroy.
  */
 vxml_cmeta_prompt_media_ingress_result
 vxml_session_cmeta_prompt_media_try_complete(
     vxml_session *session,
-    const vxml_cmeta_prompt_media_completion_v1 *completion);
-
-/**
- * V2 terminal observation with provider playback-timeline milliseconds.
- * ACCEPTED timing is consumed by run_ready(); TurboSCXML does not read a clock.
- */
-vxml_cmeta_prompt_media_ingress_result
-vxml_session_cmeta_prompt_media_try_complete_v2(
-    vxml_session *session,
-    const vxml_cmeta_prompt_media_completion_v2 *completion);
+    const vxml_cmeta_prompt_media_completion_v3 *completion);
 
 /**
  * Single-owner progress point. Settles at most one ready playback completion.

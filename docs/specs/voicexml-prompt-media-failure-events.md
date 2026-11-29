@@ -41,7 +41,7 @@ failure path.
 
 ## Completion ABI
 
-`vxml_cmeta_prompt_media_completion_v1` appends one enum:
+The exact `vxml_cmeta_prompt_media_completion_v3` carries an explicit classification:
 
 ```c
 typedef enum vxml_cmeta_prompt_media_failure {
@@ -52,13 +52,13 @@ typedef enum vxml_cmeta_prompt_media_failure {
 } vxml_cmeta_prompt_media_failure;
 ```
 
-The V1 version number is unchanged. Ingress validates the historical prefix
-through `outcome`.
+Ingress requires the exact V3 ABI and structure size. FAILED must identify a
+specific failure; NONE is invalid for FAILED and required for COMPLETED.
+There is no default failure classification or prefix acceptance.
 
-For a historical FAILED completion with no failure tail, the deterministic
-compatibility mapping is `NORESOURCE`.
-
-A COMPLETED record must carry NONE when the tail is present.
+The same record carries an explicit optional playback timeline:
+`has_playback_elapsed=false` requires zero elapsed milliseconds; true
+admits a provider-reported value, including zero.
 
 ## Concurrency and lifetime
 
@@ -68,6 +68,8 @@ A COMPLETED record must carry NONE when the tail is present.
 generation
 outcome
 failure enum
+has_playback_elapsed
+playback_elapsed_ms
 ```
 
 It retains no provider pointer, message, URI, media bytes, or lease.
