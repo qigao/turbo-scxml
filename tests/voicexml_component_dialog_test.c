@@ -1,6 +1,9 @@
 #include <scxml/component.h>
 #include <voicexml/dialog_manager.h>
 #include <voicexml/component_resource.h>
+#ifdef VXML_COMPONENT_TEST_CMETA
+#include <voicexml/cmeta.h>
+#endif
 #ifdef VXML_COMPONENT_TEST_QUICKJS
 #include <voicexml/quickjs.h>
 #include <cmeta/data_reflect.h>
@@ -227,6 +230,82 @@ cmeta_reflect_value(voice_component_data_state,
     "test.voicexml.component.request-state",
     cmeta_field(int, value)
 );
+#endif
+
+#ifdef VXML_COMPONENT_TEST_CMETA
+typedef struct voice_dso_data_state { int value; } voice_dso_data_state;
+static const cmeta_type_identity dso_data_identity =
+    CMETA_TYPE_ID_ATOM_INIT("test.voicexml.component.dso.data.state");
+static const cmeta_type_traits dso_data_traits = {
+    .flags = CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY
+};
+static const cmeta_type_desc dso_data_type = {
+    .name = "voice_dso_data_state",
+    .size = sizeof(voice_dso_data_state), .align = _Alignof(voice_dso_data_state),
+    .kind = CMETA_T_OBJECT, .traits = &dso_data_traits, .identity = &dso_data_identity
+};
+static const cmeta_field_desc dso_data_layout_fields[] = {
+    {"value", "int", offsetof(voice_dso_data_state, value),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
+};
+static const cmeta_struct_desc dso_data_layout = {
+    .name = "voice_dso_data_state",
+    .size = sizeof(voice_dso_data_state), .align = _Alignof(voice_dso_data_state),
+    .fields = dso_data_layout_fields, .field_count = 1u
+};
+static const cmeta_data_field_desc dso_data_fields[] = {
+    {"test.voicexml.component.dso.data.value", "value",
+     offsetof(voice_dso_data_state, value), &cmeta_data_int}
+};
+static const cmeta_data_struct_shape dso_data_shape = {
+    .layout = &dso_data_layout, .fields = dso_data_fields, .field_count = 1u
+};
+static const cmeta_data_desc dso_data_desc = {
+    .struct_size = sizeof(cmeta_data_desc), .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .stable_id = "test.voicexml.component.dso.data",
+    .display_name = "VoiceXML DSO data state", .kind = CMETA_DATA_STRUCT,
+    .storage_type = &dso_data_type, .shape = &dso_data_shape
+};
+
+static vxml_cmeta_compile_options_v1 voice_dso_data_compile_options(void) {
+    return (vxml_cmeta_compile_options_v1){
+        .abi_version = VXML_CMETA_COMPILE_OPTIONS_ABI_V1,
+        .struct_size = sizeof(vxml_cmeta_compile_options_v1),
+        .root = &dso_data_desc,
+        .max_expression_bytes = 1024u,
+        .max_expression_instructions = 256u,
+        .max_expression_operands = 32u,
+        .max_expression_depth = 16u,
+        .max_path_depth = 8u,
+        .max_literal_bytes = 1024u,
+        .max_string_bytes = 1024u,
+        .max_scope_slots = 32u,
+        .max_scope_storage_bytes = 4096u,
+        .max_conditional_depth = 8u,
+        .max_external_data_resources = 4u,
+        .max_data_uri_bytes = 128u,
+        .max_data_bind_depth = 16u,
+        .max_data_bind_items = 128u,
+        .max_data_namelist_fields = 8u,
+        .max_data_request_value_bytes = 512u
+    };
+}
+
+static vxml_cmeta_session_options_v1 voice_dso_data_session_options(
+    const voice_dso_data_state *initial,
+    vxml_component_data_resource_provider *binding) {
+    return (vxml_cmeta_session_options_v1){
+        .abi_version = VXML_CMETA_SESSION_OPTIONS_ABI_V1,
+        .struct_size = sizeof(vxml_cmeta_session_options_v1),
+        .initial_root = initial,
+        .max_transaction_bytes = 4096u,
+        .max_execution_steps = 32u,
+        .data_resources = vxml_component_data_resource_provider_adapter(binding),
+        .data_resource_user = vxml_component_data_resource_provider_user(binding),
+        .max_data_bytes = 1024u,
+        .max_data_owned_bytes = 1024u
+    };
+}
 #endif
 
 static cmeta_status voice_component_project(
@@ -1590,6 +1669,161 @@ spec("VoiceXML/CCXML Component resource generation") {
                     SALTS_SERVICE_HOST_OK);
         check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
     }
+
+#ifdef VXML_COMPONENT_TEST_CMETA
+    it("retains a real CMeta data Session and resource lease across DSO generation replacement") {
+        static const char post_document[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<data name='value' src='component.json' method='post' namelist='value' "
+            "enctype='application/x-www-form-urlencoded' fetchtimeout='1s' "
+            "fetchhint='safe' maxage='3' maxstale='9'/>"
+            "<form><block><exit expr='value'/></block></form></vxml>";
+        static const char policy_document[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<data name='value' src='component.json' fetchtimeout='1s' "
+            "fetchhint='safe' maxage='3' maxstale='9'/>"
+            "<form><block><exit expr='value'/></block></form></vxml>";
+        static const char uri[] = "component.json";
+        const char *paths[] = {VOICE_RESOURCE_DSO_ONE, VOICE_RESOURCE_DSO_TWO};
+        const cmeta_plugin_registry_config registry_conf = {.capacity = 2u};
+        cmeta_plugin_registry registry = {0};
+        cmeta_plugin_ref plugins[2] = {{0}, {0}};
+        voice_generation generations[2] = {{0}, {0}};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_component_scope scopes[2] = {{0}, {0}};
+        vxml_component_data_resource_provider bindings[2] = {{0}, {0}};
+        vxml_program program = {0}, policy_program = {0};
+        vxml_session old_session = {0}, new_session = {0}, policy_session = {0};
+        vxml_cmeta_value_view value = {0};
+        vxml_cmeta_data_resource_v1 held = {0};
+        vxml_cmeta_data_request_v2 request = VXML_CMETA_DATA_REQUEST_V2_INIT;
+        const voice_dso_data_state initial = {7};
+        const vxml_cmeta_compile_options_v1 compile = voice_dso_data_compile_options();
+        const vxml_cmeta_data_resource_adapter_v1 *old_adapter;
+        vxml_cmeta_session_options_v1 options;
+        bool quiescent = false;
+
+        check_equal(cmeta_plugin_registry_init(&registry, &registry_conf), CMETA_PLUGIN_OK);
+        for (size_t i = 0u; i < 2u; ++i) {
+            check_equal(cmeta_plugin_registry_load(&registry, paths[i], &plugins[i]), CMETA_PLUGIN_OK);
+            check_equal(cmeta_plugin_registry_start(&registry, plugins[i]), CMETA_PLUGIN_OK);
+            check_equal(voice_dso_generation_build(
+                &generations[i], &registry, plugins[i], UINT64_C(81) + (uint64_t)i),
+                SALTS_SERVICE_HOST_OK);
+        }
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &generations[0].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(scxml_component_scope_acquire(&scopes[0], &runtime), SCXML_COMPONENT_OK);
+        check_equal(vxml_component_data_resource_provider_bind(
+            &bindings[0], &scopes[0], VOICE_DSO_COMPONENT, UINT64_C(0)), SCXML_COMPONENT_OK);
+        check_equal(voice_dso_marker(&scopes[0]), 100);
+
+        /* The V3 data declaration is evaluated at activation, not init.
+           The old real Session therefore borrows the binding before cutover. */
+        check_equal(vxml_compile_cmeta(post_document, sizeof(post_document) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        options = voice_dso_data_session_options(&initial, &bindings[0]);
+        check_equal(vxml_session_init_cmeta(&old_session, &program, &options), VXML_OK);
+        check_equal(voice_dso_marker(&scopes[0]), 100);
+
+        request.uri = uri;
+        request.uri_size = sizeof(uri) - 1u;
+        request.max_bytes = 3u;
+        request.has_timeout = true;
+        request.timeout_us = UINT64_C(1000000);
+        request.fetch_hint = VXML_CMETA_DATA_FETCH_HINT_SAFE;
+        request.has_max_age = true;
+        request.max_age_seconds = UINT64_C(3);
+        request.has_max_stale = true;
+        request.max_stale_seconds = UINT64_C(9);
+        old_adapter = vxml_component_data_resource_provider_adapter(&bindings[0]);
+        check_equal(old_adapter->open_v2(&bindings[0], &request, &held), VXML_OK);
+        check_equal(held.size, (size_t)3u);
+        check_equal(held.format, VXML_CMETA_DATA_JSON);
+        check_true(memcmp(held.data, "100", 3u) == 0);
+        check_equal(voice_dso_marker(&scopes[0]), 101);
+
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &generations[1].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_true(previous == &generations[0].generation);
+        check_equal(salts_service_host_generation_drain(&runtime, &generations[0].generation),
+                    SALTS_SERVICE_HOST_BUSY);
+        check_equal(cmeta_plugin_registry_unload(&registry, plugins[0]), CMETA_PLUGIN_BUSY);
+        check_equal(vxml_component_data_resource_provider_destroy(&bindings[0]),
+                    SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_scope_release(&scopes[0]), SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_scope_acquire(&scopes[1], &runtime), SCXML_COMPONENT_OK);
+        check_equal(vxml_component_data_resource_provider_bind(
+            &bindings[1], &scopes[1], VOICE_DSO_COMPONENT, UINT64_C(0)), SCXML_COMPONENT_OK);
+        check_equal(voice_dso_marker(&scopes[1]), 200);
+
+        options = voice_dso_data_session_options(&initial, &bindings[1]);
+        check_equal(vxml_session_init_cmeta(&new_session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&new_session), VXML_OK);
+        check_equal(vxml_session_cmeta_read(&new_session, "value", 5u, &value), VXML_OK);
+        check_equal(value.kind, VXML_CMETA_VALUE_SINT);
+        check_equal(value.data.sint, INT64_C(200));
+        check_equal(voice_dso_marker(&scopes[1]), 211);
+        check_equal(voice_dso_marker(&scopes[0]), 101);
+        check_true(memcmp(held.data, "100", 3u) == 0);
+
+        old_adapter->close(&bindings[0], &held);
+        check_null(held.lease);
+        check_equal(voice_dso_marker(&scopes[0]), 111);
+        check_equal(vxml_session_start(&old_session), VXML_OK);
+        check_equal(vxml_session_cmeta_read(&old_session, "value", 5u, &value), VXML_OK);
+        check_equal(value.kind, VXML_CMETA_VALUE_SINT);
+        check_equal(value.data.sint, INT64_C(100));
+        check_equal(voice_dso_marker(&scopes[0]), 122);
+        check_equal(voice_dso_marker(&scopes[1]), 211);
+        vxml_session_destroy(&old_session);
+        check_equal(vxml_component_data_resource_provider_destroy(&bindings[0]), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&scopes[0]), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generations[0].generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(cmeta_plugin_registry_request_stop(&registry, plugins[0]), CMETA_PLUGIN_OK);
+        check_equal(cmeta_plugin_registry_poll_quiescent(&registry, plugins[0], &quiescent),
+                    CMETA_PLUGIN_OK);
+        check_true(quiescent);
+        check_equal(cmeta_plugin_registry_unload(&registry, plugins[0]), CMETA_PLUGIN_OK);
+        plugins[0] = (cmeta_plugin_ref){0};
+
+        /* After genuine old DSO unload, the new provider still serves a real
+           V2 CMeta preloaded resource; no URI-only downgrade is permitted. */
+        vxml_session_destroy(&new_session);
+        check_equal(vxml_compile_cmeta(policy_document, sizeof(policy_document) - 1u,
+            NULL, &compile, &policy_program, NULL), VXML_OK);
+        options = voice_dso_data_session_options(&initial, &bindings[1]);
+        check_equal(vxml_session_init_cmeta(&policy_session, &policy_program, &options), VXML_OK);
+        check_equal(voice_dso_marker(&scopes[1]), 222);
+        check_equal(vxml_session_start(&policy_session), VXML_OK);
+        check_equal(vxml_session_cmeta_read(&policy_session, "value", 5u, &value), VXML_OK);
+        check_equal(value.kind, VXML_CMETA_VALUE_SINT);
+        check_equal(value.data.sint, INT64_C(200));
+        check_equal(voice_dso_marker(&scopes[1]), 222);
+        vxml_session_destroy(&policy_session);
+        vxml_program_destroy(&policy_program);
+        vxml_program_destroy(&program);
+
+        check_equal(vxml_component_data_resource_provider_destroy(&bindings[1]), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&scopes[1]), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_runtime_close(&runtime, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &generations[1].generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(runtime.attached_generations, (size_t)0u);
+        check_equal(runtime.active_scopes, (size_t)0u);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(cmeta_plugin_registry_request_stop(&registry, plugins[1]), CMETA_PLUGIN_OK);
+        quiescent = false;
+        check_equal(cmeta_plugin_registry_poll_quiescent(&registry, plugins[1], &quiescent),
+                    CMETA_PLUGIN_OK);
+        check_true(quiescent);
+        check_equal(cmeta_plugin_registry_unload(&registry, plugins[1]), CMETA_PLUGIN_OK);
+        check_equal(cmeta_plugin_registry_destroy(&registry), CMETA_PLUGIN_OK);
+    }
+#endif
 
     it("uses one independent bounded Host Actor for owner-affine DialogManager progress") {
         static const char source[] = "mem:voice-actor";

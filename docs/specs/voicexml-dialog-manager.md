@@ -165,6 +165,16 @@ fetch-audio, execution and request budgets. No extra cache or transport is
 introduced. Retire borrowers and close accepted leases before binding
 destruction and scope release.
 
+The existing native Component suite also includes a CMeta-enabled data
+Provider DSO witness. Two real modules expose the same reflected Interface
+but return different JSON values. An old Session is initialized before
+publication and activated afterwards; its independently held V2 lease
+prevents old generation drain and DSO unload. The new Session uses its own
+V3 POST provider, and after old retirement/unload a new V2 preload still
+works. Exact provider policy checks, generation-local counters and distinct
+native state values expose accidental downgrade or migration. This test
+does not imply a real HTTP transport or concurrent dispatch into one Session.
+
 ## Progress
 
 `run_ready()` performs the expensive/fallible work:

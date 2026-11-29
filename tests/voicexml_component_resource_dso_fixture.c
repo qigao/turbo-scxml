@@ -1,4 +1,5 @@
 #include <scxml/provider.h>
+#include <voicexml/provider.h>
 #include <cmeta/service_host_provider_abi.h>
 #include <cmeta/plugin_decl.h>
 
@@ -8,7 +9,8 @@
  * The caller borrows this provider only through its Component generation
  * Scope, and the dialog manager owns the document lease close ordering. */
 cmeta_component(VoiceComponentDsoFixture,
-    cmeta_provides(scxml_text_resource_provider));
+    cmeta_provides(scxml_text_resource_provider)
+    cmeta_provides(vxml_data_resource_provider));
 
 static int marker = VOICE_COMPONENT_DSO_MARKER;
 static bool document_open = false;
@@ -48,6 +50,83 @@ static void close_document(void *self, scxml_text_resource *resource) {
 CMETA_IMPLEMENTS(scxml_text_resource_provider, text_resource_impl, 0u,
     .open = open_document, .close = close_document);
 
+/* The raw JSON bytes reside in this DSO; distinct generations return
+ * distinct values. No shared executable-owned provider state is used. */
+#define VOICE_STRINGIFY_INNER(x) #x
+#define VOICE_STRINGIFY(x) VOICE_STRINGIFY_INNER(x)
+static const char data_value[] = VOICE_STRINGIFY(VOICE_COMPONENT_DSO_MARKER);
+static const char data_uri[] = "component.json";
+static bool data_open = false;
+
+static vxml_status open_data(
+    void *self, const char *uri, size_t uri_size, size_t max_bytes,
+    vxml_cmeta_data_resource_v1 *out) {
+    if (self != &marker || uri == NULL || out == NULL ||
+        uri_size != sizeof(data_uri) - 1u ||
+        memcmp(uri, data_uri, uri_size) != 0 || data_open)
+        return VXML_INVALID_ARGUMENT;
+    if (sizeof(data_value) - 1u > max_bytes)
+        return VXML_LIMIT_EXCEEDED;
+    data_open = true;
+    ++marker;
+    *out = (vxml_cmeta_data_resource_v1){
+        .data = data_value, .size = sizeof(data_value) - 1u,
+        .format = VXML_CMETA_DATA_JSON, .lease = self
+    };
+    return VXML_OK;
+}
+
+static void close_data(void *self, vxml_cmeta_data_resource_v1 *resource) {
+    if (self != &marker || resource == NULL ||
+        resource->lease != self || !data_open)
+        return;
+    data_open = false;
+    marker += 10;
+    *resource = (vxml_cmeta_data_resource_v1){0};
+}
+
+static vxml_status open_data_v2(
+    void *self, const vxml_cmeta_data_request_v2 *request,
+    vxml_cmeta_data_resource_v1 *out) {
+    if (request == NULL ||
+        request->abi_version != VXML_CMETA_DATA_REQUEST_ABI_V2 ||
+        request->struct_size < sizeof(*request) ||
+        !request->has_timeout || request->timeout_us != UINT64_C(1000000) ||
+        request->fetch_hint != VXML_CMETA_DATA_FETCH_HINT_SAFE ||
+        !request->has_max_age || request->max_age_seconds != UINT64_C(3) ||
+        !request->has_max_stale || request->max_stale_seconds != UINT64_C(9))
+        return VXML_UNSUPPORTED_FEATURE;
+    return open_data(
+        self, request->uri, request->uri_size, request->max_bytes, out);
+}
+
+static vxml_status open_data_v3(
+    void *self, const vxml_cmeta_data_request_v3 *request,
+    vxml_cmeta_data_resource_v1 *out) {
+    if (request == NULL ||
+        request->abi_version != VXML_CMETA_DATA_REQUEST_ABI_V3 ||
+        request->struct_size < sizeof(*request) ||
+        request->method != VXML_SUBMIT_METHOD_POST ||
+        request->enctype != VXML_SUBMIT_ENCTYPE_URLENCODED ||
+        !request->has_timeout || request->timeout_us != UINT64_C(1000000) ||
+        request->fetch_hint != VXML_CMETA_DATA_FETCH_HINT_SAFE ||
+        !request->has_max_age || request->max_age_seconds != UINT64_C(3) ||
+        !request->has_max_stale || request->max_stale_seconds != UINT64_C(9) ||
+        request->field_count != 1u || request->fields == NULL ||
+        request->fields[0].name_size != 5u ||
+        request->fields[0].value_size != 1u ||
+        request->fields[0].name == NULL || request->fields[0].value == NULL ||
+        memcmp(request->fields[0].name, "value", 5u) != 0 ||
+        memcmp(request->fields[0].value, "7", 1u) != 0)
+        return VXML_UNSUPPORTED_FEATURE;
+    return open_data(
+        self, request->uri, request->uri_size, request->max_bytes, out);
+}
+
+CMETA_IMPLEMENTS(vxml_data_resource_provider, data_resource_impl, 0u,
+    .open = open_data, .close = close_data,
+    .open_v2 = open_data_v2, .open_v3 = open_data_v3);
+
 static cmeta_status project(
     void *context, const cmeta_object_ref *object,
     const cmeta_interface_desc *expected,
@@ -55,6 +134,14 @@ static cmeta_status project(
     (void)context;
     if (object == NULL || out == NULL)
         return CMETA_INVALID_ARGUMENT;
+    if (cmeta_interface_desc_equal(
+            expected, vxml_data_resource_provider_interface())) {
+        *out = (cmeta_interface_projection){
+            sizeof(*out), vxml_data_resource_provider_interface(),
+            object->object, &data_resource_impl_vtable
+        };
+        return CMETA_OK;
+    }
     if (!cmeta_interface_desc_equal(
             expected, scxml_text_resource_provider_interface()))
         return CMETA_TRAIT_MISSING;

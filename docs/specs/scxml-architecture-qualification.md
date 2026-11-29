@@ -160,6 +160,13 @@ capability rejection, admission limits, one open/close pair, BUSY teardown
 and subsequent real DialogManager progress. Qualification is pending CI for
 the implementing commit; the earlier DSO/Actor witnesses are unchanged.
 
+The VoiceXML data Resource Interface now has a dedicated native CMeta/DSO
+generation witness in `voicexml_component_dialog_test.c`, in addition to
+the earlier QuickJS request and static lease witnesses. The new candidate
+is qualified only once its existing Native SDK CI matrix passes. It does
+not claim exhaustive races, real HTTP fetch policy execution or a public
+Actor facade.
+
 The distinct Statechart Actor adoption study
 [#304](https://github.com/qigao/turbo-scxml/issues/304) remains deferred. It
 requires comparable throughput, latency, memory and shutdown measurements plus
