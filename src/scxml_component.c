@@ -381,3 +381,136 @@ scxml_component_status scxml_component_text_resource_provider_destroy(
     memset(provider, 0, sizeof(*provider));
     return SCXML_COMPONENT_OK;
 }
+
+static bool data_resource_binding_live(
+    const scxml_component_data_resource_provider *provider) {
+    return provider != NULL && provider->live &&
+           scope_live(provider->scope) &&
+           provider->scope->generation_id == provider->generation_id;
+}
+
+scxml_component_status scxml_component_data_resource_provider_bind(
+    scxml_component_data_resource_provider *provider,
+    scxml_component_scope *scope,
+    const char *component_id,
+    uint64_t required_capabilities) {
+    salts_configurator_service service = {0};
+    scxml_data_resource_provider interface_value =
+        scxml_data_resource_provider_bind(NULL, NULL);
+    salts_service_host_status status;
+    cmeta_status projection_status;
+
+    if (provider == NULL || provider->live ||
+        !scope_live(scope) ||
+        component_id == NULL || component_id[0] == '\0' ||
+        scope->binding_count == SIZE_MAX)
+        return SCXML_COMPONENT_INVALID_ARGUMENT;
+
+    status = salts_service_host_scope_find_service_from(
+        &scope->service_scope, component_id,
+        scxml_data_resource_provider_interface(), &service);
+    if (status != SALTS_SERVICE_HOST_OK)
+        return status == SALTS_SERVICE_HOST_CONFIGURATOR_ERROR
+            ? SCXML_COMPONENT_UNAVAILABLE
+            : component_status(status);
+
+    projection_status = scxml_data_resource_provider_borrow_from_object(
+        service.object, service.interfaces, &interface_value);
+    if (projection_status != CMETA_OK ||
+        !scxml_data_resource_provider_valid(&interface_value))
+        return SCXML_COMPONENT_UNAVAILABLE;
+    if (!scxml_data_resource_provider_has(
+            &interface_value, required_capabilities))
+        return SCXML_COMPONENT_CAPABILITY_MISMATCH;
+
+    memset(provider, 0, sizeof(*provider));
+    provider->provider = interface_value;
+    provider->scope = scope;
+    provider->generation_id = scope->generation_id;
+    provider->live = true;
+    ++scope->binding_count;
+    return SCXML_COMPONENT_OK;
+}
+
+static scxml_resource_status component_data_open(
+    void *user, const char *uri, size_t uri_size, size_t max_bytes,
+    scxml_data_resource_v2 *out) {
+    scxml_component_data_resource_provider *provider =
+        (scxml_component_data_resource_provider *)user;
+    scxml_resource_status status;
+
+    if (out != NULL) *out = (scxml_data_resource_v2){0};
+    if (!data_resource_binding_live(provider) || provider->active ||
+        uri == NULL || uri_size == 0u || out == NULL)
+        return SCXML_RESOURCE_FAILED;
+
+    status = scxml_data_resource_provider_open(
+        &provider->provider, uri, uri_size, max_bytes, &provider->resource);
+    if (status != SCXML_RESOURCE_OK) {
+        provider->resource = (scxml_data_resource_v2){0};
+        return status;
+    }
+
+    /* An accepted upstream lease must be settled even on invalid output.
+       The explicit format is preserved for the existing DataBind runtime. */
+    if (provider->resource.size > max_bytes ||
+        (provider->resource.size != 0u && provider->resource.data == NULL)) {
+        status = provider->resource.size > max_bytes
+            ? SCXML_RESOURCE_LIMIT_EXCEEDED : SCXML_RESOURCE_INVALID_DATA;
+        scxml_data_resource_provider_close(
+            &provider->provider, &provider->resource);
+        provider->resource = (scxml_data_resource_v2){0};
+        return status;
+    }
+
+    provider->active = true;
+    *out = (scxml_data_resource_v2){
+        .data = provider->resource.data,
+        .size = provider->resource.size,
+        .format = provider->resource.format,
+        .lease = provider
+    };
+    return SCXML_RESOURCE_OK;
+}
+
+static void component_data_close(void *user, scxml_data_resource_v2 *resource) {
+    scxml_component_data_resource_provider *provider =
+        (scxml_component_data_resource_provider *)user;
+    if (!data_resource_binding_live(provider) || !provider->active ||
+        resource == NULL || resource->lease != provider)
+        return;
+    scxml_data_resource_provider_close(
+        &provider->provider, &provider->resource);
+    provider->resource = (scxml_data_resource_v2){0};
+    provider->active = false;
+    *resource = (scxml_data_resource_v2){0};
+}
+
+static const scxml_data_resource_adapter_v2 COMPONENT_DATA_ADAPTER = {
+    .abi_version = SCXML_DATA_RESOURCE_ADAPTER_ABI_V2,
+    .struct_size = sizeof(scxml_data_resource_adapter_v2),
+    .open = component_data_open,
+    .close = component_data_close
+};
+
+const scxml_data_resource_adapter_v2 *scxml_component_data_resource_provider_adapter(
+    const scxml_component_data_resource_provider *provider) {
+    return data_resource_binding_live(provider) ? &COMPONENT_DATA_ADAPTER : NULL;
+}
+
+void *scxml_component_data_resource_provider_user(
+    scxml_component_data_resource_provider *provider) {
+    return data_resource_binding_live(provider) ? provider : NULL;
+}
+
+scxml_component_status scxml_component_data_resource_provider_destroy(
+    scxml_component_data_resource_provider *provider) {
+    if (!data_resource_binding_live(provider) ||
+        provider->scope->binding_count == 0u)
+        return SCXML_COMPONENT_INVALID_ARGUMENT;
+    if (provider->active)
+        return SCXML_COMPONENT_BUSY;
+    --provider->scope->binding_count;
+    memset(provider, 0, sizeof(*provider));
+    return SCXML_COMPONENT_OK;
+}

@@ -57,6 +57,21 @@ typedef struct scxml_component_text_resource_provider {
     bool active;
 } scxml_component_text_resource_provider;
 
+/**
+ * Address-stable binding of the canonical raw DataBind Resource Interface.
+ * One successful adapter open owns one upstream lease until adapter close.
+ * No parser, format inference or data model is owned by this binding.
+ * Zero-initialize before bind. Do not copy, move or use concurrently.
+ */
+typedef struct scxml_component_data_resource_provider {
+    scxml_component_scope *scope;
+    uint64_t generation_id;
+    scxml_data_resource_provider provider;
+    scxml_data_resource_v2 resource;
+    bool live;
+    bool active;
+} scxml_component_data_resource_provider;
+
 const char *scxml_component_status_string(scxml_component_status status);
 
 scxml_component_status scxml_component_scope_acquire(
@@ -122,6 +137,27 @@ scxml_component_status scxml_component_text_resource_provider_close(
 /** BUSY while a resource is open. The caller first retires every borrower. */
 scxml_component_status scxml_component_text_resource_provider_destroy(
     scxml_component_text_resource_provider *provider);
+
+scxml_component_status scxml_component_data_resource_provider_bind(
+    scxml_component_data_resource_provider *provider,
+    scxml_component_scope *scope,
+    const char *component_id,
+    uint64_t required_capabilities);
+
+/**
+ * Use the returned V2 adapter and binding user in CMeta Session options.
+ * A successful open returns a move-only lease; close it exactly once.
+ * Retire all borrowing Sessions before destroying the binding.
+ */
+const scxml_data_resource_adapter_v2 *scxml_component_data_resource_provider_adapter(
+    const scxml_component_data_resource_provider *provider);
+
+void *scxml_component_data_resource_provider_user(
+    scxml_component_data_resource_provider *provider);
+
+/** BUSY while a resource lease remains active. */
+scxml_component_status scxml_component_data_resource_provider_destroy(
+    scxml_component_data_resource_provider *provider);
 
 #ifdef __cplusplus
 }
