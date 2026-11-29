@@ -105,13 +105,9 @@ Only `TurboSCXML::VoiceXMLCMeta` carries the DataBind/CSerde closure required
 for typed external data. JSON/YAML/CSV/XML adapters are explicit static
 providers; there is no runtime format registry or fallback.
 
-## Compatibility
+## Options contract
 
-The existing V1 compile/session option records are append-only size-versioned
-records. Historical prefixes ending at `max_conditional_depth` and
-`max_execution_steps` remain valid for documents that do not use
-`<data>`.
-
-A document containing `<data>` requires the new compile limits and session
-resource-provider tail. Zero external-data compile limits keep the feature
+The current V1 compile/session options require their exact ABI and size.
+A document containing `<data>` requires the corresponding compile limits and
+session resource provider. Zero external-data compile limits keep the feature
 disabled.

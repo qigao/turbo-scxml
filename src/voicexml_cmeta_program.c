@@ -217,13 +217,10 @@ static bool cmeta_root_supported(const cmeta_data_desc *root) {
 }
 
 static bool compile_options_valid(const vxml_cmeta_compile_options_v1 *options) {
-    const size_t v1_prefix_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_conditional_depth) +
-        sizeof(options->max_conditional_depth);
     size_t index;
     if (options == NULL ||
         options->abi_version != VXML_CMETA_COMPILE_OPTIONS_ABI_V1 ||
-        options->struct_size < v1_prefix_size ||
+        options->struct_size != sizeof(*options) ||
         !cmeta_root_supported(options->root) ||
         options->semantic_data_count >
             SIZE_MAX / sizeof(*options->semantic_data) ||
@@ -749,86 +746,51 @@ static bool cmeta_known_profile_element(xml_node node) {
 
 static bool cmeta_event_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_event_name_bytes) +
-        sizeof(options->max_event_name_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_event_handlers != 0u &&
+    return options->max_event_handlers != 0u &&
         options->max_event_name_bytes != 0u;
 }
 
 static bool cmeta_prompt_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_prompt_bytes) +
-        sizeof(options->max_prompt_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_prompts != 0u &&
+    return options->max_prompts != 0u &&
         options->max_prompt_bytes != 0u;
 }
 
 static bool cmeta_field_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_grammar_bytes) +
-        sizeof(options->max_grammar_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_fields != 0u &&
+    return options->max_fields != 0u &&
         options->max_grammar_bytes != 0u;
 }
 
 static bool cmeta_menu_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_menu_choice_bytes) +
-        sizeof(options->max_menu_choice_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_menus != 0u &&
+    return options->max_menus != 0u &&
         options->max_menu_choices != 0u &&
         options->max_menu_choice_bytes != 0u;
 }
 
 static bool cmeta_initial_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_initials) +
-        sizeof(options->max_initials);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_initials != 0u &&
+    return options->max_initials != 0u &&
         cmeta_field_options_valid(options);
 }
 
 static bool cmeta_subdialog_param_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_subdialog_param_value_bytes) +
-        sizeof(options->max_subdialog_param_value_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_subdialog_params != 0u &&
+    return options->max_subdialog_params != 0u &&
         options->max_subdialog_param_name_bytes != 0u &&
         options->max_subdialog_param_value_bytes != 0u;
 }
 
 static bool cmeta_subdialog_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_subdialog_uri_bytes) +
-        sizeof(options->max_subdialog_uri_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_subdialogs != 0u &&
+    return options->max_subdialogs != 0u &&
         options->max_subdialog_uri_bytes != 0u;
 }
 
 static bool cmeta_record_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(
-            vxml_cmeta_compile_options_v1,
-            max_record_final_silence_us) +
-        sizeof(options->max_record_final_silence_us);
-    return options != NULL &&
-        options->struct_size >= tail_size &&
-        options->max_records != 0u &&
+    return options->max_records != 0u &&
         options->max_record_media_type_bytes != 0u &&
         options->max_record_duration_us != UINT64_C(0) &&
         options->max_record_final_silence_us != UINT64_C(0);
@@ -836,27 +798,13 @@ static bool cmeta_record_options_valid(
 
 static bool cmeta_collect_recording_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(
-            vxml_cmeta_compile_options_v1,
-            max_collect_recording_duration_us) +
-        sizeof(options->max_collect_recording_duration_us);
-    return options != NULL &&
-        options->struct_size >= tail_size &&
-        options->max_collect_recording_media_type_bytes != 0u &&
+    return options->max_collect_recording_media_type_bytes != 0u &&
         options->max_collect_recording_duration_us != UINT64_C(0);
 }
 
 static bool cmeta_transfer_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(
-            vxml_cmeta_compile_options_v1,
-            max_transfer_duration_us) +
-        sizeof(options->max_transfer_duration_us);
-    return options != NULL &&
-        options->struct_size >= tail_size &&
-        options->max_transfers != 0u &&
+    return options->max_transfers != 0u &&
         options->max_transfer_uri_bytes != 0u &&
         options->max_transfer_connect_timeout_us != UINT64_C(0) &&
         options->max_transfer_duration_us != UINT64_C(0) &&
@@ -866,29 +814,17 @@ static bool cmeta_transfer_options_valid(
 
 static bool cmeta_menu_target_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_menu_target_bytes) +
-        sizeof(options->max_menu_target_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_menu_target_bytes != 0u;
+    return options->max_menu_target_bytes != 0u;
 }
 
 static bool cmeta_menu_grammar_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_menu_grammar_bytes) +
-        sizeof(options->max_menu_grammar_bytes);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_menu_grammar_bytes != 0u;
+    return options->max_menu_grammar_bytes != 0u;
 }
 
 static bool cmeta_external_data_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(vxml_cmeta_compile_options_v1, max_data_bind_items) +
-        sizeof(options->max_data_bind_items);
-    return options != NULL && options->struct_size >= tail_size &&
-        options->max_external_data_resources != 0u &&
+    return options->max_external_data_resources != 0u &&
         options->max_data_uri_bytes != 0u &&
         options->max_data_bind_depth != 0u &&
         options->max_data_bind_items != 0u;
@@ -896,27 +832,14 @@ static bool cmeta_external_data_options_valid(
 
 static bool cmeta_dynamic_data_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(
-            vxml_cmeta_compile_options_v1,
-            max_data_request_value_bytes) +
-        sizeof(options->max_data_request_value_bytes);
     return cmeta_external_data_options_valid(options) &&
-        options->struct_size >= tail_size &&
         options->max_data_namelist_fields != 0u &&
         options->max_data_request_value_bytes != 0u;
 }
 
 static bool cmeta_submit_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(
-            vxml_cmeta_compile_options_v1,
-            max_submit_uri_bytes) +
-        sizeof(options->max_submit_uri_bytes);
-    return options != NULL &&
-        options->struct_size >= tail_size &&
-        options->max_submit_fields != 0u &&
+    return options->max_submit_fields != 0u &&
         options->max_submit_value_bytes != 0u &&
         options->max_submit_uri_bytes != 0u &&
         options->max_submit_uri_bytes != SIZE_MAX;
@@ -924,13 +847,7 @@ static bool cmeta_submit_options_valid(
 
 static bool cmeta_submit_multipart_options_valid(
     const vxml_cmeta_compile_options_v1 *options) {
-    const size_t tail_size =
-        offsetof(
-            vxml_cmeta_compile_options_v1,
-            max_submit_timeout_us) +
-        sizeof(options->max_submit_timeout_us);
     return cmeta_submit_options_valid(options) &&
-        options->struct_size >= tail_size &&
         options->max_submit_recordings != 0u &&
         options->max_submit_parts != 0u &&
         options->max_submit_recording_name_bytes != 0u &&
@@ -2329,11 +2246,6 @@ static vxml_status cmeta_measure_prompt(
         is_foreach ? 2u : 5u, diagnostic);
     if (status != VXML_OK) return status;
     if (is_foreach) {
-        const size_t tail_size =
-            offsetof(
-                vxml_cmeta_compile_options_v1,
-                max_prompt_expanded_segments) +
-            sizeof(options->max_prompt_expanded_segments);
         if (!measurement->version_21)
             return cmeta_program_fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
@@ -2345,13 +2257,7 @@ static vxml_status cmeta_measure_prompt(
                 xml_node_location(prompt),
                 "VoiceXML foreach compiler depth is invalid");
         if (foreach_depth > 1u) {
-            const size_t depth_tail =
-                offsetof(
-                    vxml_cmeta_compile_options_v1,
-                    max_prompt_foreach_depth) +
-                sizeof(options->max_prompt_foreach_depth);
-            if (options->struct_size < depth_tail ||
-                options->max_prompt_foreach_depth == 0u)
+            if (options->max_prompt_foreach_depth == 0u)
                 return cmeta_program_fail(
                     diagnostic, VXML_INVALID_CONTRACT,
                     xml_node_location(prompt),
@@ -2367,8 +2273,7 @@ static vxml_status cmeta_measure_prompt(
                 diagnostic, VXML_INVALID_STRUCTURE,
                 xml_node_location(prompt),
                 "VoiceXML foreach requires array and item");
-        if (options->struct_size < tail_size ||
-            options->max_prompt_foreach == 0u ||
+        if (options->max_prompt_foreach == 0u ||
             options->max_prompt_foreach_items == 0u ||
             options->max_prompt_foreach_snapshot_bytes == 0u ||
             options->max_prompt_expanded_segments == 0u)
@@ -2668,18 +2573,12 @@ static vxml_status cmeta_measure_prompt(
                     "VoiceXML mark requires exactly one of name or nameexpr");
 
             if (nameexpr.impl != NULL) {
-                const size_t tail_size =
-                    offsetof(
-                        vxml_cmeta_compile_options_v1,
-                        max_dynamic_mark_name_bytes) +
-                    sizeof(options->max_dynamic_mark_name_bytes);
                 if (!measurement->version_21)
                     return cmeta_program_fail(
                         diagnostic, VXML_UNSUPPORTED_FEATURE,
                         xml_attribute_location(nameexpr),
                         "VoiceXML mark nameexpr requires version 2.1");
-                if (options->struct_size < tail_size ||
-                    options->max_dynamic_mark_name_bytes == 0u)
+                if (options->max_dynamic_mark_name_bytes == 0u)
                     return cmeta_program_fail(
                         diagnostic, VXML_INVALID_CONTRACT,
                         xml_attribute_location(nameexpr),
@@ -2731,9 +2630,6 @@ static vxml_status cmeta_measure_prompt(
         size_t direct_segment_count = text_segment_count;
         size_t segment_count;
         size_t expanded_segment_count;
-        const size_t tail_size =
-            offsetof(vxml_cmeta_compile_options_v1, max_prompt_segments) +
-            sizeof(options->max_prompt_segments);
         if (audio_count > SIZE_MAX - direct_segment_count)
             return cmeta_program_fail(
                 diagnostic, VXML_LIMIT_EXCEEDED,
@@ -2792,8 +2688,7 @@ static vxml_status cmeta_measure_prompt(
                 xml_node_location(prompt),
                 "VoiceXML prompt content exceeds max_prompt_bytes");
         if (segment_count > 1u &&
-            (options->struct_size < tail_size ||
-             options->max_prompt_segments == 0u ||
+            (options->max_prompt_segments == 0u ||
              segment_count > options->max_prompt_segments))
             return cmeta_program_fail(
                 diagnostic, VXML_LIMIT_EXCEEDED,
@@ -5706,13 +5601,7 @@ static bool cmeta_allocate_rows(
             options->max_prompt_foreach_snapshot_bytes;
         profile->max_prompt_expanded_segments =
             options->max_prompt_expanded_segments;
-        profile->max_prompt_foreach_depth =
-            options->struct_size >=
-                offsetof(
-                    vxml_cmeta_compile_options_v1,
-                    max_prompt_foreach_depth) +
-                sizeof(options->max_prompt_foreach_depth)
-                ? options->max_prompt_foreach_depth : 0u;
+        profile->max_prompt_foreach_depth = options->max_prompt_foreach_depth;
     }
     profile->prompt_fallback_count = measurement->prompt_fallback_count;
     profile->filled_count = measurement->filled_count;

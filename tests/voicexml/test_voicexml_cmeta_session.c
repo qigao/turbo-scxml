@@ -2677,7 +2677,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("keeps multipart submit fail-closed without the append-only policy tail") {
+    it("keeps multipart submit fail-closed when recording bounds are disabled") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><block>"
@@ -2689,10 +2689,7 @@ spec("VoiceXML CMeta session execution") {
             multipart_submit_compile_options();
         vxml_program program = {0};
 
-        compile.struct_size =
-            offsetof(
-                vxml_cmeta_compile_options_v1,
-                max_submit_recordings);
+        compile.max_submit_recordings = 0u;
         check_equal(
             vxml_compile_cmeta(
                 source, sizeof(source) - 1u, NULL,
@@ -2884,7 +2881,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("keeps typed submit fail-closed without the append-only compile tail") {
+    it("keeps typed submit fail-closed when submit bounds are disabled") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><block>"
@@ -2894,10 +2891,7 @@ spec("VoiceXML CMeta session execution") {
             submit_compile_options();
         vxml_program program = {0};
 
-        compile.struct_size =
-            offsetof(
-                vxml_cmeta_compile_options_v1,
-                max_submit_fields);
+        compile.max_submit_fields = 0u;
         check_equal(
             vxml_compile_cmeta(
                 source, sizeof(source) - 1u, NULL,

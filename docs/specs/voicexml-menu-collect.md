@@ -81,8 +81,7 @@ The static profile accepts exactly one literal `choice@event` or
 - explicit child `<grammar>`, dynamic targets, and messages remain deferred
   rather than approximated;
 - literal next targets have an independent `max_menu_target_bytes` bound;
-  event-only callers using the earlier menu compile-options prefix remain
-  compatible;
+  event-only menus do not require that bound;
 - a local `#fragment` must name one valid dialog NCName.
 
 ## Completion routing

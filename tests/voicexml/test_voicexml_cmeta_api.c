@@ -88,37 +88,7 @@ spec("VoiceXML CMeta public API") {
         check_null(session.impl);
     }
 
-    it("accepts complete v1 option prefixes and ignores future tails") {
-        struct future_compile_options {
-            vxml_cmeta_compile_options_v1 v1;
-            size_t future_limit;
-        } future = {0};
-        struct future_session_options {
-            vxml_cmeta_session_options_v1 v1;
-            size_t future_limit;
-        } future_session = {0};
-        vxml_program program = {0};
-        vxml_session session = {0};
-
-        future.v1 = compile_options();
-        future.v1.struct_size = sizeof(future);
-        future.future_limit = 1u;
-        check_equal(vxml_compile_cmeta(
-                        cmeta_source, sizeof(cmeta_source) - 1u, NULL,
-                        &future.v1, &program, NULL),
-                    VXML_OK);
-        future_session.v1 = session_options();
-        future_session.v1.struct_size = sizeof(future_session);
-        future_session.future_limit = 1u;
-        check_equal(vxml_session_init_cmeta(
-                        &session, &program, &future_session.v1),
-                    VXML_OK);
-        check_equal(vxml_session_start(&session), VXML_OK);
-        vxml_session_destroy(&session);
-        vxml_program_destroy(&program);
-    }
-
-    it("rejects unsupported ABI versions and undersized prefixes atomically") {
+    it("rejects unsupported ABI versions and incompatible sizes atomically") {
         vxml_cmeta_compile_options_v1 compile = compile_options();
         vxml_cmeta_session_options_v1 session_options_value = session_options();
         vxml_program program = {(void *)1};
@@ -137,6 +107,12 @@ spec("VoiceXML CMeta public API") {
         check_null(program.impl);
 
         compile = compile_options();
+        compile.struct_size = sizeof(compile) + 1u;
+        check_equal(vxml_compile_cmeta(cmeta_source, sizeof(cmeta_source) - 1u,
+                                       NULL, &compile, &program, NULL),
+                    VXML_INVALID_CONTRACT);
+        check_null(program.impl);
+        compile = compile_options();
         check_equal(vxml_compile_cmeta(cmeta_source, sizeof(cmeta_source) - 1u,
                                        NULL, &compile, &program, NULL),
                     VXML_OK);
@@ -153,6 +129,19 @@ spec("VoiceXML CMeta public API") {
                                             &session_options_value),
                     VXML_INVALID_CONTRACT);
         check_null(session.impl);
+        session_options_value = session_options();
+        session_options_value.struct_size = sizeof(session_options_value) + 1u;
+        check_equal(vxml_session_init_cmeta(&session, &program,
+                                            &session_options_value),
+                    VXML_INVALID_CONTRACT);
+        check_null(session.impl);
+        session_options_value = session_options();
+        check_equal(vxml_session_init_cmeta(&session, &program,
+                                            &session_options_value),
+                    VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+        vxml_session_destroy(&session);
         vxml_program_destroy(&program);
     }
 
