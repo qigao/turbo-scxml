@@ -5,12 +5,22 @@
 #include <cmeta/cmeta.h>
 #include <cflow/executor.h>
 #include <stdatomic.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 
 #define FENCE_COMPONENT_ID "FenceInvokeComponent"
 cmeta_component(FenceInvokeComponent, cmeta_provides(scxml_invoke_provider));
 
 /* The fixture owns no transport or executor besides the existing Session and
  * native owner. Language tokens and native request identities are distinct. */
+/* Test-only bounded rendezvous in the cancellation prepare callback.
+ * The owner never waits for this gate in production. */
+typedef struct fence_cancel_gate {
+    atomic_bool entered;
+    atomic_bool release;
+    atomic_bool exited;
+} fence_cancel_gate;
+
 typedef struct fence_invoke {
     scxml_session session;
     cflow_executor executor;
@@ -22,6 +32,7 @@ typedef struct fence_invoke {
     size_t closes;
     atomic_bool native_pending;
     atomic_bool closed;
+    fence_cancel_gate *cancel_gate;
     int anchor;
     cmeta_object_interface_provider interfaces;
     salts_configurator_provider_binding binding;
@@ -73,6 +84,19 @@ static scxml_adapter_status fence_invoke_cancel(
     if (request->token != invoke->token || request->id_size != 3u ||
         memcmp(request->id, "job", 3u) != 0)
         return SCXML_ADAPTER_INVALID_CONTRACT;
+    if (invoke->cancel_gate != NULL) {
+        fence_cancel_gate *gate = invoke->cancel_gate;
+        const uint64_t deadline = monotonic_ms() + UINT64_C(10000);
+        atomic_store_explicit(&gate->entered, true, memory_order_release);
+        while (!atomic_load_explicit(&gate->release, memory_order_acquire) &&
+               monotonic_ms() < deadline)
+            sync_thread_yield();
+        atomic_store_explicit(&gate->exited, true, memory_order_release);
+        if (!atomic_load_explicit(&gate->release, memory_order_acquire)) {
+            *error = "test cancel rendezvous timeout";
+            return SCXML_ADAPTER_ERROR_EXECUTION;
+        }
+    }
     *ticket = (cflow_statechart_effect_ticket){
         fence_invoke_cancel_commit, fence_invoke_discard, invoke};
     *error = NULL;
