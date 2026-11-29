@@ -33,25 +33,16 @@ static int run_option_contracts(void) {
     static const char dynamic_script[] =
         "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
         "<form><block><script srcexpr=\"'x.js'\"/></block></form></vxml>";
-    const size_t historical_prefix =
-        offsetof(vxml_quickjs_compile_options_v1, root);
-    const size_t data_tail =
-        offsetof(vxml_quickjs_compile_options_v1, max_data_namelist_fields) +
-        sizeof(size_t);
     vxml_quickjs_compile_options_v1 options =
         vxml_quickjs_default_compile_options();
 
-    /* Full backing storage remains valid throughout. Advertised prefixes must
-     * never enable a capability whose complete tail is not present. */
-    for (size_t bytes = 0u; bytes <= sizeof(options); ++bytes) {
-        options.struct_size = bytes;
-        const vxml_status script_status = bytes < historical_prefix
-            ? VXML_INVALID_ARGUMENT : VXML_OK;
-        const vxml_status data_status = bytes < historical_prefix
-            ? VXML_INVALID_ARGUMENT : bytes < data_tail
-            ? VXML_UNSUPPORTED_FEATURE : VXML_OK;
-        if (!compile_matches(script, sizeof(script) - 1u, &options, script_status) ||
-            !compile_matches(data, sizeof(data) - 1u, &options, data_status))
+    /* Reject non-current layouts. Feature disabling is explicit, not based
+     * on a historical struct prefix. */
+    const size_t sizes[] = {0u, sizeof(options) - 1u, sizeof(options) + 1u};
+    for (size_t i = 0u; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        options.struct_size = sizes[i];
+        if (!compile_matches(script, sizeof(script) - 1u, &options, VXML_INVALID_ARGUMENT) ||
+            !compile_matches(data, sizeof(data) - 1u, &options, VXML_INVALID_ARGUMENT))
             return 1;
     }
     for (unsigned mask = 0u; mask != 8u; ++mask) {

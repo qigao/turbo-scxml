@@ -33,18 +33,11 @@ struct quickjs_cmeta_bridge {
     size_t properties;
 };
 
-typedef enum quickjs_cmeta_state_lifecycle {
-    QUICKJS_CMETA_STATE_INVALID = 0,
-    QUICKJS_CMETA_STATE_TRIVIAL,
-    QUICKJS_CMETA_STATE_NATIVE,
-    QUICKJS_CMETA_STATE_REFLECTED
-} quickjs_cmeta_state_lifecycle;
-
-/* A successful snapshot owns its admitted descriptor and lifecycle until
- * publication or discard. No caller supplies a second descriptor at cleanup. */
+/* Scratch owns either a canonical value or the explicitly supplied native
+ * backing object. The descriptor always describes the script-visible value. */
 typedef struct quickjs_cmeta_state_scratch {
     const cmeta_data_desc *descriptor;
-    quickjs_cmeta_state_lifecycle lifecycle;
+    const cmeta_type_desc *native_owner;
     void *allocation;
     void *value;
     bool live;
@@ -101,17 +94,16 @@ bool quickjs_cmeta_state_lifecycle_supported(
     const cmeta_data_desc *root);
 
 /* The same snapshot/move contract for a single lexical binding. */
-quickjs_cmeta_state_lifecycle quickjs_cmeta_value_lifecycle_of(
+bool quickjs_cmeta_value_lifecycle_supported(
     const cmeta_data_desc *value);
 
-/* Destroy a bound value with its already admitted lifecycle. */
-void quickjs_cmeta_value_destroy(
-    const cmeta_data_desc *value, void *object,
-    quickjs_cmeta_state_lifecycle lifecycle);
-
+/* A non-NULL native owner is an explicitly admitted backing-storage contract,
+ * never inferred from a DataDesc ABI. Its visible subobject is selected by
+ * the profile, not by the scratch allocator. */
 bool quickjs_cmeta_state_snapshot(
     quickjs_cmeta_state_scratch *scratch,
     const cmeta_data_desc *root,
+    const cmeta_type_desc *native_owner,
     const void *committed,
     size_t max_snapshot_bytes);
 

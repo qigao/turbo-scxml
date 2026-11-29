@@ -1315,7 +1315,7 @@ bool scxml_quickjs_execute_script(
         }
         if (!quickjs_cmeta_state_snapshot(
                 &state_scratch,
-                program->cmeta_root,
+                program->cmeta_root, NULL,
                 state,
                 program->quickjs_options.max_snapshot_bytes -
                     scope_scratch_bytes)) {

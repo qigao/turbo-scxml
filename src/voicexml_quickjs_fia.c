@@ -41,7 +41,6 @@ typedef struct fia_binding {
     unsigned namespace_id;
     bool dialog_result;
     bool defined;
-    quickjs_cmeta_state_lifecycle lifecycle;
     quickjs_cmeta_state_scratch pending;
 } fia_binding;
 
@@ -338,8 +337,7 @@ static vxml_status bindings_create(const fia_expression *expression,
     for (size_t i = 0u; i < count; ++i) {
         const cmeta_type_desc *type = bindings[i].type;
         size_t properties = 0u;
-        bindings[i].lifecycle = quickjs_cmeta_value_lifecycle_of(bindings[i].data);
-        if (bindings[i].lifecycle == QUICKJS_CMETA_STATE_INVALID ||
+        if (!quickjs_cmeta_value_lifecycle_supported(bindings[i].data) ||
             !quickjs_cmeta_value_schema_supported(bindings[i].data, 1u,
                 &expression->limits.values, &properties))
             return VXML_INVALID_CONTRACT;
@@ -581,8 +579,7 @@ static vxml_status expression_evaluate(const void *opaque, vxml_cmeta_value_kind
                 cmeta_scope_view_clear_slot(&view, binding->slot);
             } else {
                 if (*binding->bound) {
-                    quickjs_cmeta_value_destroy(binding->data,
-                        binding->destination, binding->lifecycle);
+                    cmeta_data_trait_destroy(binding->data, binding->destination);
                 }
                 memset(binding->destination, 0, binding->type->size);
                 *binding->bound = 0u;

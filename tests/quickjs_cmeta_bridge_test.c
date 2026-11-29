@@ -256,9 +256,8 @@ spec("private QuickJS CMeta bridge") {
         quickjs_cmeta_state_scratch scratch = {0};
         int value = 7;
         check_false(quickjs_cmeta_state_lifecycle_supported(&cmeta_data_int));
-        check_false(quickjs_cmeta_state_snapshot(&scratch, &cmeta_data_int, &value, sizeof(value)));
-        check_true(quickjs_cmeta_value_lifecycle_of(&cmeta_data_int) !=
-            QUICKJS_CMETA_STATE_INVALID);
+        check_false(quickjs_cmeta_state_snapshot(&scratch, &cmeta_data_int, NULL, &value, sizeof(value)));
+        check_true(quickjs_cmeta_value_lifecycle_supported(&cmeta_data_int));
         check_true(quickjs_cmeta_value_snapshot(&scratch, &cmeta_data_int, &value, sizeof(value)));
         *(int *)scratch.value = 19;
         check_equal(value, 7);
@@ -282,7 +281,7 @@ spec("private QuickJS CMeta bridge") {
         it("copies and moves reflected scalar and collection fields transactionally") {
             check_true(cmeta_data_desc_valid(root));
             check_true(cmeta_data_value_traits_supported(root));
-            check_true(quickjs_cmeta_state_snapshot(&scratch, root, &committed, sizeof(committed)));
+            check_true(quickjs_cmeta_state_snapshot(&scratch, root, NULL, &committed, sizeof(committed)));
             bridge_state *staged = scratch.value;
             check_equal(staged->marker, 1);
             check_equal(staged->values.count, (size_t)2u);
@@ -298,7 +297,7 @@ spec("private QuickJS CMeta bridge") {
             check_equal(staged->values.count, (size_t)0u);
         }
         it("discards reflected scratch without changing committed state") {
-            check_true(quickjs_cmeta_state_snapshot(&scratch, root, &committed, sizeof(committed)));
+            check_true(quickjs_cmeta_state_snapshot(&scratch, root, NULL, &committed, sizeof(committed)));
             ((bridge_state *)scratch.value)->marker = 77;
             quickjs_cmeta_state_scratch_destroy(&scratch);
             check_null(scratch.allocation);
@@ -308,11 +307,11 @@ spec("private QuickJS CMeta bridge") {
             check_equal(committed.values.count, (size_t)2u);
         }
         it("leaves no live scratch after bounds or field copy failure") {
-            check_false(quickjs_cmeta_state_snapshot(&scratch, root, &committed, sizeof(committed) - 1u));
+            check_false(quickjs_cmeta_state_snapshot(&scratch, root, NULL, &committed, sizeof(committed) - 1u));
             check_null(scratch.allocation);
             /* The collection provider rejects an invalid source extent. */
             committed.values.count = 9u;
-            check_false(quickjs_cmeta_state_snapshot(&scratch, root, &committed, sizeof(committed)));
+            check_false(quickjs_cmeta_state_snapshot(&scratch, root, NULL, &committed, sizeof(committed)));
             check_null(scratch.allocation);
             check_null(scratch.value);
             check_false(scratch.live);
@@ -325,9 +324,9 @@ spec("private QuickJS CMeta bridge") {
             quickjs_cmeta_limits limits = bridge_limits();
             check_true(quickjs_cmeta_schema_supported(cmeta_reflected_data(bridge_view),
                 &limits, 0u));
-            check_false(quickjs_cmeta_state_snapshot(&scratch, cmeta_reflected_data(bridge_view),
+            check_false(quickjs_cmeta_state_snapshot(&scratch, cmeta_reflected_data(bridge_view), NULL,
                 &view, sizeof(view)));
-            check_false(quickjs_cmeta_state_snapshot(&scratch, cmeta_reflected_data(bridge_view_parent),
+            check_false(quickjs_cmeta_state_snapshot(&scratch, cmeta_reflected_data(bridge_view_parent), NULL,
                 &parent, sizeof(parent)));
             check_null(scratch.allocation);
             check_false(scratch.live);
@@ -370,7 +369,7 @@ spec("private QuickJS CMeta bridge") {
             QUICKJS_SANDBOX_OK);
 
         check_true(quickjs_cmeta_state_snapshot(
-            &scratch, cmeta_reflected_data(bridge_state),
+            &scratch, cmeta_reflected_data(bridge_state), NULL,
             &committed, limits.max_snapshot_bytes));
         bridge.properties = 0u;
         check_true(quickjs_cmeta_export_root(
@@ -405,7 +404,7 @@ spec("private QuickJS CMeta bridge") {
 
         limits = bridge_limits();
         check_false(quickjs_cmeta_state_snapshot(
-            &scratch, cmeta_reflected_data(bridge_state), &committed,
+            &scratch, cmeta_reflected_data(bridge_state), NULL, &committed,
             sizeof(bridge_state) - 1u));
         check_null(scratch.allocation);
         check_null(scratch.value);
@@ -447,7 +446,7 @@ spec("private QuickJS CMeta bridge") {
                 diagnostic, sizeof(diagnostic)),
             QUICKJS_SANDBOX_OK);
         check_true(quickjs_cmeta_state_snapshot(
-            &scratch, cmeta_reflected_data(bridge_state),
+            &scratch, cmeta_reflected_data(bridge_state), NULL,
             &committed, limits.max_snapshot_bytes));
         bridge.properties = 0u;
         check_false(quickjs_cmeta_export_root(
@@ -492,7 +491,7 @@ spec("private QuickJS CMeta bridge") {
                 diagnostic, sizeof(diagnostic)),
             QUICKJS_SANDBOX_OK);
         check_true(quickjs_cmeta_state_snapshot(
-            &scratch, cmeta_reflected_data(bridge_state),
+            &scratch, cmeta_reflected_data(bridge_state), NULL,
             &committed, limits.max_snapshot_bytes));
         bridge.properties = 0u;
         check_false(quickjs_cmeta_export_root(
@@ -537,7 +536,7 @@ spec("private QuickJS CMeta bridge") {
                 diagnostic, sizeof(diagnostic)),
             QUICKJS_SANDBOX_OK);
         check_true(quickjs_cmeta_state_snapshot(
-            &scratch, cmeta_reflected_data(bridge_state),
+            &scratch, cmeta_reflected_data(bridge_state), NULL,
             &committed, limits.max_snapshot_bytes));
         bridge.properties = 0u;
         check_false(quickjs_cmeta_export_root(

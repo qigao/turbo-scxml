@@ -30,8 +30,8 @@ cmeta_reflect_value(voice_quickjs_view_parent, "test.voicexml.quickjs.view-paren
 
 /* Native owners may retain resources outside the script-visible projection. */
 typedef struct voice_quickjs_owned_state {
-    int value;
     tstr resource;
+    voice_quickjs_state visible;
 } voice_quickjs_owned_state;
 
 static struct {
@@ -51,7 +51,7 @@ static bool owned_state_copy(void *destination, const void *source) {
     if (owned_state_probe.fail_copy) return false;
     out->resource = tstr_new_len(initial->resource, tstr_len(initial->resource));
     if (out->resource == NULL) return false;
-    out->value = initial->value;
+    out->visible = initial->visible;
     ++owned_state_probe.copies;
     ++owned_state_probe.live;
     return true;
@@ -87,31 +87,6 @@ static const cmeta_type_desc owned_state_type = {
     .kind = CMETA_T_OBJECT,
     .traits = &owned_state_traits,
     .identity = &owned_state_identity};
-static const cmeta_field_desc owned_state_layout_fields[] = {
-    {"value", "int", offsetof(voice_quickjs_owned_state, value),
-     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}};
-static const cmeta_struct_desc owned_state_layout = {
-    .name = "voice_quickjs_owned_state",
-    .size = sizeof(voice_quickjs_owned_state),
-    .align = _Alignof(voice_quickjs_owned_state),
-    .fields = owned_state_layout_fields,
-    .field_count = 1u};
-static const cmeta_data_field_desc owned_state_fields[] = {
-    {"test.voicexml.quickjs.owned-state.value", "value",
-     offsetof(voice_quickjs_owned_state, value), &cmeta_data_int}};
-static const cmeta_data_struct_shape owned_state_shape = {
-    .layout = &owned_state_layout,
-    .fields = owned_state_fields,
-    .field_count = 1u};
-static const cmeta_data_desc owned_state_data = {
-    .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
-    .stable_id = "test.voicexml.quickjs.owned-state.data",
-    .display_name = "VoiceXML QuickJS owned test state",
-    .kind = CMETA_DATA_STRUCT,
-    .storage_type = &owned_state_type,
-    .shape = &owned_state_shape};
-
 typedef struct quickjs_script_probe {
     size_t open_calls;
     size_t close_calls;
@@ -873,6 +848,22 @@ spec("VoiceXML QuickJS script target profile") {
                 check_contains(diagnostic.message, "snapshot lifecycle");
             }
         }
+        it("rejects an invalid native owner projection and budgets the whole backing object") {
+            compile.state_owner = &owned_state_type;
+            compile.state_root_offset = 1u;
+            check_equal(vxml_compile_quickjs_script_profile(document, sizeof(document) - 1u,
+                NULL, &compile, &program, &diagnostic), VXML_INVALID_CONTRACT);
+            check_null(program.impl);
+            compile.state_root_offset = sizeof(voice_quickjs_owned_state);
+            check_equal(vxml_compile_quickjs_script_profile(document, sizeof(document) - 1u,
+                NULL, &compile, &program, &diagnostic), VXML_INVALID_CONTRACT);
+            check_null(program.impl);
+            compile.state_root_offset = offsetof(voice_quickjs_owned_state, visible);
+            compile.max_snapshot_bytes = sizeof(voice_quickjs_owned_state) - 1u;
+            check_equal(vxml_compile_quickjs_script_profile(document, sizeof(document) - 1u,
+                NULL, &compile, &program, &diagnostic), VXML_LIMIT_EXCEEDED);
+            check_null(program.impl);
+        }
         it("rejects an impossible root snapshot budget before Session init") {
             compile.max_snapshot_bytes = sizeof(voice_quickjs_state) - 1u;
             check_equal(vxml_compile_quickjs_script_profile(document, sizeof(document) - 1u,
@@ -916,10 +907,12 @@ spec("VoiceXML QuickJS script target profile") {
             program = (vxml_program){0};
             session = (vxml_session){0};
             memset(&owned_state_probe, 0, sizeof(owned_state_probe));
-            initial = (voice_quickjs_owned_state){7, tstr_dup("caller-owned")};
+            initial = (voice_quickjs_owned_state){.resource = tstr_dup("caller-owned"), .visible = {7}};
             check_not_null(initial.resource);
             compile = vxml_quickjs_default_compile_options();
-            compile.root = &owned_state_data;
+            compile.root = cmeta_reflected_data(voice_quickjs_state);
+            compile.state_owner = &owned_state_type;
+            compile.state_root_offset = offsetof(voice_quickjs_owned_state, visible);
             options = vxml_quickjs_default_session_options();
             options.initial_state = &initial;
         }
@@ -941,7 +934,7 @@ spec("VoiceXML QuickJS script target profile") {
             check_equal(owned_state_probe.copy_attempts, (size_t)1u);
             check_equal(owned_state_probe.live, (size_t)0u);
             check_equal(owned_state_probe.destroys, (size_t)0u);
-            check_equal(initial.value, 7);
+            check_equal(initial.visible.value, 7);
             check_equal(initial.resource, "caller-owned");
 
             owned_state_probe.fail_copy = false;
@@ -952,9 +945,9 @@ spec("VoiceXML QuickJS script target profile") {
             check_not_null(state);
             const voice_quickjs_owned_state *committed = state;
             check_true(committed->resource != initial.resource);
-            initial.value = 9;
+            initial.visible.value = 9;
             initial.resource[0] = 'C';
-            check_equal(committed->value, 7);
+            check_equal(committed->visible.value, 7);
             check_equal(committed->resource, "caller-owned");
             check_equal(vxml_session_start(&session), VXML_OK);
 
@@ -977,7 +970,7 @@ spec("VoiceXML QuickJS script target profile") {
                 check_equal(owned_state_probe.copy_attempts, attempt);
                 check_equal(owned_state_probe.live, (size_t)0u);
                 check_equal(owned_state_probe.destroys, attempt);
-                check_equal(initial.value, 7);
+                check_equal(initial.visible.value, 7);
                 check_equal(initial.resource, "caller-owned");
                 vxml_session_destroy(&session);
                 check_equal(owned_state_probe.destroys, attempt);
@@ -991,7 +984,8 @@ spec("VoiceXML QuickJS script target profile") {
             "<form><block><script src='scripts/first.js'/></block>"
             "<block><script src='scripts/second.js'/></block>"
             "<block><exit/></block></form></vxml>";
-        static const char first_body[] = "value = 8;";
+        static const char first_body[] =
+            "if (typeof resource !== 'undefined') throw new Error('hidden owner exposed'); value = 8;";
         static const struct {
             const char *name;
             const char *body;
@@ -1017,7 +1011,7 @@ spec("VoiceXML QuickJS script target profile") {
             session = (vxml_session){0};
             store = (vxml_document_store){0};
             memset(&owned_state_probe, 0, sizeof(owned_state_probe));
-            initial = (voice_quickjs_owned_state){7, tstr_dup("caller-owned")};
+            initial = (voice_quickjs_owned_state){.resource = tstr_dup("caller-owned"), .visible = {7}};
             check_not_null(initial.resource);
             probe = (quickjs_script_probe){
                 .open_status = VXML_SCRIPT_RESOURCE_OK,
@@ -1026,7 +1020,9 @@ spec("VoiceXML QuickJS script target profile") {
             quickjs_init_resolver(&store);
             execution = script_execution(&store);
             execution.script_resource_user = &probe;
-            compile.root = &owned_state_data;
+            compile.root = cmeta_reflected_data(voice_quickjs_state);
+            compile.state_owner = &owned_state_type;
+            compile.state_root_offset = offsetof(voice_quickjs_owned_state, visible);
             options.initial_state = &initial;
             check_equal(vxml_compile_quickjs_script_profile(
                 document, sizeof(document) - 1u, NULL, &compile, &program, NULL), VXML_OK);
@@ -1055,7 +1051,7 @@ spec("VoiceXML QuickJS script target profile") {
                 check_equal(vxml_session_get_state(&session), VXML_SESSION_SCRIPTING);
                 check_equal(vxml_quickjs_session_state(&session, &state), VXML_OK);
                 check_not_null(state);
-                check_equal(((const voice_quickjs_owned_state *)state)->value, 8);
+                check_equal(((const voice_quickjs_owned_state *)state)->visible.value, 8);
                 check_equal(owned_state_probe.copies, (size_t)2u);
                 check_equal(owned_state_probe.moves, (size_t)1u);
                 check_equal(owned_state_probe.destroys, (size_t)1u);
@@ -1069,10 +1065,10 @@ spec("VoiceXML QuickJS script target profile") {
                 check_equal(vxml_quickjs_session_state(&session, &state), VXML_OK);
                 check_not_null(state);
                 const voice_quickjs_owned_state *committed = state;
-                check_equal(committed->value, succeeded ? 9 : 8);
+                check_equal(committed->visible.value, succeeded ? 9 : 8);
                 check_equal(committed->resource, "caller-owned");
                 check_true(committed->resource != initial.resource);
-                check_equal(initial.value, 7);
+                check_equal(initial.visible.value, 7);
                 check_equal(initial.resource, "caller-owned");
                 check_equal(owned_state_probe.copy_attempts, (size_t)3u);
                 check_equal(owned_state_probe.copies, cases[index].fail_copy ? (size_t)2u : (size_t)3u);
@@ -2002,7 +1998,7 @@ spec("VoiceXML QuickJS script target profile") {
         }
     }
 
-    it("preserves pre-data QuickJS option prefixes and keeps data fail-closed") {
+    it("rejects truncated options and keeps explicitly disabled data fail-closed") {
         static const char script_document[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
             "<form><block><script srcexpr=\"'scripts/main.js'\"/></block>"
@@ -2018,25 +2014,24 @@ spec("VoiceXML QuickJS script target profile") {
         vxml_program program = {0};
         vxml_session session = {0};
 
-        compile.struct_size =
-            offsetof(
-                vxml_quickjs_compile_options_v1,
-                max_data_rows);
-        options.struct_size =
-            offsetof(
-                vxml_quickjs_session_options_v1,
-                data_resources);
-
-        check_equal(
-            vxml_compile_quickjs_script_profile(
-                script_document,
-                sizeof(script_document) - 1u,
-                NULL, &compile, &program, NULL),
-            VXML_OK);
-        check_equal(
-            vxml_session_init_quickjs(
-                &session, &program, &options),
-            VXML_OK);
+        compile.struct_size = sizeof(compile) - 1u;
+        check_equal(vxml_compile_quickjs_script_profile(
+            script_document, sizeof(script_document) - 1u,
+            NULL, &compile, &program, NULL), VXML_INVALID_ARGUMENT);
+        check_null(program.impl);
+        compile.struct_size = sizeof(compile);
+        compile.max_data_rows = 0u;
+        compile.max_data_uri_bytes = 0u;
+        compile.max_data_namelist_fields = 0u;
+        check_equal(vxml_compile_quickjs_script_profile(
+            script_document, sizeof(script_document) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        options.struct_size = sizeof(options) - 1u;
+        check_equal(vxml_session_init_quickjs(&session, &program, &options),
+            VXML_INVALID_ARGUMENT);
+        check_null(session.impl);
+        options.struct_size = sizeof(options);
+        check_equal(vxml_session_init_quickjs(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
             vxml_session_get_state(&session),
