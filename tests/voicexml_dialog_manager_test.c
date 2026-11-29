@@ -1241,7 +1241,9 @@ spec("VoiceXML dialog manager") {
                     VXML_DOCUMENT_STORE_OK);
     }
 
-    it("terminates a prepared dialog without refetching its source") {
+    for (size_t mode = 0u; mode < 2u; ++mode) {
+    it("terminates a prepared or not-yet-prepared dialog without extra fetches (%s)",
+        mode != 0u ? "immediate" : "normal") {
         static const char source[] = "mem:/voice";
         static const char media[] = "application/voicexml+xml";
         upstream_probe upstream = {0};
@@ -1272,15 +1274,18 @@ spec("VoiceXML dialog manager") {
                 &prepare, &dialog_id, &ticket, NULL),
             SCXML_ADAPTER_ACCEPTED);
         ticket.commit(ticket.user);
-        check_equal(
-            vxml_dialog_manager_run_ready(
-                &manager, 1u, &processed),
-            VXML_DIALOG_MANAGER_OK);
-        check_equal(events.count, (size_t)1u);
+        if (mode == 0u) {
+            check_equal(vxml_dialog_manager_run_ready(&manager, 1u, &processed),
+                VXML_DIALOG_MANAGER_OK);
+            check_equal(events.count, (size_t)1u);
+        } else {
+            check_equal(documents.open_calls, (size_t)0u);
+            check_equal(events.count, (size_t)0u);
+        }
 
         terminate.dialog_id = dialog_id.data;
         terminate.dialog_id_size = dialog_id.size;
-        terminate.immediate = false;
+        terminate.immediate = mode != 0u;
         ticket = (cflow_statechart_effect_ticket){0};
         check_equal(
             adapter->prepare_dialog_terminate(
@@ -1292,12 +1297,13 @@ spec("VoiceXML dialog manager") {
             vxml_dialog_manager_run_ready(
                 &manager, 1u, &processed),
             VXML_DIALOG_MANAGER_OK);
-        check_equal(documents.open_calls, (size_t)1u);
-        check_equal(events.count, (size_t)2u);
-        check_equal(events.rows[1].name, "dialog.exit");
+        check_equal(documents.open_calls, mode != 0u ? (size_t)0u : (size_t)1u);
+        check_equal(events.count, mode != 0u ? (size_t)1u : (size_t)2u);
+        check_equal(events.rows[mode != 0u ? 0u : 1u].name, "dialog.exit");
 
         manager_close_destroy(&manager, &upstream);
         check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
+    }
     }
 
     it("forwards upstream non-dialog refusal without manufacturing a ticket") {

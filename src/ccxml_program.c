@@ -1475,12 +1475,35 @@ static ccxml_status validate_dialog_terminate_action(
     xml_node action, ccxml_measurement *measurement,
     const ccxml_limits *limits, ccxml_diagnostic *diagnostic) {
     xml_attribute id_attribute = {0};
+    xml_attribute immediate_attribute = {0};
     xml_string_view expression;
     size_t index;
     size_t retained_size;
-    ccxml_status status = validate_attributes(
-        action, "dialogid", true, &id_attribute, diagnostic);
-    if (status != CCXML_OK) return status;
+    ccxml_status status;
+    for (index = 0u; index < xml_node_attribute_count(action); ++index) {
+        const xml_attribute attribute = xml_node_attribute_at(action, index);
+        const xml_string_view name = xml_attribute_local_name(attribute);
+        if (xml_attribute_namespace_uri(attribute).size == 0u &&
+            view_equal(name, "dialogid") && id_attribute.impl == NULL)
+            id_attribute = attribute;
+        else if (xml_attribute_namespace_uri(attribute).size == 0u &&
+                 view_equal(name, "immediate") && immediate_attribute.impl == NULL)
+            immediate_attribute = attribute;
+        else
+            return fail(diagnostic, CCXML_UNSUPPORTED_FEATURE,
+                xml_attribute_location(attribute),
+                "unsupported or duplicate dialogterminate attribute");
+    }
+    if (id_attribute.impl == NULL)
+        return fail(diagnostic, CCXML_INVALID_STRUCTURE,
+            xml_node_location(action), "dialogterminate requires dialogid");
+    if (immediate_attribute.impl != NULL) {
+        const xml_string_view immediate = xml_attribute_value(immediate_attribute);
+        if (!view_equal(immediate, "true") && !view_equal(immediate, "false"))
+            return fail(diagnostic, CCXML_UNSUPPORTED_FEATURE,
+                xml_attribute_location(immediate_attribute),
+                "dialogterminate immediate requires a constant Boolean");
+    }
     expression = xml_attribute_value(id_attribute);
     if (expression.data == NULL || expression.size == 0u) {
         return fail(
@@ -2940,6 +2963,11 @@ static ccxml_status copy_program(
                     xml_string_view expression;
                     action_row->kind = CCXML_ACTION_DIALOG_TERMINATE;
                     impl->uses_dialog_terminate = true;
+                    const xml_attribute immediate =
+                        node_unqualified_attribute(action, "immediate");
+                    action_row->dialog_terminate_immediate =
+                        immediate.impl != NULL &&
+                        view_equal(xml_attribute_value(immediate), "true");
                     for (dialog_attribute_index = 0u;
                          dialog_attribute_index <
                              xml_node_attribute_count(action);

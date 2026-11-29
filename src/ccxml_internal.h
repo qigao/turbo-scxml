@@ -72,6 +72,7 @@ typedef struct ccxml_action_row {
     bool destination_is_dynamic;
     bool name_is_dynamic;
     bool target_type_is_dynamic;
+    bool dialog_terminate_immediate;
     ccxml_send_delay_kind delay_kind;
     size_t branch_next;
     size_t block_end;

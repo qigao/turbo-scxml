@@ -2214,7 +2214,7 @@ static ccxml_status execute_transition_actions(
                 const ccxml_dialog_terminate_request request = {
                     .dialog_id = dialog_id.data,
                     .dialog_id_size = dialog_id.size,
-                    .immediate = false};
+                    .immediate = action->dialog_terminate_immediate};
                 adapter_status =
                     impl->telephony.prepare_dialog_terminate(
                         impl->telephony_user, &request, &ticket, &error);

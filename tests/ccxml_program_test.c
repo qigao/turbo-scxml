@@ -2142,11 +2142,11 @@ spec("CCXML program") {
             check_null(program.impl);
         }
 
-        it("rejects explicit immediate mode") {
+        it("rejects dynamic immediate mode outside the constant Boolean profile") {
             const char *source =
                 "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'>"
                 "<eventprocessor><transition event='dialog.stop'>"
-                "<dialogterminate dialogid='dialog.id' immediate='false'/>"
+                "<dialogterminate dialogid='dialog.id' immediate='flag'/>"
                 "</transition></eventprocessor></ccxml>";
             ccxml_program program = {0};
             ccxml_diagnostic diagnostic = {0};

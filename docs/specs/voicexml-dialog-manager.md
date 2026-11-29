@@ -342,9 +342,19 @@ wrong-kind requested values; it does not add JavaScript truthiness or a
 dynamic type fallback. The existing asynchronous dialog fixture dispatches
 two different named results after the manager releases their Sessions.
 
-Immediate termination is not part of the current manager contract. Normal
-termination quiesces external producers before dispatching hangup and closing
-the Session; the barrier is called only once for that Session.
+The constant Boolean `immediate='true'` mode destroys the dialog at the
+next manager progress turn without dispatching hangup or returning exit
+values. It can cancel a committed but not yet executed prepare or start
+without fetching or running the dialog. Producers are quiesced exactly once
+before runtime destruction. An empty `dialog.exit` is retained on FULL;
+a later turn retries publication only. If a terminal event was already
+selected, termination leaves its original outcome intact. Ticket discard
+restores the prior row state without executing shutdown.
+
+This owner-driven profile does not synchronously post events inside CCXML
+effect commit. Actual media bridge teardown and `conference.unjoined`
+remain a separate integration requirement; no synthetic bridge events are
+emitted. Normal termination continues to dispatch hangup before closing.
 
 ## Backpressure and limits
 
