@@ -95,7 +95,7 @@ static bool processor_config_valid(
     if (config == NULL || out_authority_size == NULL ||
         out_base_path_size == NULL ||
         config->abi_version != SCXML_CHTTP_ABI_V1 ||
-        config->struct_size < sizeof(*config) ||
+        config->struct_size != sizeof(*config) ||
         config->endpoint_capacity == 0u || config->egress_capacity == 0u ||
         config->max_access_uri_bytes == 0u ||
         config->max_event_name_bytes == 0u ||
@@ -806,7 +806,7 @@ int scxml_chttp_binding_init(
         return SALTS_EINVAL;
     if (binding->impl != NULL) return SALTS_EALREADY;
     if (config->abi_version != SCXML_CHTTP_ABI_V1 ||
-        config->struct_size < sizeof(*config) ||
+        config->struct_size != sizeof(*config) ||
         !downstream_adapter_valid(config->scxml_adapter))
         return SALTS_EINVAL;
     status = uuid_v4_generate(uuid);

@@ -106,7 +106,7 @@ bool scxml_quickjs_limits_valid(
     const scxml_quickjs_compile_options_v1 *options) {
     return options != NULL &&
         options->abi_version == SCXML_QUICKJS_COMPILE_OPTIONS_ABI_V1 &&
-        options->struct_size >= sizeof(*options) &&
+        options->struct_size == sizeof(*options) &&
         cmeta_data_desc_valid(options->root) &&
         options->root->kind == CMETA_DATA_STRUCT &&
         options->root->storage_type != NULL &&

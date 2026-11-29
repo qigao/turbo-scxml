@@ -380,8 +380,10 @@ settle before their generation can drain.
 
 The full native CI runs static Component, typed interceptor, CNet request
 and domain lifecycle, and VoiceXML DialogManager/Actor suites, including
-ASan+UBSan. Dedicated static Component/CNet Invoke overlap coverage is a
-follow-up to the removal of the DSO-specific suite.
+ASan+UBSan. Existing tests exercise static Invoke generation publication,
+real CNet operation completion during cancellation, Host endpoint reuse,
+and direct NativeIO ACT reuse with Session/scope retirement. The CNet and
+direct ACT cases are distinct witnesses, not one operation identity.
 
 See [split SDK CI](docs/specs/split-sdk-ci.md) and
 [Provider interfaces](docs/specs/scxml-cmeta-provider-interfaces.md).

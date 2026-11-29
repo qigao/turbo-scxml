@@ -296,6 +296,11 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         scxml_chttp_resource resource = {0};
         scxml_text_resource text = {0};
         const scxml_text_resource_adapter_v1 *adapter;
+        scxml_chttp_resource_config_v2 config = default_config_v2(&probe);
+        config.struct_size = sizeof(config) + 1u;
+        check_equal(scxml_chttp_resource_init_v2(&resource, &config),
+                    SCXML_INVALID_ARGUMENT);
+        check_null(resource.impl);
         init_with_probe_v2(&resource, &probe);
         adapter = scxml_chttp_resource_text_adapter(&resource);
         check_not_null(adapter);
@@ -308,6 +313,13 @@ spec("TurboSCXML optional CHTTP resource adapter") {
         check_equal(probe.get_calls, 0u);
 
         probe.resolve_status = SCXML_RESOURCE_OK;
+        probe.resolution.struct_size = sizeof(probe.resolution) + 1u;
+        check_equal(adapter->open(
+                        &resource, "tenant:script", sizeof("tenant:script") - 1u,
+                        32u, &text), SCXML_RESOURCE_DENIED);
+        check_equal(probe.get_calls, 0u);
+        check_null(text.lease);
+        probe.resolution.struct_size = sizeof(probe.resolution);
         probe.response_media_type = "application/json";
         check_equal(adapter->open(
                         &resource, "tenant:script", sizeof("tenant:script") - 1u,

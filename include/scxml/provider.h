@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-/* Exact reflected native contracts for static and ServiceHost DSO providers.
+/* Exact reflected native contracts for static ServiceHost providers.
  * The metadata describes the existing typed calls; no new vtable slots.
  * All pointer arguments are borrowed for the call. Effect tickets transfer
  * only through the existing accepted-result protocol in scxml.h. */

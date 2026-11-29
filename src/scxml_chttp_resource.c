@@ -109,7 +109,7 @@ static bool resolution_valid(
     const scxml_chttp_resolution_v1 *resolution) {
     return impl != NULL && resolution != NULL &&
         resolution->abi_version == SCXML_CHTTP_RESOLUTION_ABI_V1 &&
-        resolution->struct_size >= sizeof(*resolution) &&
+        resolution->struct_size == sizeof(*resolution) &&
         view_valid(resolution->connection_uri,
                    resolution->connection_uri_size,
                    impl->config.max_connection_uri_bytes) &&
@@ -176,7 +176,7 @@ static bool config_v2_valid(
     const scxml_chttp_resource_config_v2 *config) {
     return config != NULL &&
         config->abi_version == SCXML_CHTTP_RESOURCE_CONFIG_ABI_V2 &&
-        config->struct_size >= sizeof(*config) && config->client != NULL &&
+        config->struct_size == sizeof(*config) && config->client != NULL &&
         config->client->impl != NULL && config->resolve != NULL &&
         config->timeout_ms != 0u &&
         config->max_connection_uri_bytes != 0u &&
