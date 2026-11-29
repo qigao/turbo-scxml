@@ -192,6 +192,10 @@ jobs:
           path: stage/release
       - name: Assemble qualified release bundle
         run: python cmake/ci/package-sdk.py assemble stage/release
+      - name: Verify final release manifest and archive contents
+        run: |
+          version=$(python -c 'import json; print(json.load(open("stage/release/release-manifest.json"))["version"])')
+          python cmake/ci/release-sdk.py verify stage/release cmake/ci/sdk-lock.json "$version"
       - uses: actions/upload-artifact@v4
         with:
           name: turbo-scxml-release-bundle-${{ github.sha }}-${{ github.run_attempt }}
