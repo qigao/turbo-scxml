@@ -1,5 +1,11 @@
 #include <scxml/cnet_domain_fence.h>
 
+#ifdef SCXML_CNET_TEST_COMPONENT
+#include <scxml/component.h>
+#include <cmeta/cmeta.h>
+#include <cflow/executor.h>
+#endif
+
 #include <cnet/cnet.h>
 #include <core/clock.h>
 #include <threads/threads.h>
@@ -27,6 +33,175 @@ typedef struct fence_receiver {
     size_t used;
 } fence_receiver;
 
+#ifdef SCXML_CNET_TEST_COMPONENT
+#define FENCE_COMPONENT_ID "FenceInvokeComponent"
+cmeta_component(FenceInvokeComponent, cmeta_provides(scxml_invoke_provider));
+
+/* The fixture owns no transport or executor besides the existing Session and
+ * CNet owner. The invocation token and the CNet operation are distinct. */
+typedef struct fence_invoke {
+    scxml_session session;
+    cflow_executor executor;
+    uint64_t token;
+    size_t starts;
+    size_t cancels;
+    size_t unexpected_forwards;
+    size_t discards;
+    size_t closes;
+    atomic_bool native_pending;
+    atomic_bool closed;
+    int anchor;
+    cmeta_object_interface_provider interfaces;
+    salts_configurator_provider_binding binding;
+    salts_configurator_deployment deployment;
+} fence_invoke;
+
+typedef struct fence_component {
+    fence_invoke invoke;
+    salts_service_host_generation generation;
+    salts_configurator_deployment deployments[1];
+    salts_configurator_instance instances[1];
+    salts_configurator_dependency dependencies[1];
+    size_t activation_order[1];
+    salts_service_host_module modules[1];
+    scxml_component_scope scope;
+    scxml_component_invoke_provider provider;
+} fence_component;
+
+static void fence_invoke_start_commit(void *user) {
+    ++((fence_invoke *)user)->starts;
+}
+
+static void fence_invoke_cancel_commit(void *user) {
+    ++((fence_invoke *)user)->cancels;
+}
+
+static void fence_invoke_discard(void *user) {
+    ++((fence_invoke *)user)->discards;
+}
+
+static scxml_adapter_status fence_invoke_start(
+    void *user, const scxml_invoke_start_request *request,
+    cflow_statechart_effect_ticket *ticket, const char **error) {
+    fence_invoke *invoke = (fence_invoke *)user;
+    if (request->token == 0u || request->id_size != 3u ||
+        memcmp(request->id, "job", 3u) != 0)
+        return SCXML_ADAPTER_INVALID_CONTRACT;
+    invoke->token = request->token;
+    *ticket = (cflow_statechart_effect_ticket){
+        fence_invoke_start_commit, fence_invoke_discard, invoke};
+    *error = NULL;
+    return SCXML_ADAPTER_ACCEPTED;
+}
+
+static scxml_adapter_status fence_invoke_cancel(
+    void *user, const scxml_invoke_cancel_request *request,
+    cflow_statechart_effect_ticket *ticket, const char **error) {
+    fence_invoke *invoke = (fence_invoke *)user;
+    if (request->token != invoke->token || request->id_size != 3u ||
+        memcmp(request->id, "job", 3u) != 0)
+        return SCXML_ADAPTER_INVALID_CONTRACT;
+    *ticket = (cflow_statechart_effect_ticket){
+        fence_invoke_cancel_commit, fence_invoke_discard, invoke};
+    *error = NULL;
+    return SCXML_ADAPTER_ACCEPTED;
+}
+
+/* CMeta's exact reflected interface requires every declared method slot.
+ * FORWARD is not advertised by this provider; calling it is a contract error,
+ * never a successful no-op. */
+static scxml_adapter_status fence_invoke_forward(
+    void *user, const scxml_invoke_forward_request *request,
+    cflow_statechart_effect_ticket *ticket, const char **error) {
+    fence_invoke *invoke = (fence_invoke *)user;
+    (void)request;
+    ++invoke->unexpected_forwards;
+    *ticket = (cflow_statechart_effect_ticket){0};
+    *error = "forward capability is not admitted";
+    return SCXML_ADAPTER_INVALID_CONTRACT;
+}
+
+static void fence_invoke_close(void *user) {
+    fence_invoke *invoke = (fence_invoke *)user;
+    ++invoke->closes;
+    atomic_store_explicit(&invoke->closed, true, memory_order_release);
+}
+
+static bool fence_invoke_quiescent(void *user) {
+    const fence_invoke *invoke = (const fence_invoke *)user;
+    return atomic_load_explicit(&invoke->closed, memory_order_acquire) &&
+        !atomic_load_explicit(&invoke->native_pending, memory_order_acquire);
+}
+
+static const scxml_invoke_provider_vtable fence_invoke_vtable = {
+    .implementation = "static-fence-invoke",
+    .capabilities = SCXML_INVOKE_CAP_START | SCXML_INVOKE_CAP_CANCEL,
+    .prepare_start = fence_invoke_start,
+    .prepare_cancel = fence_invoke_cancel,
+    .prepare_forward = fence_invoke_forward,
+    .close = fence_invoke_close,
+    .is_quiescent = fence_invoke_quiescent
+};
+
+static cmeta_status fence_invoke_project(
+    void *context, const cmeta_object_ref *object,
+    const cmeta_interface_desc *expected, cmeta_interface_projection *out) {
+    if (!cmeta_interface_desc_equal(expected, scxml_invoke_provider_interface()))
+        return CMETA_TRAIT_MISSING;
+    (void)object;
+    *out = (cmeta_interface_projection){
+        sizeof(*out), scxml_invoke_provider_interface(),
+        context, &fence_invoke_vtable};
+    return CMETA_OK;
+}
+
+static cmeta_status SALTS_CONFIGURATOR_CALL fence_invoke_create(
+    void *context, const cmeta_data_desc *config_desc,
+    const void *config_value, const salts_configurator_dependency *dependencies,
+    size_t dependency_count, cmeta_object_ref *out) {
+    fence_invoke *invoke = (fence_invoke *)context;
+    (void)dependencies;
+    if (config_desc != NULL || config_value != NULL || dependency_count != 0u)
+        return CMETA_INVALID_ARGUMENT;
+    return cmeta_object_borrow(out, &invoke->anchor, &cmeta_data_int, NULL);
+}
+
+static salts_service_host_status fence_component_build(
+    fence_component *component, uint64_t generation_id) {
+    fence_invoke *invoke = &component->invoke;
+    const salts_service_host_generation_storage storage = {
+        component->deployments, 1u, component->instances, 1u,
+        component->dependencies, 1u, component->activation_order, 1u,
+        component->modules, 1u};
+    atomic_init(&invoke->native_pending, false);
+    atomic_init(&invoke->closed, false);
+    invoke->interfaces = (cmeta_object_interface_provider){
+        sizeof(invoke->interfaces), invoke, fence_invoke_project};
+    invoke->binding = (salts_configurator_provider_binding){
+        sizeof(invoke->binding), SALTS_CONFIGURATOR_PROVIDER_BINDING_ABI_VERSION,
+        cmeta_component_meta(FenceInvokeComponent), invoke, &invoke->interfaces,
+        fence_invoke_create, NULL, NULL};
+    invoke->deployment = (salts_configurator_deployment){
+        &invoke->binding, NULL, NULL};
+    component->deployments[0] = invoke->deployment;
+    return salts_service_host_generation_build(
+        &component->generation, generation_id, NULL, &storage,
+        component->deployments, 1u, NULL, 0u, NULL, 0u);
+}
+
+static scxml_session_config fence_session_config(
+    const scxml_program *program, fence_component *component) {
+    return (scxml_session_config){
+        .program = program, .executor = &component->invoke.executor,
+        .external_event_capacity = 4u, .internal_event_capacity = 4u,
+        .completion_capacity = 4u, .microstep_limit = 32u,
+        .effect_capacity = 4u, .adapter_internal_event_capacity = 4u,
+        .invocation_capacity = 1u,
+        .invoke = scxml_component_invoke_provider_adapter(&component->provider),
+        .invoke_user = scxml_component_invoke_provider_user(&component->provider)};
+}
+#endif
+
 typedef struct fence_submit {
     scxml_cnet_domain_fence *fence;
     cnet_client *client;
@@ -35,6 +210,14 @@ typedef struct fence_submit {
     size_t size;
     bool attempt_reentry;
     int reenter_result;
+    cnet_operation operation;
+    cnet_send_result completion;
+    size_t completion_count;
+#ifdef SCXML_CNET_TEST_COMPONENT
+    fence_invoke *invoke;
+    cflow_mailbox_status invoke_done_status;
+    size_t invoke_done_calls;
+#endif
 } fence_submit;
 
 typedef struct fence_quiescence {
@@ -109,6 +292,28 @@ static void incoming_receive(
     probe->used += view->size;
 }
 
+static void submit_complete(void *user, const cnet_send_result *result) {
+    fence_submit *submit = (fence_submit *)user;
+    submit->completion = *result;
+    ++submit->completion_count;
+#ifdef SCXML_CNET_TEST_COMPONENT
+    if (submit->invoke != NULL) {
+        /* A callback is tied to this accepted operation, not to a mutable
+           generation selector or the order of observer notifications. */
+        if (result->status == SALTS_OK &&
+            result->operation.id == submit->operation.id &&
+            result->connection.slot == submit->connection.slot &&
+            result->connection.generation == submit->connection.generation) {
+            ++submit->invoke_done_calls;
+            submit->invoke_done_status = scxml_session_report_invoke_done(
+                &submit->invoke->session, submit->invoke->token);
+        }
+        atomic_store_explicit(&submit->invoke->native_pending, false,
+                              memory_order_release);
+    }
+#endif
+}
+
 static int submit_bytes(void *user) {
     fence_submit *submit = (fence_submit *)user;
     mem_buffer_t *buffer;
@@ -125,8 +330,19 @@ static int submit_bytes(void *user) {
     if (buffer == NULL) return SALTS_ENOMEM;
     memcpy(mem_buffer_data(buffer), submit->bytes, submit->size);
     mem_set_used(buffer, submit->size);
-    status = cnet_send_buffer(submit->client, submit->connection, buffer);
+    mem_slice_t slice = mem_slice(buffer, 0u, submit->size);
+    const cnet_send_options options = {
+        .segments = &slice, .segment_count = 1u,
+        .complete = submit_complete, .user = submit};
+    status = cnet_send(submit->client, submit->connection, &options,
+                       &submit->operation, NULL);
+    mem_slice_release(&slice);
     mem_buffer_release(buffer);
+#ifdef SCXML_CNET_TEST_COMPONENT
+    if (status == SALTS_OK && submit->invoke != NULL)
+        atomic_store_explicit(&submit->invoke->native_pending, true,
+                              memory_order_release);
+#endif
     return status;
 }
 
@@ -226,6 +442,45 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         const uint64_t gen1 = UINT64_C(11), gen2 = UINT64_C(12),
                        gen3 = UINT64_C(13), gen4 = UINT64_C(14);
 
+#ifdef SCXML_CNET_TEST_COMPONENT
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0'>"
+            "<state id='worker'><invoke id='job'/>"
+            "<transition event='leave' target='idle'/>"
+            "<transition event='done.invoke.job' target='done'/></state>"
+            "<state id='idle'><transition event='done.invoke.job' target='bad'/></state>"
+            "<final id='done'/><final id='bad'/></scxml>";
+        fence_component components[2] = {{0}, {0}};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_program program = {0};
+        scxml_diagnostic diagnostic = {0};
+        cflow_event_view leave = {0};
+        scxml_invoke_stats invoke_stats = {0};
+        cflow_statechart_instance_stats machine = {0};
+
+        check_equal(scxml_compile(&program, source, sizeof(source) - 1u,
+                                  NULL, &diagnostic), SCXML_OK);
+        check_true(scxml_program_event(&program, "leave", 5u, &leave));
+        check_equal(fence_component_build(&components[0], gen1), SALTS_SERVICE_HOST_OK);
+        check_equal(fence_component_build(&components[1], gen2), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &components[0].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(scxml_component_scope_acquire(&components[0].scope, &runtime),
+                    SCXML_COMPONENT_OK);
+        check_equal(scxml_component_invoke_provider_bind(
+            &components[0].provider, &components[0].scope, FENCE_COMPONENT_ID,
+            SCXML_INVOKE_CAP_START | SCXML_INVOKE_CAP_CANCEL), SCXML_COMPONENT_OK);
+        check_true(cflow_executor_serial_init(&components[0].invoke.executor));
+        const scxml_session_config old_config = fence_session_config(&program, &components[0]);
+        check_equal(scxml_session_init(&components[0].invoke.session, &old_config),
+                    CFLOW_STATECHART_INSTANCE_OK);
+        check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
+        check_equal(components[0].invoke.starts, (size_t)1u);
+        check_true(components[0].invoke.token != UINT64_C(0));
+#endif
+
         check_equal(scxml_cnet_domain_fence_init(&fence), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_attach(&fence, gen1), SALTS_OK);
         check_equal(scxml_cnet_domain_fence_attach(&fence, gen1), SALTS_EALREADY);
@@ -262,8 +517,13 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
             .fence = &fence, .client = &sender, .connection = outgoing,
             .bytes = a, .size = sizeof(a), .attempt_reentry = true
         };
+#ifdef SCXML_CNET_TEST_COMPONENT
+        send1.invoke = &components[0].invoke;
+#endif
         check_equal(scxml_cnet_domain_fence_try_submit(
             &fence, gen1, submit_bytes, &send1), SALTS_OK);
+        check_true(send1.operation.id != UINT64_C(0));
+        check_equal(send1.completion_count, (size_t)0u);
         check_equal(send1.reenter_result, SALTS_EBUSY);
         /* g1's first native write may still be in-flight when g2 publishes.
            The actual CNet terminal is NOT a Component switch callback. */
@@ -281,12 +541,52 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_equal(scxml_cnet_domain_fence_retire(
             &fence, gen1, check_quiescence, &g1), SALTS_EBUSY);
 
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &components[1].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_true(previous == &components[0].generation);
+        check_equal(scxml_component_scope_acquire(&components[1].scope, &runtime),
+                    SCXML_COMPONENT_OK);
+        check_equal(scxml_component_invoke_provider_bind(
+            &components[1].provider, &components[1].scope, FENCE_COMPONENT_ID,
+            SCXML_INVOKE_CAP_START | SCXML_INVOKE_CAP_CANCEL), SCXML_COMPONENT_OK);
+        check_true(cflow_executor_serial_init(&components[1].invoke.executor));
+        const scxml_session_config new_config = fence_session_config(&program, &components[1]);
+        check_equal(scxml_session_init(&components[1].invoke.session, &new_config),
+                    CFLOW_STATECHART_INSTANCE_OK);
+        check_true(cflow_executor_wait_idle(&components[1].invoke.executor));
+        check_equal(components[1].invoke.starts, (size_t)1u);
+
+        /* The old Invoke's committed exit cancels its language token while
+           the accepted native send still owns its distinct completion. */
+        check_equal(scxml_session_try_send(&components[0].invoke.session, &leave),
+                    CFLOW_MAILBOX_OK);
+        check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
+        check_equal(components[0].invoke.cancels, (size_t)1u);
+        check_true(scxml_session_get_invoke_stats(&components[0].invoke.session, &invoke_stats));
+        check_equal(invoke_stats.active, (size_t)0u);
+        check_equal(invoke_stats.cancelled, UINT64_C(1));
+        check_equal(send1.completion_count, (size_t)0u);
+        check_true(atomic_load_explicit(&components[0].invoke.native_pending, memory_order_acquire));
+        check_equal(scxml_component_invoke_provider_destroy(&components[0].provider),
+                    SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_scope_release(&components[0].scope), SCXML_COMPONENT_BUSY);
+        check_equal(salts_service_host_generation_drain(&runtime, &components[0].generation),
+                    SALTS_SERVICE_HOST_BUSY);
+#endif
+
         send2 = (fence_submit){
             .fence = &fence, .client = &sender, .connection = outgoing,
             .bytes = b, .size = sizeof(b)
         };
+#ifdef SCXML_CNET_TEST_COMPONENT
+        send2.invoke = &components[1].invoke;
+#endif
         check_equal(scxml_cnet_domain_fence_try_submit(
             &fence, gen2, submit_bytes, &send2), SALTS_OK);
+        check_true(send2.operation.id != UINT64_C(0));
+        check_true(send2.operation.id != send1.operation.id);
+        check_equal(send2.completion_count, (size_t)0u);
 
         /* Old completion remains authoritative under the original CNet
            connection/request identity, even after its generation was fenced. */
@@ -303,9 +603,53 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_true(memcmp(recv_probe.received, "AB", 2u) == 0);
         /* Real CNet completion is necessary, but not sufficient: the original
            Component scope / deferred provider borrowers must also quiesce. */
-        g1.native_done = true;
+        check_equal(send1.completion_count, (size_t)1u);
+        check_equal(send2.completion_count, (size_t)1u);
+        check_equal(send1.completion.operation.id, send1.operation.id);
+        check_equal(send2.completion.operation.id, send2.operation.id);
+        check_equal(send1.completion.status, SALTS_OK);
+        check_equal(send2.completion.status, SALTS_OK);
+        check_equal(send1.completion.requested_bytes, sizeof(a));
+        check_equal(send2.completion.requested_bytes, sizeof(b));
+        g1.native_done = send1.completion_count == 1u;
         check_equal(scxml_cnet_domain_fence_retire(
             &fence, gen1, check_quiescence, &g1), SALTS_EBUSY);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_equal(send1.invoke_done_calls, (size_t)1u);
+        check_equal(send2.invoke_done_calls, (size_t)1u);
+        check_equal(send1.invoke_done_status, CFLOW_MAILBOX_INVALID_ARGUMENT);
+        check_equal(send2.invoke_done_status, CFLOW_MAILBOX_OK);
+        check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
+        check_true(cflow_executor_wait_idle(&components[1].invoke.executor));
+        check_true(scxml_session_get_stats(&components[0].invoke.session, &machine));
+        check_false(machine.done);
+        check_false(machine.errored);
+        check_true(scxml_session_get_invoke_stats(&components[0].invoke.session, &invoke_stats));
+        check_equal(invoke_stats.returned_rejected, UINT64_C(1));
+        check_equal(invoke_stats.completed, UINT64_C(0));
+        check_true(scxml_session_get_stats(&components[1].invoke.session, &machine));
+        check_true(machine.done);
+        check_false(machine.errored);
+        check_true(scxml_session_get_invoke_stats(&components[1].invoke.session, &invoke_stats));
+        check_equal(invoke_stats.completed, UINT64_C(1));
+        check_equal(invoke_stats.active, (size_t)0u);
+        check_equal(components[0].invoke.discards, (size_t)0u);
+        check_equal(components[1].invoke.discards, (size_t)0u);
+        check_equal(components[0].invoke.unexpected_forwards, (size_t)0u);
+        check_equal(components[1].invoke.unexpected_forwards, (size_t)0u);
+        check_equal(components[1].invoke.cancels, (size_t)0u);
+        check_equal(salts_service_host_generation_drain(&runtime, &components[0].generation),
+                    SALTS_SERVICE_HOST_BUSY);
+
+        check_equal(scxml_session_destroy(&components[0].invoke.session), CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(components[0].invoke.closes, (size_t)1u);
+        cflow_executor_destroy(&components[0].invoke.executor);
+        check_equal(scxml_component_invoke_provider_destroy(&components[0].provider), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&components[0].scope), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &components[0].generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_true(components[1].scope.live);
+#endif
         g1.component_scope_released = true;
         check_equal(scxml_cnet_domain_fence_retire(
             &fence, gen1, check_quiescence, &g1), SALTS_OK);
@@ -328,7 +672,21 @@ spec("ACE CNet domain exclusive owner and Component generation fencing") {
         check_equal(scxml_cnet_domain_fence_destroy(&fence), SALTS_EBUSY);
         check_equal(scxml_cnet_domain_fence_try_submit(
             &fence, gen4, submit_bytes, &send2), SALTS_ESHUTDOWN);
-        g2.native_done = true;
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_equal(scxml_session_destroy(&components[1].invoke.session), CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(components[1].invoke.closes, (size_t)1u);
+        cflow_executor_destroy(&components[1].invoke.executor);
+        check_equal(scxml_component_invoke_provider_destroy(&components[1].provider), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&components[1].scope), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_runtime_close(&runtime, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &components[1].generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(runtime.attached_generations, (size_t)0u);
+        check_equal(runtime.active_scopes, (size_t)0u);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
+        scxml_program_destroy(&program);
+#endif
+        g2.native_done = send2.completion_count == 1u;
         g2.component_scope_released = true;
         check_equal(scxml_cnet_domain_fence_retire(
             &fence, gen2, check_quiescence, &g2), SALTS_OK);
