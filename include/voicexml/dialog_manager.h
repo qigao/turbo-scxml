@@ -24,7 +24,10 @@ typedef enum vxml_dialog_event_sink_status {
     VXML_DIALOG_EVENT_INVALID_ARGUMENT
 } vxml_dialog_event_sink_status;
 
-/** Callback-scoped manager Event. Copy any retained bytes before returning. */
+/** Callback-scoped manager Event. Copy any retained bytes and typed result
+ * entries before returning. Result is present only for a successful dialog.exit
+ * with a terminal VoiceXML result. FULL retains the owning Session unchanged;
+ * ACCEPTED or manager close releases it. */
 typedef struct vxml_dialog_event_v1 {
     uint32_t abi_version;
     size_t struct_size;
@@ -35,6 +38,7 @@ typedef struct vxml_dialog_event_v1 {
     const char *connection_id;
     size_t connection_id_size;
     vxml_status voice_status;
+    vxml_exit_result_view result;
 } vxml_dialog_event_v1;
 
 /**

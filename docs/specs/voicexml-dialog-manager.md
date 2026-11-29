@@ -303,8 +303,24 @@ pair. No additional dependency or separate executor is introduced.
   session path used by prepared start.
 - prepared `dialogstart`: reuse the retained program, bind the copied
   connection ID, and start.
-- normal `dialogterminate`: close/destroy retained VoiceXML runtime state and
-  publish `dialog.exit`.
+- normal `dialogterminate`: quiesce the producers and dispatch hangup.
+  A successful exited Session retains its committed terminal result until
+  `dialog.exit` is accepted; a non-exited or failed runtime is settled before
+  publication. An already-selected pending exit keeps its original status
+  and result when termination arrives before delivery.
+
+The manager Event carries a callback-scoped `vxml_exit_result_view` into the
+same Session-owned typed snapshot used by the native CMeta and QuickJS FIA
+profiles. No new result allocation or dependency on the optional CMeta library
+is introduced in DialogManager. EMPTY means no result; EXPRESSION has one
+unnamed typed value (including explicit undefined); NAMELIST contains named
+typed entries. Name and string bytes are borrowed, not NUL-terminated by
+contract. The sink copies any retained data before ACCEPTED. FULL does not
+advance the Session or invalidate the snapshot; close releases the pending
+row. Non-exit and failed events have no result. CCXML expression projection
+is the next stage: CCXML 1.0 Appendix D.7 specifies `event$.values` for expr
+and `event$.values.<name>` for namelist. Immediate termination remains
+unsupported.
 
 Immediate termination is not part of the current manager contract. Normal
 termination quiesces external producers before dispatching hangup and closing

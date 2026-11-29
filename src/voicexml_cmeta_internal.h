@@ -626,11 +626,6 @@ typedef struct vxml_cmeta_exec_frame {
     size_t action_end;
 } vxml_cmeta_exec_frame;
 
-typedef struct vxml_cmeta_exit_entry {
-    vxml_cmeta_name_view name;
-    vxml_cmeta_value_view value;
-} vxml_cmeta_exit_entry;
-
 typedef struct vxml_cmeta_exit_snapshot {
     vxml_cmeta_exit_kind kind;
     vxml_cmeta_exit_entry *entries;

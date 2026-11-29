@@ -76,6 +76,53 @@ typedef enum vxml_session_state {
     VXML_SESSION_SCRIPTING
 } vxml_session_state;
 
+/* Shared typed value views used by the native and scripting profiles. */
+typedef struct vxml_cmeta_name_view {
+    const char *data;
+    size_t size;
+} vxml_cmeta_name_view;
+
+typedef enum vxml_cmeta_value_kind {
+    VXML_CMETA_VALUE_UNDEFINED = 0,
+    VXML_CMETA_VALUE_BOOL,
+    VXML_CMETA_VALUE_SINT,
+    VXML_CMETA_VALUE_UINT,
+    VXML_CMETA_VALUE_FLOAT,
+    VXML_CMETA_VALUE_STRING
+} vxml_cmeta_value_kind;
+
+typedef struct vxml_cmeta_value_view {
+    vxml_cmeta_value_kind kind;
+    union {
+        bool boolean;
+        int64_t sint;
+        uint64_t uint_value;
+        double number;
+        struct { const char *data; size_t size; } string;
+    } data;
+} vxml_cmeta_value_view;
+
+typedef enum vxml_cmeta_exit_kind {
+    VXML_CMETA_EXIT_EMPTY = 0,
+    VXML_CMETA_EXIT_EXPRESSION,
+    VXML_CMETA_EXIT_NAMELIST
+} vxml_cmeta_exit_kind;
+
+typedef struct vxml_cmeta_exit_entry {
+    vxml_cmeta_name_view name;
+    vxml_cmeta_value_view value;
+} vxml_cmeta_exit_entry;
+
+/** Immutable, borrowed terminal result; EMPTY means no returned value.
+ * EXPRESSION has one unnamed entry (which may itself be undefined).
+ * NAMELIST contains the named entries, in source order.
+ * Names and strings are byte views, not necessarily NUL-terminated. */
+typedef struct vxml_exit_result_view {
+    vxml_cmeta_exit_kind kind;
+    const vxml_cmeta_exit_entry *entries;
+    size_t count;
+} vxml_exit_result_view;
+
 typedef enum vxml_submit_enctype {
     VXML_SUBMIT_ENCTYPE_URLENCODED = 1,
     VXML_SUBMIT_ENCTYPE_MULTIPART_FORM_DATA

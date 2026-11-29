@@ -693,6 +693,7 @@ vxml_status vxml_session_close(vxml_session *session) {
         impl->submit_enctype = 0;
         impl->submit_fields = NULL;
         impl->submit_field_count = 0u;
+        impl->exit_result = (vxml_exit_result_view){0};
         impl->state = VXML_SESSION_CLOSED;
     }
     return VXML_OK;
