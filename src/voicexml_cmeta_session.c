@@ -14175,12 +14175,20 @@ vxml_status vxml_session_cmeta_prompt_media_run_ready(
     return VXML_OK;
 }
 
-static vxml_cmeta_prompt_barge_result prompt_media_barge_impl(
+vxml_cmeta_prompt_barge_result
+vxml_session_cmeta_prompt_media_barge_in(
     vxml_session *session,
-    uint64_t collect_generation,
-    vxml_cmeta_prompt_bargein_type signal_type,
-    bool timing_valid,
-    uint64_t playback_elapsed_ms) {
+    const vxml_cmeta_prompt_barge_v3 *barge) {
+    if (barge == NULL ||
+        barge->abi_version != VXML_CMETA_PROMPT_BARGE_ABI_V3 ||
+        barge->struct_size != sizeof(*barge) ||
+        (!barge->has_playback_elapsed && barge->playback_elapsed_ms != 0u))
+        return VXML_CMETA_PROMPT_BARGE_INVALID_ARGUMENT;
+    const uint64_t collect_generation = barge->collect_generation;
+    const vxml_cmeta_prompt_bargein_type signal_type = barge->signal_type;
+    const bool timing_valid = barge->has_playback_elapsed;
+    const uint64_t playback_elapsed_ms = barge->playback_elapsed_ms;
+
     vxml_session_impl *impl;
     vxml_cmeta_session_data *profile;
     const vxml_cmeta_program_data *program;
@@ -14241,39 +14249,20 @@ static vxml_cmeta_prompt_barge_result prompt_media_barge_impl(
     return VXML_CMETA_PROMPT_BARGE_CANCELED;
 }
 
-vxml_cmeta_prompt_barge_result
-vxml_session_cmeta_prompt_media_barge_in(
+vxml_cmeta_prompt_mark_result
+vxml_session_cmeta_prompt_media_mark(
     vxml_session *session,
-    uint64_t collect_generation,
-    vxml_cmeta_prompt_bargein_type signal_type) {
-    return prompt_media_barge_impl(
-        session, collect_generation, signal_type,
-        false, UINT64_C(0));
-}
+    const vxml_cmeta_prompt_mark_progress_v3 *progress) {
+    if (progress == NULL ||
+        progress->abi_version != VXML_CMETA_PROMPT_MARK_PROGRESS_ABI_V3 ||
+        progress->struct_size != sizeof(*progress) ||
+        (!progress->has_playback_elapsed && progress->playback_elapsed_ms != 0u))
+        return VXML_CMETA_PROMPT_MARK_INVALID_ARGUMENT;
+    const uint64_t generation = progress->generation;
+    const size_t segment_index = progress->segment_index;
+    const bool timing_valid = progress->has_playback_elapsed;
+    const uint64_t playback_elapsed_ms = progress->playback_elapsed_ms;
 
-vxml_cmeta_prompt_barge_result
-vxml_session_cmeta_prompt_media_barge_in_v2(
-    vxml_session *session,
-    const vxml_cmeta_prompt_barge_v2 *barge) {
-    if (barge == NULL ||
-        barge->abi_version != VXML_CMETA_PROMPT_BARGE_ABI_V2 ||
-        barge->struct_size < sizeof(*barge))
-        return VXML_CMETA_PROMPT_BARGE_INVALID_ARGUMENT;
-    return prompt_media_barge_impl(
-        session,
-        barge->collect_generation,
-        barge->signal_type,
-        true,
-        barge->playback_elapsed_ms);
-}
-
-
-static vxml_cmeta_prompt_mark_result prompt_media_mark_impl(
-    vxml_session *session,
-    uint64_t generation,
-    size_t segment_index,
-    bool timing_valid,
-    uint64_t playback_elapsed_ms) {
     vxml_session_impl *impl;
     vxml_cmeta_session_data *profile;
     const vxml_cmeta_program_data *program;
@@ -14409,33 +14398,6 @@ static vxml_cmeta_prompt_mark_result prompt_media_mark_impl(
             UINT64_C(0), memory_order_relaxed);
     }
     return VXML_CMETA_PROMPT_MARK_ACCEPTED;
-}
-
-vxml_cmeta_prompt_mark_result
-vxml_session_cmeta_prompt_media_mark(
-    vxml_session *session,
-    uint64_t generation,
-    size_t segment_index) {
-    return prompt_media_mark_impl(
-        session, generation, segment_index,
-        false, UINT64_C(0));
-}
-
-vxml_cmeta_prompt_mark_result
-vxml_session_cmeta_prompt_media_mark_v2(
-    vxml_session *session,
-    const vxml_cmeta_prompt_mark_progress_v2 *progress) {
-    if (progress == NULL ||
-        progress->abi_version !=
-            VXML_CMETA_PROMPT_MARK_PROGRESS_ABI_V2 ||
-        progress->struct_size < sizeof(*progress))
-        return VXML_CMETA_PROMPT_MARK_INVALID_ARGUMENT;
-    return prompt_media_mark_impl(
-        session,
-        progress->generation,
-        progress->segment_index,
-        true,
-        progress->playback_elapsed_ms);
 }
 
 vxml_status vxml_session_cmeta_prompt_media_last_mark(

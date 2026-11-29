@@ -44,6 +44,8 @@ completion.
 
 Prompt rows retain literal `bargein` and `bargeintype` policy.
 
+`vxml_session_cmeta_prompt_media_barge_in()` accepts one exact `vxml_cmeta_prompt_barge_v3` observation. Optional playback elapsed time uses `has_playback_elapsed`; absence requires zero elapsed, while measured zero is valid. Malformed records are rejected before cancellation.
+
 A barge signal is valid only when:
 
 - the supplied collect generation is the active collect generation;

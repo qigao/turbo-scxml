@@ -53,8 +53,10 @@ Session operation.
 ```text
 async provider callback
     -> host/provider marshal to Session owner
-    -> vxml_session_cmeta_prompt_media_mark(G, relative_segment)
+    -> vxml_session_cmeta_prompt_media_mark({G, relative_segment, optional elapsed})
 ```
+
+The exact `vxml_cmeta_prompt_mark_progress_v3` record carries optional provider playback elapsed time. An absent timeline requires zero elapsed; measured zero is valid. There is one owner-lane entry point, with no clock or alternate ABI.
 
 The mark operation validates:
 
