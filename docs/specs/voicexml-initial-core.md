@@ -32,16 +32,16 @@ No hidden application-root field is synthesized for an initial item.
 ## Provider boundary
 
 Initial recognition uses a separate caller-owned
-`vxml_cmeta_initial_collect_request_v1`; field/menu request layouts are
-unchanged. The existing collect adapter is extended only with an append-only
-`prepare_initial` tail.
+`vxml_cmeta_initial_collect_request_v1`. The exact Collect Adapter V2 exposes
+`prepare_initial` alongside its field/menu operations; capability admission
+determines which operations are available.
 
 Admission requires both:
 
 - `VXML_CMETA_COLLECT_CAP_SRGS_XML`
 - `VXML_CMETA_COLLECT_CAP_INITIAL_MULTI`
 
-Capability/tail mismatches fail before the provider callback.
+Capability or required-callback mismatches fail before the provider callback.
 
 ## Completion and PROCESS
 

@@ -650,7 +650,7 @@ relative URI and inherited timing until DialogManager resolves the URI against
 the current document. The existing DocumentStore cache-hit and non-fatal
 fetch-audio failure contracts remain authoritative.
 
-The historical URI-only `vxml_session_navigation()` API is unchanged.
-`vxml_navigation_request_v1` carries the timing fields only as an append-only
-tail.
+The sole `vxml_session_navigation_request()` API returns the complete
+`vxml_navigation_request_v1`, including timing fields. There is no URI-only
+projection that can drop the policy.
 
