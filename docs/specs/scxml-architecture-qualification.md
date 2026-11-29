@@ -122,10 +122,14 @@ borrowers before destroying the binding. Media and fetch-policy admission
 remain in the caller's VoiceXML adapter, not the generic Component binding.
 The focused public-binding test in `voicexml_component_dialog_test.c` exercises
 capability rejection, admission limits, one open/close pair, BUSY teardown
-and subsequent real DialogManager progress. The Actor and CCXML generation
-tests use distinct static provider instances, not DSO loading. The historical
-dynamic-only suites have been removed, so their old evidence is not a claim
-of current coverage.
+and subsequent real DialogManager progress. The CMeta language regression
+uses two distinct static provider instances, an old held resource lease and
+real Sessions on either side of generation publication. It checks each
+generation's POST fields, policy, parsed result, exact close counts, old
+generation drain and subsequent new-generation GET. The Actor and CCXML
+generation tests also use distinct static provider instances, not DSO loading.
+The historical dynamic-only suites have been removed, so their old evidence
+is not a claim of current coverage.
 
 The distinct Statechart Actor adoption study
 [#304](https://github.com/qigao/turbo-scxml/issues/304) remains deferred. It
