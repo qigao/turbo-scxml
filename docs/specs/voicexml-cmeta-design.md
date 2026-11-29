@@ -383,9 +383,8 @@ external evaluation, and runtime-missing path semantics remain unchanged.
 The later #209 slice extends the recognition collect boundary without widening
 the generic CMeta expression grammar. Form-scoped VoiceXML 2.1
 `recordutterance` and `recordutterancetype` properties compile into immutable
-policy. A separate collect request V2 exposes recording intent, requested media
-type, duration ceiling, and byte ceiling; the caller-owned V1 request remains
-byte-for-byte safe.
+policy. The complete collect request V2 exposes recording intent, requested
+media type, duration ceiling, and byte ceiling for every directed field.
 
 Collect completion V3 combines the existing bounded typed result slots with one
 optional move-only `vxml_cmeta_recording_lease_v1`. An explicit
@@ -418,10 +417,9 @@ the Session uses or releases its lease. Recording bytes never enter CMeta scalar
 storage; the public utterance-result view only borrows the Session-owned media
 and bounded metadata.
 
-The adapter extension is append-only: legacy field/menu/initial providers remain
-valid when recorded utterance capture is not requested. Recorded-utterance
-capture requires the V2 field admission tail plus its generation quiescence
-barrier.
+The exact V2 adapter uses one FIELD callback, one MENU callback and one
+INITIAL callback as distinct typed operations. Recorded-utterance capture
+requires the explicit recording capability and generation quiescence barrier.
 
 This slice deliberately does not admit `$` into the generic CMeta lexer.
 VoiceXML-specific lowering for `application.lastresult$.recording`,
@@ -551,7 +549,7 @@ Program grammar row
           +-> evaluate in current form/document scope
           +-> require non-empty bounded STRING
           +-> copy into Session grammar activation buffer
-          '--> existing V1/V2 collect request grammar_src
+          '--> complete collect request grammar_src
 ```
 
 The public collect request structs and provider adapter remain unchanged.

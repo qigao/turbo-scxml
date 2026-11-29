@@ -864,7 +864,7 @@ typedef struct vxml_cmeta_session_data {
     uint64_t progress_prompt_generation;
     /* Admission APIs preserve their original status after a handled Event. */
     bool progress_admission_event_handled;
-    const vxml_cmeta_collect_adapter_v1 *collect_adapter;
+    const vxml_cmeta_collect_adapter_v2 *collect_adapter;
     void *collect_user;
     vxml_cmeta_collect_ticket_v1 collect_ticket;
     bool collect_prepared;

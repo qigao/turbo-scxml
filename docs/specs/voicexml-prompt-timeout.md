@@ -62,7 +62,7 @@ An explicit `timeout="0ms"` reports `has_timeout=true` with
 
 ## Provider contract
 
-`vxml_cmeta_collect_request_v1` receives an append-only tail:
+`vxml_cmeta_collect_request_v2` includes the explicit timing fields:
 
 ```c
 bool has_timeout;
@@ -74,8 +74,7 @@ The request remains callback-borrowed and generation scoped.
 TurboSCXML does not start or own a timer. The recognition provider or host is
 responsible for applying the supplied interval to its own wait mechanism.
 
-Existing providers compiled against the historical V1 prefix continue to read
-only their known prefix. No adapter ABI version is changed.
+All directed-field providers use the exact V2 adapter and complete request.
 
 ## Deferred fetch timing
 
