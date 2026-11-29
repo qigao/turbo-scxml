@@ -154,10 +154,47 @@ spec("TurboSCXML CMeta provider interfaces") {
         check_equal(event_meta->methods[1].name, "prepare_cancel");
         check_equal(event_meta->methods[2].name, "close");
         check_equal(event_meta->methods[3].name, "is_quiescent");
-        check_null(event_meta->methods[0].function);
-        check_null(event_meta->methods[0].abi);
+        /* ServiceHost requires complete native reflection, not legacy R/V rows. */
+        check_true(cmeta_interface_borrowed_service_abi_valid(event_meta));
+        check_not_null(event_meta->methods[0].function);
+        check_not_null(event_meta->methods[0].abi);
+        {
+            const cmeta_function_desc *fn = event_meta->methods[0].function;
+            const cmeta_function_abi_desc *abi = event_meta->methods[0].abi;
+            check_true(cmeta_function_desc_valid(fn));
+            check_true(cmeta_function_abi_desc_valid(abi));
+            check_equal(fn->param_count, (size_t)3u);
+            check_equal(fn->result_flags, CMETA_RESULT_VALUE);
+            check_equal(abi->return_carrier, CMETA_ABI_ENUM);
+            check_true(fn->return_type == &scxml_abi_adapter_status);
+            check_true(fn->params[0].type == &scxml_abi_send_request_ptr);
+            check_true(fn->params[1].type == &scxml_abi_effect_ticket_ptr);
+            check_true(fn->params[2].type == &scxml_abi_error_ptr);
+            check_equal(fn->params[0].flags, CMETA_PARAM_IN | CMETA_PARAM_BORROWED);
+            check_equal(fn->params[1].flags, CMETA_PARAM_OUT | CMETA_PARAM_BORROWED);
+            check_equal(fn->params[2].flags, CMETA_PARAM_OUT | CMETA_PARAM_BORROWED);
+            for (size_t i = 0u; i < fn->param_count; ++i)
+                check_equal(abi->param_carriers[i], CMETA_ABI_OBJECT_POINTER);
+            check_equal(event_meta->methods[2].abi->return_carrier, CMETA_ABI_VOID);
+            check_false(cmeta_interface_method_owns_self(&event_meta->methods[2]));
+            check_equal(event_meta->methods[3].abi->return_carrier, CMETA_ABI_SCALAR);
+        }
+        {
+            /* A same-name, same-shape legacy interface still cannot prove the
+             * cross-DSO borrowed service ABI. Do not admit it as equivalent. */
+            cmeta_interface_method_desc methods[4];
+            cmeta_interface_desc legacy = *event_meta;
+            memcpy(methods, event_meta->methods, sizeof(methods));
+            methods[0].function = NULL;
+            methods[0].abi = NULL;
+            legacy.methods = methods;
+            check_true(cmeta_interface_desc_valid(&legacy));
+            check_false(cmeta_interface_borrowed_service_abi_valid(&legacy));
+            check_false(cmeta_interface_desc_equal(event_meta, &legacy));
+        }
 
         check_true(cmeta_interface_desc_valid(invoke_meta));
+        check_true(cmeta_interface_borrowed_service_abi_valid(invoke_meta));
         check_equal(invoke_meta->name, "scxml_invoke_provider");
         check_equal(invoke_meta->method_count, (size_t)5u);
         check_equal(invoke_meta->methods[0].name, "prepare_start");
@@ -172,12 +209,14 @@ spec("TurboSCXML CMeta provider interfaces") {
             const cmeta_interface_desc *text_meta =
                 scxml_text_resource_provider_interface();
             check_true(cmeta_interface_desc_valid(data_meta));
+            check_true(cmeta_interface_borrowed_service_abi_valid(data_meta));
             check_equal(data_meta->method_count, (size_t)2u);
             check_equal(data_meta->methods[0].name, "open");
             check_equal(cmeta_interface_method_arity(&data_meta->methods[0]),
                         (size_t)4u);
             check_equal(data_meta->methods[1].name, "close");
             check_true(cmeta_interface_desc_valid(text_meta));
+            check_true(cmeta_interface_borrowed_service_abi_valid(text_meta));
             check_equal(text_meta->method_count, (size_t)2u);
             check_equal(cmeta_interface_method_arity(&text_meta->methods[0]),
                         (size_t)4u);
