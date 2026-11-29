@@ -194,7 +194,6 @@ static scxml_status collect_supplemental_node(
         scxml_status status = decode_cmeta_attribute_source(
             build, array_attribute, "foreach array", &array, &array_size);
         scxml_expr_status expression_status;
-        const cmeta_data_desc *element_data;
         if (status != SCXML_OK) return status;
         expression_status = scxml_sequence_compile(
             &sequence, array, array_size, build->cmeta_root,
@@ -208,16 +207,8 @@ static scxml_status collect_supplemental_node(
                 scxml_syntax_attribute_location(array_attribute),
                 diagnostic.message[0] != '\0'
                     ? diagnostic.message : "foreach array is invalid");
-        element_data = scxml_scope_find_data_for_type(
-            build->cmeta_root, sequence.element_type,
-            build->expression_limits.max_path_depth);
-        if (element_data == NULL)
-            return scxml_analyze_fail(
-                build, SCXML_INVALID_STRUCTURE,
-                scxml_syntax_attribute_location(item_attribute),
-                "foreach element type has no CMeta data descriptor");
         status = collect_supplemental_location(
-            build, item_attribute, "foreach item", element_data);
+            build, item_attribute, "foreach item", sequence.element);
         if (status != SCXML_OK) return status;
         if (index_attribute.impl != NULL) {
             status = collect_supplemental_location(

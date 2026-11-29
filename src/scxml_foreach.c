@@ -62,7 +62,7 @@ scxml_expr_status scxml_foreach_compile_with_scope(
         max_path_depth, true, diagnostic);
     if (status != SCXML_EXPR_OK && status != SCXML_EXPR_UNKNOWN_LOCATION)
         return status;
-    element_type = compiled.sequence.element_type;
+    element_type = compiled.sequence.element->storage_type;
     compiled.item_location_valid = status == SCXML_EXPR_OK;
     if (compiled.item_location_valid &&
         (!cmeta_type_equal(compiled.item.value->storage_type, element_type) ||
@@ -117,8 +117,7 @@ scxml_expr_status scxml_foreach_open_with_system(
     const scxml_expr_system_values *system_values,
     scxml_foreach_snapshot *snapshot,
     scxml_expr_diagnostic *diagnostic) {
-    cmeta_range range = {0};
-    cmeta_range_cursor cursor = {0};
+    cmeta_data_collection_borrow_cursor cursor = {0};
     const cmeta_type_desc *element_type;
     size_t length = 0u;
     size_t stride;
@@ -145,13 +144,8 @@ scxml_expr_status scxml_foreach_open_with_system(
                               SCXML_EXPR_UNKNOWN_LOCATION,
                               "CMeta foreach item is not a writable location");
     status = scxml_sequence_open(
-        &program->sequence, staged_root, &range, &length, diagnostic);
+        &program->sequence, staged_root, &cursor, &length, diagnostic);
     if (status != SCXML_EXPR_OK) return status;
-    if (program->managed_item &&
-        (range.flags & CMETA_RANGE_CONSTRUCTS_VALUES) == 0u)
-        return foreach_report(
-            diagnostic, SCXML_EXPR_TYPE_MISMATCH,
-            "CMeta foreach managed Range must construct owned values");
     if (length > program->max_iterations)
         return foreach_report(diagnostic,
                               SCXML_EXPR_LIMIT_EXCEEDED,
@@ -159,7 +153,7 @@ scxml_expr_status scxml_foreach_open_with_system(
     if (length == 0u)
         return foreach_report(diagnostic, SCXML_EXPR_OK, NULL);
 
-    element_type = program->sequence.element_type;
+    element_type = program->sequence.element->storage_type;
     if (element_type == NULL || element_type->size == 0u ||
         element_type->align == 0u ||
         (element_type->align & (element_type->align - 1u)) != 0u ||
@@ -198,23 +192,28 @@ scxml_expr_status scxml_foreach_open_with_system(
     snapshot->stride = stride;
     for (iteration = 0u; iteration < length; ++iteration) {
         void *slot = (unsigned char *)snapshot->storage + iteration * stride;
+        const void *borrowed = NULL;
         const cmeta_gen_status generated =
-            cmeta_range_next(&range, &cursor, slot);
-        if (generated != CMETA_GEN_VALUE &&
-            generated != CMETA_GEN_VALUE_AND_DONE) {
+            cmeta_data_collection_borrow_next(&cursor, &borrowed);
+        if ((generated != CMETA_GEN_VALUE &&
+             generated != CMETA_GEN_VALUE_AND_DONE) ||
+            (program->managed_item &&
+             !element_type->traits->copy_construct(slot, borrowed))) {
             snapshot->length = iteration;
             scxml_foreach_snapshot_destroy(program, snapshot);
             return foreach_report(diagnostic,
                                   SCXML_EXPR_EVALUATION_ERROR,
                                   "CMeta foreach snapshot iteration failed");
         }
+        if (!program->managed_item)
+            memcpy(slot, borrowed, element_type->size);
         snapshot->length = iteration + 1u;
         if (generated == CMETA_GEN_VALUE_AND_DONE &&
             snapshot->length != length) {
             scxml_foreach_snapshot_destroy(program, snapshot);
             return foreach_report(
                 diagnostic, SCXML_EXPR_EVALUATION_ERROR,
-                "CMeta foreach Range ended before its sized length");
+                "CMeta foreach collection ended before its sized length");
         }
     }
     return foreach_report(diagnostic, SCXML_EXPR_OK, NULL);
@@ -225,13 +224,9 @@ void scxml_foreach_snapshot_destroy(
     scxml_foreach_snapshot *snapshot) {
     size_t index;
     if (snapshot == NULL) return;
-    if (program != NULL && program->managed_item &&
-        program->sequence.element_type != NULL &&
-        program->sequence.element_type->traits != NULL &&
-        program->sequence.element_type->traits->destroy != NULL &&
-        snapshot->storage != NULL && snapshot->stride != 0u) {
+    if (program->managed_item) {
         for (index = 0u; index < snapshot->length; ++index)
-            program->sequence.element_type->traits->destroy(
+            program->sequence.element->storage_type->traits->destroy(
                 (unsigned char *)snapshot->storage + index * snapshot->stride);
     }
     free(snapshot->allocation);
@@ -246,7 +241,7 @@ scxml_expr_status scxml_foreach_value_init(
     size_t allocation_size;
     uintptr_t address;
     uintptr_t aligned;
-    if (program == NULL || program->sequence.element_type == NULL ||
+    if (program == NULL || program->sequence.element == NULL ||
         value == NULL || value->allocation != NULL || value->storage != NULL ||
         value->live)
         return foreach_report(diagnostic,
@@ -255,7 +250,7 @@ scxml_expr_status scxml_foreach_value_init(
     if (!program->managed_item)
         return foreach_report(diagnostic, SCXML_EXPR_OK, NULL);
 
-    type = program->sequence.element_type;
+    type = program->sequence.element->storage_type;
     if (type->size == 0u || type->align == 0u ||
         (type->align & (type->align - 1u)) != 0u ||
         type->size > SIZE_MAX - (type->align - 1u))
@@ -286,11 +281,8 @@ void scxml_foreach_value_destroy(
     const scxml_foreach_program *program,
     scxml_foreach_value *value) {
     if (value == NULL) return;
-    if (value->live && program != NULL &&
-        program->sequence.element_type != NULL &&
-        program->sequence.element_type->traits != NULL &&
-        program->sequence.element_type->traits->destroy != NULL)
-        program->sequence.element_type->traits->destroy(value->storage);
+    if (value->live)
+        program->sequence.element->storage_type->traits->destroy(value->storage);
     free(value->allocation);
     memset(value, 0, sizeof(*value));
 }
@@ -316,45 +308,12 @@ scxml_expr_status scxml_foreach_next_with_system(
     const void *source;
     void *item = NULL;
     scxml_expr_status status;
-    if (program == NULL || program->sequence.root == NULL ||
-        program->sequence.root->storage_type == NULL || staged_root == NULL ||
-        program->sequence.element_type == NULL ||
-        program->sequence.element_type->size == 0u ||
-        program->sequence.element_type->align == 0u ||
-        snapshot == NULL || value == NULL ||
-        snapshot->allocation == NULL || snapshot->storage == NULL ||
-        snapshot->stride < program->sequence.element_type->size ||
-        snapshot->stride % program->sequence.element_type->align != 0u ||
-        (uintptr_t)snapshot->storage %
-                program->sequence.element_type->align != 0u ||
-        iteration >= snapshot->length ||
-        iteration > SIZE_MAX / snapshot->stride ||
-        snapshot->length > program->max_iterations ||
-        program->item.storage_size !=
-            program->sequence.element_type->size ||
-        (program->item.kind != SCXML_LOCATION_CMETA &&
-         program->item.kind != SCXML_LOCATION_SUPPLEMENTAL) ||
-        (program->has_index &&
-         program->index.kind != SCXML_LOCATION_CMETA &&
-         program->index.kind != SCXML_LOCATION_SUPPLEMENTAL) ||
-        (program->item.kind == SCXML_LOCATION_CMETA &&
-         (program->item.offset >
-              program->sequence.root->storage_type->size ||
-          program->item.storage_size >
-              program->sequence.root->storage_type->size -
-                  program->item.offset)))
-        return foreach_report(diagnostic,
-                              SCXML_EXPR_INVALID_ARGUMENT,
+    /* The compiler admitted locations and element layout; open owns the
+       checked snapshot allocation. Only the current iteration is dynamic. */
+    if (program == NULL || staged_root == NULL || snapshot == NULL ||
+        value == NULL || iteration >= snapshot->length)
+        return foreach_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT,
                               "invalid CMeta foreach iteration arguments");
-    if (program->has_index && program->index.kind == SCXML_LOCATION_CMETA &&
-        (program->index.offset >
-             program->sequence.root->storage_type->size ||
-         program->index.storage_size >
-             program->sequence.root->storage_type->size -
-                 program->index.offset))
-        return foreach_report(diagnostic,
-                              SCXML_EXPR_INVALID_ARGUMENT,
-                              "CMeta foreach index location is invalid");
 
     if (program->item.kind == SCXML_LOCATION_CMETA) {
         status = scxml_expr_require_data_bound(
@@ -371,7 +330,7 @@ scxml_expr_status scxml_foreach_next_with_system(
         }
     }
 
-    element_type = program->sequence.element_type;
+    element_type = program->sequence.element->storage_type;
     source = (const unsigned char *)snapshot->storage +
              iteration * snapshot->stride;
     if (program->item.kind == SCXML_LOCATION_SUPPLEMENTAL) {
@@ -385,11 +344,7 @@ scxml_expr_status scxml_foreach_next_with_system(
         item = root + program->item.offset;
     }
     if (program->item.kind == SCXML_LOCATION_CMETA && program->managed_item &&
-        (cmeta_type_require_traits(
-             element_type,
-             CMETA_TRAIT_COPY | CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY) !=
-             CMETA_OK ||
-         value->allocation == NULL || value->storage == NULL || value->live))
+        (value->storage == NULL || value->live))
         return foreach_report(diagnostic,
                               SCXML_EXPR_INVALID_ARGUMENT,
                               "CMeta foreach managed scratch is invalid");

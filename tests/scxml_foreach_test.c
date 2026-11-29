@@ -50,14 +50,16 @@ static const cmeta_function_abi_desc foreach_action_abi = {
     .param_count = 1u
 };
 
-Struct(scxml_foreach_root,
-    (TYPE(Vec, int), values),
-    (int, item),
-    (size_t, index),
-    (int, outer_item),
-    (size_t, outer_index),
-    (int, total)
-);
+cmeta_type(Vec, ForeachIntVec, int);
+
+typedef struct scxml_foreach_root {
+    ForeachIntVec values;
+    int item;
+    size_t index;
+    int outer_item;
+    size_t outer_index;
+    int total;
+} scxml_foreach_root;
 
 static bool foreach_root_copy(void *destination_, const void *source_) {
     scxml_foreach_root *destination = (scxml_foreach_root *)destination_;
@@ -66,14 +68,14 @@ static bool foreach_root_copy(void *destination_, const void *source_) {
     size_t index;
     if (destination == NULL || source == NULL) return false;
     memset(destination, 0, sizeof(*destination));
-    destination->values = VecOf(int);
-    if (vec_init(&destination->values, source->values.element_limit) != STL_OK)
+    if (ForeachIntVec_construct_init_zero(&destination->values) != CMETA_OK ||
+        ForeachIntVec_init(&destination->values, source->values.raw.element_limit) != STL_OK)
         return false;
-    for (index = 0u; index < vec_size(&source->values); ++index) {
-        const int *value = (const int *)vec_at_const(&source->values, index);
+    for (index = 0u; index < ForeachIntVec_size(&source->values); ++index) {
+        const int *value = (const int *)ForeachIntVec_at_const(&source->values, index);
         if (value == NULL ||
-            vec_push(&destination->values, value) != STL_OK) {
-            vec_destroy(&destination->values);
+            ForeachIntVec_push(&destination->values, *value) != STL_OK) {
+            ForeachIntVec_destroy(&destination->values);
             memset(destination, 0, sizeof(*destination));
             return false;
         }
@@ -96,8 +98,8 @@ static void foreach_root_move(void *destination_, void *source_) {
 
 static void foreach_root_destroy(void *value_) {
     scxml_foreach_root *value = (scxml_foreach_root *)value_;
-    if (value != NULL && value->values.initialized)
-        vec_destroy(&value->values);
+    if (value != NULL && value->values.raw.initialized)
+        ForeachIntVec_destroy(&value->values);
 }
 
 static const cmeta_type_traits foreach_root_traits = {
@@ -117,7 +119,7 @@ static const cmeta_type_desc foreach_root_type = {
 
 static const cmeta_data_field_desc foreach_root_fields[] = {
     {"test.scxml.foreach.values", "values",
-     offsetof(scxml_foreach_root, values), &cmeta_data_sequence},
+     offsetof(scxml_foreach_root, values), &ForeachIntVec_collection_data},
     {"test.scxml.foreach.item", "item",
      offsetof(scxml_foreach_root, item), &cmeta_data_int},
     {"test.scxml.foreach.index", "index",
@@ -130,8 +132,27 @@ static const cmeta_data_field_desc foreach_root_fields[] = {
      offsetof(scxml_foreach_root, total), &cmeta_data_int}
 };
 
+static const cmeta_field_desc foreach_root_layout_fields[] = {
+    {"values", "ForeachIntVec", offsetof(scxml_foreach_root, values),
+     sizeof(ForeachIntVec), _Alignof(ForeachIntVec), &ForeachIntVec_cmeta_type, NULL},
+    {"item", "int", offsetof(scxml_foreach_root, item),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"index", "size_t", offsetof(scxml_foreach_root, index),
+     sizeof(size_t), _Alignof(size_t), &cmeta_type_size, NULL},
+    {"outer_item", "int", offsetof(scxml_foreach_root, outer_item),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"outer_index", "size_t", offsetof(scxml_foreach_root, outer_index),
+     sizeof(size_t), _Alignof(size_t), &cmeta_type_size, NULL},
+    {"total", "int", offsetof(scxml_foreach_root, total),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL}
+};
+static const cmeta_struct_desc foreach_root_layout = {
+    .name = "scxml_foreach_root", .size = sizeof(scxml_foreach_root),
+    .align = _Alignof(scxml_foreach_root), .fields = foreach_root_layout_fields,
+    .field_count = sizeof(foreach_root_layout_fields) / sizeof(foreach_root_layout_fields[0])
+};
 static const cmeta_data_struct_shape foreach_root_shape = {
-    .layout = StructMeta(scxml_foreach_root),
+    .layout = &foreach_root_layout,
     .fields = foreach_root_fields,
     .field_count = sizeof(foreach_root_fields) /
                    sizeof(foreach_root_fields[0])
@@ -169,7 +190,7 @@ static cflow_statechart_instance_stats run_foreach_with_event(
     size_t value_count, int item, size_t index, int total,
     const char *event_name) {
     scxml_foreach_root initial = {
-        .values = VecOf(int), .item = item, .index = index, .total = total};
+        .item = item, .index = index, .total = total};
     cflow_executor executor = {0};
     scxml_session session = {0};
     cflow_statechart_instance_stats stats = {0};
@@ -191,9 +212,11 @@ static cflow_statechart_instance_stats run_foreach_with_event(
     cflow_event_view event = {0};
     size_t value_index;
 
-    check_equal(vec_init(&initial.values, value_count), STL_OK);
+    check_equal(ForeachIntVec_construct_init_zero(&initial.values), CMETA_OK);
+
+    check_equal(ForeachIntVec_init(&initial.values, value_count), STL_OK);
     for (value_index = 0u; value_index < value_count; ++value_index)
-        check_equal(vec_push(&initial.values, &values[value_index]), STL_OK);
+        check_equal(ForeachIntVec_push(&initial.values, values[value_index]), STL_OK);
     check_true(cflow_executor_serial_init(&executor));
     check_equal(scxml_session_init_cmeta_v5(&session, &config, &data),
                 CFLOW_STATECHART_INSTANCE_OK);
@@ -209,7 +232,7 @@ static cflow_statechart_instance_stats run_foreach_with_event(
     check_equal(scxml_session_destroy(&session),
                 CFLOW_STATECHART_INSTANCE_OK);
     cflow_executor_destroy(&executor);
-    vec_destroy(&initial.values);
+    ForeachIntVec_destroy(&initial.values);
     return stats;
 }
 
@@ -336,15 +359,17 @@ spec("TurboSCXML CMeta foreach") {
   it("iterates the entry snapshot after the source sequence changes") {
     const int initial_values[] = {1, 2};
     const int appended = 3;
-    scxml_foreach_root root = {.values = VecOf(int)};
+    scxml_foreach_root root = {0};
     scxml_foreach_program program = {0};
     scxml_expr_diagnostic diagnostic = {0};
     scxml_foreach_snapshot snapshot = {0};
     scxml_foreach_value value = {0};
 
-    check_equal(vec_init(&root.values, 3u), STL_OK);
-    check_equal(vec_push(&root.values, &initial_values[0]), STL_OK);
-    check_equal(vec_push(&root.values, &initial_values[1]), STL_OK);
+    check_equal(ForeachIntVec_construct_init_zero(&root.values), CMETA_OK);
+
+    check_equal(ForeachIntVec_init(&root.values, 3u), STL_OK);
+    check_equal(ForeachIntVec_push(&root.values, initial_values[0]), STL_OK);
+    check_equal(ForeachIntVec_push(&root.values, initial_values[1]), STL_OK);
     check_equal(scxml_foreach_compile(
                     &program, "values", strlen("values"),
                     "item", strlen("item"), "index", strlen("index"),
@@ -363,17 +388,17 @@ spec("TurboSCXML CMeta foreach") {
     check_equal(root.item, 1);
     check_equal(root.index, (size_t)0u);
 
-    check_equal(vec_push(&root.values, &appended), STL_OK);
+    check_equal(ForeachIntVec_push(&root.values, appended), STL_OK);
     check_equal(scxml_foreach_next(
                     &program, &root, &snapshot, &value, 1u, &diagnostic),
                 SCXML_EXPR_OK);
     check_equal(root.item, 2);
     check_equal(root.index, (size_t)1u);
-    check_equal(vec_size(&root.values), (size_t)3u);
+    check_equal(ForeachIntVec_size(&root.values), (size_t)3u);
 
     scxml_foreach_value_destroy(&program, &value);
     scxml_foreach_snapshot_destroy(&program, &snapshot);
-    vec_destroy(&root.values);
+    ForeachIntVec_destroy(&root.values);
   }
 
   it("rejects a foreach item whose late declaration has not entered") {
@@ -644,76 +669,6 @@ spec("TurboSCXML CMeta foreach") {
     }
   }
 
-  it("rejects a corrupted runtime item location kind before assignment") {
-    const int element = 1;
-    scxml_foreach_root root = {.values = VecOf(int)};
-    scxml_foreach_program program = {0};
-    scxml_foreach_snapshot snapshot = {0};
-    scxml_foreach_value value = {0};
-    scxml_expr_diagnostic diagnostic = {0};
-
-    check_equal(vec_init(&root.values, 1u), STL_OK);
-    check_equal(vec_push(&root.values, &element), STL_OK);
-    check_equal(scxml_foreach_compile(
-                    &program,
-                    "values", sizeof("values") - 1u,
-                    "item", sizeof("item") - 1u,
-                    NULL, 0u, &foreach_root_data, 4u, 4u,
-                    &diagnostic),
-                SCXML_EXPR_OK);
-    check_equal(scxml_foreach_open(
-                    &program, &root, &snapshot, &diagnostic),
-                SCXML_EXPR_OK);
-    check_equal(scxml_foreach_value_init(
-                    &program, &value, &diagnostic),
-                SCXML_EXPR_OK);
-
-    program.item.kind = (scxml_location_kind)UINT32_MAX;
-    check_equal(scxml_foreach_next(
-                    &program, &root, &snapshot, &value, 0u,
-                    &diagnostic),
-                SCXML_EXPR_INVALID_ARGUMENT);
-
-    scxml_foreach_value_destroy(&program, &value);
-    scxml_foreach_snapshot_destroy(&program, &snapshot);
-    vec_destroy(&root.values);
-  }
-
-  it("rejects a corrupted runtime index location kind before assignment") {
-    const int element = 1;
-    scxml_foreach_root root = {.values = VecOf(int)};
-    scxml_foreach_program program = {0};
-    scxml_foreach_snapshot snapshot = {0};
-    scxml_foreach_value value = {0};
-    scxml_expr_diagnostic diagnostic = {0};
-
-    check_equal(vec_init(&root.values, 1u), STL_OK);
-    check_equal(vec_push(&root.values, &element), STL_OK);
-    check_equal(scxml_foreach_compile(
-                    &program,
-                    "values", sizeof("values") - 1u,
-                    "item", sizeof("item") - 1u,
-                    "index", sizeof("index") - 1u,
-                    &foreach_root_data, 4u, 4u, &diagnostic),
-                SCXML_EXPR_OK);
-    check_equal(scxml_foreach_open(
-                    &program, &root, &snapshot, &diagnostic),
-                SCXML_EXPR_OK);
-    check_equal(scxml_foreach_value_init(
-                    &program, &value, &diagnostic),
-                SCXML_EXPR_OK);
-
-    program.index.kind = (scxml_location_kind)UINT32_MAX;
-    check_equal(scxml_foreach_next(
-                    &program, &root, &snapshot, &value, 0u,
-                    &diagnostic),
-                SCXML_EXPR_INVALID_ARGUMENT);
-
-    scxml_foreach_value_destroy(&program, &value);
-    scxml_foreach_snapshot_destroy(&program, &snapshot);
-    vec_destroy(&root.values);
-  }
-
   it("runs CMeta foreach and nested conditions in finalize blocks") {
     static const char source[] =
         "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
@@ -734,7 +689,7 @@ spec("TurboSCXML CMeta foreach") {
         .prepare_cancel = foreach_finalize_prepare_cancel,
         .close = foreach_finalize_adapter_close,
         .is_quiescent = foreach_finalize_adapter_quiescent};
-    scxml_foreach_root initial = {.values = VecOf(int)};
+    scxml_foreach_root initial = {0};
     const scxml_cmeta_session_options_v5 data = {
         .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V5,
         .struct_size = sizeof(data),
@@ -764,9 +719,10 @@ spec("TurboSCXML CMeta foreach") {
 
     check_equal(compile_foreach(source, &program, &diagnostic),
                 SCXML_OK);
-    check_equal(vec_init(&initial.values, 3u), STL_OK);
+    check_equal(ForeachIntVec_construct_init_zero(&initial.values), CMETA_OK);
+    check_equal(ForeachIntVec_init(&initial.values, 3u), STL_OK);
     for (value_index = 0u; value_index < 3u; ++value_index)
-        check_equal(vec_push(&initial.values, &values[value_index]), STL_OK);
+        check_equal(ForeachIntVec_push(&initial.values, values[value_index]), STL_OK);
     check_true(cflow_executor_serial_init(&executor));
     init_status = scxml_session_init_cmeta_v5(&session, &config, &data);
     if (init_status != CFLOW_STATECHART_INSTANCE_OK)
@@ -787,7 +743,7 @@ spec("TurboSCXML CMeta foreach") {
     check_equal(scxml_session_destroy(&session),
                 CFLOW_STATECHART_INSTANCE_OK);
     cflow_executor_destroy(&executor);
-    vec_destroy(&initial.values);
+    ForeachIntVec_destroy(&initial.values);
     scxml_program_destroy(&program);
   }
 }

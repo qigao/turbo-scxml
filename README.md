@@ -273,6 +273,15 @@ borrow cursor, export uses the bounded CMeta collector; no abstract
 adapter remains. Generated typed CSTL providers can supply these descriptors
 directly. Nested collections remain outside the admitted QuickJS profile.
 
+SCXML native `<foreach>` uses the same concrete CollectionOps contract.
+The existing location compiler resolves the sequence and its exact element
+descriptor once. Foreach borrows ordered elements at entry and constructs an
+independently owned bounded snapshot before executing any body action. The
+body can change the original collection without invalidating the snapshot.
+Native copy/move/destroy traits still govern owned elements, including
+failure cleanup and transactional replacement. No generic container-header
+or declared-type recovery path remains in Foreach.
+
 VoiceXML typed QuickJS state accepts `cmeta_reflect_value` roots through
 CMeta's canonical fieldwise copy/move/cleanup operations. Reflection storage
 descriptors deliberately do not supply native storage traits, so the shared
