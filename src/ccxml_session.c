@@ -340,7 +340,7 @@ static ccxml_status retain_foreach_scope(ccxml_session_impl *impl) {
             const scxml_foreach_program *foreach_program =
                 &impl->foreach_programs[action_index];
             const cmeta_type_desc *type =
-                foreach_program->sequence.element_type;
+                foreach_program->sequence.element->storage_type;
             size_t stride;
             size_t snapshot_bytes;
             size_t scratch_bytes = 0u;

@@ -1,5 +1,4 @@
 #include <stdbool.h>
-#include <limits.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +16,7 @@ typedef struct ccxml_foreach_record {
 } ccxml_foreach_record;
 
 typedef struct ccxml_foreach_managed {
+    int observed;
     int *resource;
 } ccxml_foreach_managed;
 
@@ -51,21 +51,6 @@ Struct(test_state,
 
 Struct(malformed_payload_state,
     (unsigned char, bad)
-);
-
-Struct(foreach_state,
-    (TYPE(Vec, int), values),
-    (int, existing),
-    (size_t, root_index)
-);
-
-Struct(foreach_record_state,
-    (TYPE(Vec, ccxml_foreach_record), values),
-    (test_text, conference_id)
-);
-
-Struct(foreach_managed_state,
-    (TYPE(Vec, ccxml_foreach_managed), values)
 );
 
 static bool foreach_record_copy(void *destination_, const void *source_) {
@@ -103,6 +88,7 @@ static bool foreach_managed_copy(void *destination_, const void *source_) {
     const ccxml_foreach_managed *source =
         (const ccxml_foreach_managed *)source_;
     if (destination == NULL || source == NULL) return false;
+    destination->observed = source->observed;
     destination->resource = NULL;
     if (source->resource == NULL) return true;
     destination->resource = (int *)malloc(sizeof(*destination->resource));
@@ -409,64 +395,6 @@ static const cmeta_data_desc malformed_state_desc = {
     .storage_type = &malformed_state_type,
     .shape = &malformed_state_shape};
 
-static const cmeta_type_desc foreach_state_type = {
-    .name = "ccxml_foreach_state",
-    .size = sizeof(foreach_state),
-    .align = _Alignof(foreach_state),
-    .kind = CMETA_T_OBJECT,
-    .traits = &aggregate_traits};
-
-static const cmeta_data_field_desc foreach_state_fields[] = {
-    {"test.ccxml.foreach.values", "values",
-     offsetof(foreach_state, values), &cmeta_data_sequence},
-    {"test.ccxml.foreach.existing", "existing",
-     offsetof(foreach_state, existing), &cmeta_data_int},
-    {"test.ccxml.foreach.root-index", "root_index",
-     offsetof(foreach_state, root_index), &cmeta_data_size}};
-
-static const cmeta_data_struct_shape foreach_state_shape = {
-    .layout = StructMeta(foreach_state),
-    .fields = foreach_state_fields,
-    .field_count = sizeof(foreach_state_fields) /
-        sizeof(foreach_state_fields[0])};
-
-static const cmeta_data_desc foreach_state_desc = {
-    .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
-    .stable_id = "test.ccxml.foreach.state",
-    .display_name = "CCXML foreach state",
-    .kind = CMETA_DATA_STRUCT,
-    .storage_type = &foreach_state_type,
-    .shape = &foreach_state_shape};
-
-static const cmeta_type_desc foreach_record_state_type = {
-    .name = "ccxml_foreach_record_state",
-    .size = sizeof(foreach_record_state),
-    .align = _Alignof(foreach_record_state),
-    .kind = CMETA_T_OBJECT,
-    .traits = &aggregate_traits};
-
-static const cmeta_data_field_desc foreach_record_state_fields[] = {
-    {"test.ccxml.foreach.records", "values",
-     offsetof(foreach_record_state, values), &cmeta_data_sequence},
-    {"test.ccxml.foreach.conference-id", "conference_id",
-     offsetof(foreach_record_state, conference_id), &text_desc}};
-
-static const cmeta_data_struct_shape foreach_record_state_shape = {
-    .layout = StructMeta(foreach_record_state),
-    .fields = foreach_record_state_fields,
-    .field_count = sizeof(foreach_record_state_fields) /
-        sizeof(foreach_record_state_fields[0])};
-
-static const cmeta_data_desc foreach_record_state_desc = {
-    .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
-    .stable_id = "test.ccxml.foreach.record-state",
-    .display_name = "CCXML foreach record state",
-    .kind = CMETA_DATA_STRUCT,
-    .storage_type = &foreach_record_state_type,
-    .shape = &foreach_record_state_shape};
-
 static const cmeta_field_desc foreach_record_layout_fields[] = {
     {"destination", "test_text",
      offsetof(ccxml_foreach_record, destination), sizeof(test_text),
@@ -503,37 +431,146 @@ static const cmeta_data_desc foreach_record_data = {
     .storage_type = &cmeta_type_ccxml_foreach_record,
     .shape = &foreach_record_data_shape};
 
-static const cmeta_type_identity foreach_record_peer_identity =
-    CMETA_TYPE_ID_ATOM_INIT("test.ccxml.foreach.record.type");
-
-static const cmeta_type_desc foreach_record_peer_type = {
-    .name = "ccxml_foreach_record_peer",
-    .size = sizeof(ccxml_foreach_record),
-    .align = _Alignof(ccxml_foreach_record),
-    .kind = CMETA_T_OBJECT,
-    .traits = &cmeta_traits_ccxml_foreach_record,
-    .identity = &foreach_record_peer_identity};
-
-static const cmeta_data_desc foreach_record_alias_data = {
+static const cmeta_field_desc foreach_managed_layout_fields[] = {
+    {"observed", "int", offsetof(ccxml_foreach_managed, observed),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"resource", "int *", offsetof(ccxml_foreach_managed, resource),
+     sizeof(int *), _Alignof(int *), &cmeta_type_int_ptr, NULL}};
+static const cmeta_struct_desc foreach_managed_layout = {
+    .name = "ccxml_foreach_managed",
+    .size = sizeof(ccxml_foreach_managed),
+    .align = _Alignof(ccxml_foreach_managed),
+    .fields = foreach_managed_layout_fields,
+    .field_count = sizeof(foreach_managed_layout_fields) /
+        sizeof(foreach_managed_layout_fields[0])};
+static const cmeta_data_field_desc foreach_managed_fields[] = {
+    {"test.ccxml.foreach.managed.observed", "observed",
+     offsetof(ccxml_foreach_managed, observed), &cmeta_data_int}};
+static const cmeta_data_struct_shape foreach_managed_shape = {
+    .layout = &foreach_managed_layout,
+    .fields = foreach_managed_fields,
+    .field_count = sizeof(foreach_managed_fields) /
+        sizeof(foreach_managed_fields[0])};
+static const cmeta_data_desc foreach_managed_data = {
     .struct_size = sizeof(cmeta_data_desc),
     .abi_version = CMETA_DATA_DESC_ABI_VERSION,
-    .stable_id = "test.ccxml.foreach.record-alias",
-    .display_name = "CCXML foreach record alias",
+    .stable_id = "test.ccxml.foreach.managed",
+    .display_name = "CCXML foreach managed element",
     .kind = CMETA_DATA_STRUCT,
-    .storage_type = &foreach_record_peer_type,
-    .shape = &foreach_record_data_shape};
+    .storage_type = &cmeta_type_ccxml_foreach_managed,
+    .shape = &foreach_managed_shape};
 
-static const cmeta_data_integer_shape foreach_int_override_shape = {
-    .bits = (uint8_t)(sizeof(int) * CHAR_BIT)};
+cmeta_type(Vec, CcxmlIntVec, int);
+cmeta_type(Vec, CcxmlRecordVec, ccxml_foreach_record,
+           &cmeta_type_ccxml_foreach_record, &foreach_record_data);
+cmeta_type(Vec, CcxmlManagedVec, ccxml_foreach_managed,
+           &cmeta_type_ccxml_foreach_managed, &foreach_managed_data);
 
-static const cmeta_data_desc foreach_int_override_data = {
+typedef struct foreach_state {
+    CcxmlIntVec values;
+    int existing;
+    size_t root_index;
+} foreach_state;
+
+typedef struct foreach_record_state {
+    CcxmlRecordVec values;
+    test_text conference_id;
+} foreach_record_state;
+
+typedef struct foreach_managed_state {
+    CcxmlManagedVec values;
+} foreach_managed_state;
+
+static const cmeta_field_desc foreach_state_layout_fields[] = {
+    {"values", "CcxmlIntVec", offsetof(foreach_state, values),
+     sizeof(CcxmlIntVec), _Alignof(CcxmlIntVec), &CcxmlIntVec_cmeta_type, NULL},
+    {"existing", "int", offsetof(foreach_state, existing),
+     sizeof(int), _Alignof(int), &cmeta_type_int, NULL},
+    {"root_index", "size_t", offsetof(foreach_state, root_index),
+     sizeof(size_t), _Alignof(size_t), &cmeta_type_size, NULL}};
+static const cmeta_struct_desc foreach_state_layout = {
+    .name = "foreach_state", .size = sizeof(foreach_state),
+    .align = _Alignof(foreach_state), .fields = foreach_state_layout_fields,
+    .field_count = sizeof(foreach_state_layout_fields) /
+        sizeof(foreach_state_layout_fields[0])};
+
+static const cmeta_field_desc foreach_record_state_layout_fields[] = {
+    {"values", "CcxmlRecordVec", offsetof(foreach_record_state, values),
+     sizeof(CcxmlRecordVec), _Alignof(CcxmlRecordVec), &CcxmlRecordVec_cmeta_type, NULL},
+    {"conference_id", "test_text", offsetof(foreach_record_state, conference_id),
+     sizeof(test_text), _Alignof(test_text), &text_type, NULL}};
+static const cmeta_struct_desc foreach_record_state_layout = {
+    .name = "foreach_record_state", .size = sizeof(foreach_record_state),
+    .align = _Alignof(foreach_record_state), .fields = foreach_record_state_layout_fields,
+    .field_count = sizeof(foreach_record_state_layout_fields) /
+        sizeof(foreach_record_state_layout_fields[0])};
+
+static const cmeta_field_desc foreach_managed_state_layout_fields[] = {
+    {"values", "CcxmlManagedVec", offsetof(foreach_managed_state, values),
+     sizeof(CcxmlManagedVec), _Alignof(CcxmlManagedVec), &CcxmlManagedVec_cmeta_type, NULL}};
+static const cmeta_struct_desc foreach_managed_state_layout = {
+    .name = "foreach_managed_state", .size = sizeof(foreach_managed_state),
+    .align = _Alignof(foreach_managed_state), .fields = foreach_managed_state_layout_fields,
+    .field_count = sizeof(foreach_managed_state_layout_fields) /
+        sizeof(foreach_managed_state_layout_fields[0])};
+
+static const cmeta_type_desc foreach_state_type = {
+    .name = "ccxml_foreach_state",
+    .size = sizeof(foreach_state),
+    .align = _Alignof(foreach_state),
+    .kind = CMETA_T_OBJECT,
+    .traits = &aggregate_traits};
+
+static const cmeta_data_field_desc foreach_state_fields[] = {
+    {"test.ccxml.foreach.values", "values",
+     offsetof(foreach_state, values), &CcxmlIntVec_collection_data},
+    {"test.ccxml.foreach.existing", "existing",
+     offsetof(foreach_state, existing), &cmeta_data_int},
+    {"test.ccxml.foreach.root-index", "root_index",
+     offsetof(foreach_state, root_index), &cmeta_data_size}};
+
+static const cmeta_data_struct_shape foreach_state_shape = {
+    .layout = &foreach_state_layout,
+    .fields = foreach_state_fields,
+    .field_count = sizeof(foreach_state_fields) /
+        sizeof(foreach_state_fields[0])};
+
+static const cmeta_data_desc foreach_state_desc = {
     .struct_size = sizeof(cmeta_data_desc),
     .abi_version = CMETA_DATA_DESC_ABI_VERSION,
-    .stable_id = "test.ccxml.foreach.int-override",
-    .display_name = "CCXML foreach int override",
-    .kind = CMETA_DATA_SINT,
-    .storage_type = &cmeta_type_int,
-    .shape = &foreach_int_override_shape};
+    .stable_id = "test.ccxml.foreach.state",
+    .display_name = "CCXML foreach state",
+    .kind = CMETA_DATA_STRUCT,
+    .storage_type = &foreach_state_type,
+    .shape = &foreach_state_shape};
+
+static const cmeta_type_desc foreach_record_state_type = {
+    .name = "ccxml_foreach_record_state",
+    .size = sizeof(foreach_record_state),
+    .align = _Alignof(foreach_record_state),
+    .kind = CMETA_T_OBJECT,
+    .traits = &aggregate_traits};
+
+static const cmeta_data_field_desc foreach_record_state_fields[] = {
+    {"test.ccxml.foreach.records", "values",
+     offsetof(foreach_record_state, values), &CcxmlRecordVec_collection_data},
+    {"test.ccxml.foreach.conference-id", "conference_id",
+     offsetof(foreach_record_state, conference_id), &text_desc}};
+
+static const cmeta_data_struct_shape foreach_record_state_shape = {
+    .layout = &foreach_record_state_layout,
+    .fields = foreach_record_state_fields,
+    .field_count = sizeof(foreach_record_state_fields) /
+        sizeof(foreach_record_state_fields[0])};
+
+static const cmeta_data_desc foreach_record_state_desc = {
+    .struct_size = sizeof(cmeta_data_desc),
+    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
+    .stable_id = "test.ccxml.foreach.record-state",
+    .display_name = "CCXML foreach record state",
+    .kind = CMETA_DATA_STRUCT,
+    .storage_type = &foreach_record_state_type,
+    .shape = &foreach_record_state_shape};
 
 static const cmeta_type_desc foreach_managed_state_type = {
     .name = "ccxml_foreach_managed_state",
@@ -544,10 +581,10 @@ static const cmeta_type_desc foreach_managed_state_type = {
 
 static const cmeta_data_field_desc foreach_managed_state_fields[] = {
     {"test.ccxml.foreach.managed-values", "values",
-     offsetof(foreach_managed_state, values), &cmeta_data_sequence}};
+     offsetof(foreach_managed_state, values), &CcxmlManagedVec_collection_data}};
 
 static const cmeta_data_struct_shape foreach_managed_state_shape = {
-    .layout = StructMeta(foreach_managed_state),
+    .layout = &foreach_managed_state_layout,
     .fields = foreach_managed_state_fields,
     .field_count = sizeof(foreach_managed_state_fields) /
         sizeof(foreach_managed_state_fields[0])};
@@ -1230,7 +1267,7 @@ spec("CCXML CMeta datamodel") {
         ccxml_cmeta_datamodel_destroy(&datamodel);
     }
 
-    it("rejects foreach elements without a semantic data descriptor") {
+    it("rejects a non-collection foreach source") {
         foreach_record_state state = {0};
         ccxml_cmeta_datamodel datamodel = {0};
         scxml_scope_schema scope = {0};
@@ -1248,16 +1285,16 @@ spec("CCXML CMeta datamodel") {
         check_true(scxml_scope_schema_init(&scope, 1u));
         check_equal(
             ccxml_cmeta_compile_foreach_scope(
-                &datamodel, "values", 6u, "item", 4u, NULL, 0u, 4u,
+                &datamodel, "conference_id", 13u, "item", 4u, NULL, 0u, 4u,
                 &scope, &program, &error),
-            SCXML_ADAPTER_INVALID_CONTRACT);
+            SCXML_ADAPTER_ERROR_EXECUTION);
         check_null(program.sequence.root);
 
         scxml_scope_schema_destroy(&scope);
         ccxml_cmeta_datamodel_destroy(&datamodel);
     }
 
-    it("uses a registered structured foreach item in conditions") {
+    it("uses the concrete structured foreach item in conditions") {
         static const char source[] =
             "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'>"
             "<eventprocessor><transition event='go'>"
@@ -1267,11 +1304,8 @@ spec("CCXML CMeta datamodel") {
             "</transition></eventprocessor></ccxml>";
         static const ccxml_foreach_record elements[] = {
             {.code = 11}, {.code = 22}, {.code = 33}};
-        const cmeta_data_desc *semantic_data[] = {
-            &foreach_record_alias_data};
         ccxml_limits limits = ccxml_default_limits();
-        foreach_record_state state = {
-            .values = VecOf(ccxml_foreach_record)};
+        foreach_record_state state = {0};
         ccxml_program program = {0};
         ccxml_session session = {0};
         ccxml_cmeta_datamodel datamodel = {0};
@@ -1291,16 +1325,14 @@ spec("CCXML CMeta datamodel") {
             .root = &foreach_record_state_desc,
             .state = &state,
             .max_path_depth = 3u,
-            .max_string_bytes = TEST_TEXT_CAPACITY,
-            .semantic_data = semantic_data,
-            .semantic_data_count = sizeof(semantic_data) /
-                sizeof(semantic_data[0])};
+            .max_string_bytes = TEST_TEXT_CAPACITY};
 
         limits.max_foreach_iterations = 4u;
-        check_equal(vec_init(&state.values, 4u), STL_OK);
+        check_equal(CcxmlRecordVec_construct_init_zero(&state.values), CMETA_OK);
+        check_equal(CcxmlRecordVec_init(&state.values, 4u), STL_OK);
         for (index = 0u; index < sizeof(elements) / sizeof(elements[0]);
              ++index)
-            check_equal(vec_push(&state.values, &elements[index]), STL_OK);
+            check_equal(CcxmlRecordVec_push(&state.values, elements[index]), STL_OK);
         check_equal(
             ccxml_compile(
                 &program, source, strlen(source), &limits, &diagnostic),
@@ -1308,7 +1340,6 @@ spec("CCXML CMeta datamodel") {
         check_equal(
             ccxml_cmeta_datamodel_init(&datamodel, &datamodel_config),
             CCXML_OK);
-        semantic_data[0] = NULL;
         session_config = (ccxml_session_config){
             .program = &program,
             .telephony = &foreach_provider_adapter,
@@ -1332,7 +1363,7 @@ spec("CCXML CMeta datamodel") {
             check_true(cmeta_type_equal(
                 item_data->storage_type,
                 &cmeta_type_ccxml_foreach_record));
-            check_true(item_data == &foreach_record_alias_data);
+            check_true(item_data == &foreach_record_data);
             check_equal(
                 ((const ccxml_foreach_record *)item_object)->code, 33);
             check_false(scxml_scope_view_read(
@@ -1344,7 +1375,7 @@ spec("CCXML CMeta datamodel") {
         check_equal(provider.close_count, (size_t)1u);
         ccxml_cmeta_datamodel_destroy(&datamodel);
         ccxml_program_destroy(&program);
-        vec_destroy(&state.values);
+        CcxmlRecordVec_destroy(&state.values);
     }
 
     for (size_t sending = 0u; sending < 2u; ++sending) {
@@ -1369,11 +1400,8 @@ spec("CCXML CMeta datamodel") {
                 {.destination = {.size = 7u, .data = "tel.111"}, .code = 11},
                 {.destination = {.size = 7u, .data = "tel.222"}, .code = 22},
                 {.destination = {.size = 7u, .data = "tel.333"}, .code = 33}};
-            const cmeta_data_desc *semantic_data[] = {
-                &foreach_record_alias_data};
             ccxml_limits limits = ccxml_default_limits();
-            foreach_record_state state = {
-                .values = VecOf(ccxml_foreach_record)};
+            foreach_record_state state = {0};
             ccxml_program program = {0};
             ccxml_session session = {0};
             ccxml_cmeta_datamodel datamodel = {0};
@@ -1393,17 +1421,15 @@ spec("CCXML CMeta datamodel") {
                 .root = &foreach_record_state_desc,
                 .state = &state,
                 .max_path_depth = 3u,
-                .max_string_bytes = TEST_TEXT_CAPACITY,
-                .semantic_data = semantic_data,
-                .semantic_data_count = sizeof(semantic_data) /
-                    sizeof(semantic_data[0])};
+                .max_string_bytes = TEST_TEXT_CAPACITY};
 
             limits.max_foreach_iterations = 4u;
             limits.max_foreach_storage_bytes = 4096u;
-            check_equal(vec_init(&state.values, 4u), STL_OK);
+            check_equal(CcxmlRecordVec_construct_init_zero(&state.values), CMETA_OK);
+            check_equal(CcxmlRecordVec_init(&state.values, 4u), STL_OK);
             for (index = 0u; index < sizeof(elements) / sizeof(elements[0]);
                  ++index)
-                check_equal(vec_push(&state.values, &elements[index]), STL_OK);
+                check_equal(CcxmlRecordVec_push(&state.values, elements[index]), STL_OK);
             check_equal(
                 ccxml_compile(
                     &program, source, strlen(source), &limits, &diagnostic),
@@ -1457,7 +1483,7 @@ spec("CCXML CMeta datamodel") {
             check_equal(ccxml_session_destroy(&session), CCXML_OK);
             ccxml_cmeta_datamodel_destroy(&datamodel);
             ccxml_program_destroy(&program);
-            vec_destroy(&state.values);
+            CcxmlRecordVec_destroy(&state.values);
         }
     }
 
@@ -1472,11 +1498,8 @@ spec("CCXML CMeta datamodel") {
         static const ccxml_foreach_record elements[] = {
             {.destination = {.size = 7u, .data = "tel:111"}, .code = 11},
             {.destination = {.size = 7u, .data = "tel:222"}, .code = 22}};
-        const cmeta_data_desc *semantic_data[] = {
-            &foreach_record_alias_data};
         ccxml_limits limits = ccxml_default_limits();
-        foreach_record_state state = {
-            .values = VecOf(ccxml_foreach_record)};
+        foreach_record_state state = {0};
         ccxml_program program = {0};
         ccxml_session session = {0};
         ccxml_cmeta_datamodel datamodel = {0};
@@ -1493,17 +1516,15 @@ spec("CCXML CMeta datamodel") {
             .root = &foreach_record_state_desc,
             .state = &state,
             .max_path_depth = 3u,
-            .max_string_bytes = TEST_TEXT_CAPACITY,
-            .semantic_data = semantic_data,
-            .semantic_data_count = sizeof(semantic_data) /
-                sizeof(semantic_data[0])};
+            .max_string_bytes = TEST_TEXT_CAPACITY};
 
         limits.max_foreach_iterations = 4u;
         limits.max_foreach_storage_bytes = 4096u;
-        check_equal(vec_init(&state.values, 4u), STL_OK);
+        check_equal(CcxmlRecordVec_construct_init_zero(&state.values), CMETA_OK);
+        check_equal(CcxmlRecordVec_init(&state.values, 4u), STL_OK);
         for (index = 0u; index < sizeof(elements) / sizeof(elements[0]);
              ++index)
-            check_equal(vec_push(&state.values, &elements[index]), STL_OK);
+            check_equal(CcxmlRecordVec_push(&state.values, elements[index]), STL_OK);
         check_equal(
             ccxml_compile(
                 &program, source, strlen(source), &limits, &diagnostic),
@@ -1526,18 +1547,18 @@ spec("CCXML CMeta datamodel") {
         check_equal(provider.commit_count, (size_t)2u);
         check_equal(provider.discard_count, (size_t)0u);
         check_equal(
-            ((const ccxml_foreach_record *)state.values.data)[0]
-                .destination.data,
+            ((const ccxml_foreach_record *)CcxmlRecordVec_at_const(&state.values, 0u))
+                ->destination.data,
             "tel:111");
         check_equal(
-            ((const ccxml_foreach_record *)state.values.data)[1]
-                .destination.data,
+            ((const ccxml_foreach_record *)CcxmlRecordVec_at_const(&state.values, 1u))
+                ->destination.data,
             "tel:222");
 
         check_equal(ccxml_session_destroy(&session), CCXML_OK);
         ccxml_cmeta_datamodel_destroy(&datamodel);
         ccxml_program_destroy(&program);
-        vec_destroy(&state.values);
+        CcxmlRecordVec_destroy(&state.values);
     }
 
     it("evaluates conference names from staged foreach items and writes the ID") {
@@ -1552,11 +1573,8 @@ spec("CCXML CMeta datamodel") {
         static const ccxml_foreach_record elements[] = {
             {.destination = {.size = 9u, .data = "support-a"}, .code = 11},
             {.destination = {.size = 9u, .data = "support-b"}, .code = 22}};
-        const cmeta_data_desc *semantic_data[] = {
-            &foreach_record_alias_data};
         ccxml_limits limits = ccxml_default_limits();
-        foreach_record_state state = {
-            .values = VecOf(ccxml_foreach_record)};
+        foreach_record_state state = {0};
         ccxml_program program = {0};
         ccxml_session session = {0};
         ccxml_cmeta_datamodel datamodel = {0};
@@ -1575,17 +1593,15 @@ spec("CCXML CMeta datamodel") {
             .root = &foreach_record_state_desc,
             .state = &state,
             .max_path_depth = 3u,
-            .max_string_bytes = TEST_TEXT_CAPACITY,
-            .semantic_data = semantic_data,
-            .semantic_data_count = sizeof(semantic_data) /
-                sizeof(semantic_data[0])};
+            .max_string_bytes = TEST_TEXT_CAPACITY};
 
         limits.max_foreach_iterations = 4u;
         limits.max_foreach_storage_bytes = 4096u;
-        check_equal(vec_init(&state.values, 4u), STL_OK);
+        check_equal(CcxmlRecordVec_construct_init_zero(&state.values), CMETA_OK);
+        check_equal(CcxmlRecordVec_init(&state.values, 4u), STL_OK);
         for (index = 0u; index < sizeof(elements) / sizeof(elements[0]);
              ++index)
-            check_equal(vec_push(&state.values, &elements[index]), STL_OK);
+            check_equal(CcxmlRecordVec_push(&state.values, elements[index]), STL_OK);
         check_equal(
             ccxml_compile(
                 &program, source, strlen(source), &limits, &diagnostic),
@@ -1613,7 +1629,7 @@ spec("CCXML CMeta datamodel") {
         check_equal(ccxml_session_destroy(&session), CCXML_OK);
         ccxml_cmeta_datamodel_destroy(&datamodel);
         ccxml_program_destroy(&program);
-        vec_destroy(&state.values);
+        CcxmlRecordVec_destroy(&state.values);
     }
 
     group("dynamic dialog sources in staged foreach scope") {
@@ -1622,8 +1638,6 @@ spec("CCXML CMeta datamodel") {
         static ccxml_session session;
         static ccxml_cmeta_datamodel datamodel;
         static foreach_provider_probe provider;
-        static const cmeta_data_desc *semantic_data[] = {
-            &foreach_record_alias_data};
         static const char source[] =
             "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'>"
             "<eventprocessor><transition event='go'>"
@@ -1640,7 +1654,7 @@ spec("CCXML CMeta datamodel") {
             .connection_id = "conn-1", .connection_id_size = 6u};
 
         before_each() {
-            state = (foreach_record_state){.values = VecOf(ccxml_foreach_record),
+            state = (foreach_record_state){
                 .conference_id = {.size = 3u, .data = "old"}};
             program = (ccxml_program){0};
             session = (ccxml_session){0};
@@ -1656,11 +1670,11 @@ spec("CCXML CMeta datamodel") {
                 .abi_version = CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1,
                 .struct_size = sizeof(config),
                 .root = &foreach_record_state_desc, .state = &state,
-                .max_path_depth = 3u, .max_string_bytes = TEST_TEXT_CAPACITY,
-                .semantic_data = semantic_data, .semantic_data_count = 1u};
-            check_equal(vec_init(&state.values, 2u), STL_OK);
+                .max_path_depth = 3u, .max_string_bytes = TEST_TEXT_CAPACITY};
+            check_equal(CcxmlRecordVec_construct_init_zero(&state.values), CMETA_OK);
+            check_equal(CcxmlRecordVec_init(&state.values, 2u), STL_OK);
             for (size_t index = 0u; index < 2u; ++index)
-                check_equal(vec_push(&state.values, &elements[index]), STL_OK);
+                check_equal(CcxmlRecordVec_push(&state.values, elements[index]), STL_OK);
             check_equal(ccxml_compile(&program, source, sizeof(source) - 1u,
                 &limits, &diagnostic), CCXML_OK);
             check_equal(ccxml_cmeta_datamodel_init(&datamodel, &config), CCXML_OK);
@@ -1677,7 +1691,7 @@ spec("CCXML CMeta datamodel") {
                 check_equal(ccxml_session_destroy(&session), CCXML_OK);
             ccxml_cmeta_datamodel_destroy(&datamodel);
             ccxml_program_destroy(&program);
-            vec_destroy(&state.values);
+            CcxmlRecordVec_destroy(&state.values);
         }
 
         it("prepares and starts each iteration using its own typed source") {
@@ -1700,41 +1714,6 @@ spec("CCXML CMeta datamodel") {
             check_equal(provider.discard_count, (size_t)2);
             check_equal(state.conference_id.data, "old");
         }
-    }
-
-    it("prefers a registered descriptor to the root fallback") {
-        foreach_state state = {.values = VecOf(int)};
-        ccxml_cmeta_datamodel datamodel = {0};
-        scxml_scope_schema scope = {0};
-        scxml_foreach_program program = {0};
-        const cmeta_data_desc *semantic_data[] = {
-            &foreach_int_override_data};
-        const scxml_scope_slot *item_slot;
-        const char *error = NULL;
-        const ccxml_cmeta_datamodel_config_v1 config = {
-            .abi_version = CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1,
-            .struct_size = sizeof(config),
-            .root = &foreach_state_desc,
-            .state = &state,
-            .max_path_depth = 3u,
-            .max_string_bytes = TEST_TEXT_CAPACITY,
-            .semantic_data = semantic_data,
-            .semantic_data_count = sizeof(semantic_data) /
-                sizeof(semantic_data[0])};
-
-        check_equal(ccxml_cmeta_datamodel_init(&datamodel, &config), CCXML_OK);
-        check_true(scxml_scope_schema_init(&scope, 1u));
-        check_equal(
-            ccxml_cmeta_compile_foreach_scope(
-                &datamodel, "values", 6u, "item", 4u, NULL, 0u, 4u,
-                &scope, &program, &error),
-            SCXML_ADAPTER_ACCEPTED);
-        item_slot = scxml_scope_find(&scope, "item", 4u, NULL);
-        check_not_null(item_slot);
-        check_true(item_slot->value == &foreach_int_override_data);
-
-        scxml_scope_schema_destroy(&scope);
-        ccxml_cmeta_datamodel_destroy(&datamodel);
     }
 
     it("rejects managed foreach elements without bounded copy storage") {
@@ -1765,7 +1744,7 @@ spec("CCXML CMeta datamodel") {
     }
 
     it("rejects a foreach item that would alias application state") {
-        foreach_state state = {.values = VecOf(int)};
+        foreach_state state = {0};
         ccxml_cmeta_datamodel datamodel = {0};
         scxml_scope_schema scope = {0};
         scxml_foreach_program program = {0};
@@ -1792,7 +1771,7 @@ spec("CCXML CMeta datamodel") {
     }
 
     it("rejects a foreach index that would alias application state") {
-        foreach_state state = {.values = VecOf(int), .root_index = 91u};
+        foreach_state state = {.root_index = 91u};
         ccxml_cmeta_datamodel datamodel = {0};
         scxml_scope_schema scope = {0};
         scxml_foreach_program program = {0};
@@ -1829,7 +1808,7 @@ spec("CCXML CMeta datamodel") {
             "</transition></eventprocessor></ccxml>";
         static const int elements[] = {11, 22, 33};
         ccxml_limits limits = ccxml_default_limits();
-        foreach_state state = {.values = VecOf(int)};
+        foreach_state state = {0};
         ccxml_program program = {0};
         ccxml_session session = {0};
         ccxml_cmeta_datamodel datamodel = {0};
@@ -1854,10 +1833,11 @@ spec("CCXML CMeta datamodel") {
 
         limits.max_foreach_iterations = 4u;
         limits.max_foreach_storage_bytes = 94u;
-        check_equal(vec_init(&state.values, 5u), STL_OK);
+        check_equal(CcxmlIntVec_construct_init_zero(&state.values), CMETA_OK);
+        check_equal(CcxmlIntVec_init(&state.values, 5u), STL_OK);
         for (index = 0u; index < sizeof(elements) / sizeof(elements[0]);
              ++index)
-            check_equal(vec_push(&state.values, &elements[index]), STL_OK);
+            check_equal(CcxmlIntVec_push(&state.values, elements[index]), STL_OK);
         check_equal(
             ccxml_compile(
                 &program, source, strlen(source), &limits, &diagnostic),
@@ -1909,8 +1889,8 @@ spec("CCXML CMeta datamodel") {
             const int fifth = 55;
             const ccxml_session_impl *impl =
                 (const ccxml_session_impl *)session.impl;
-            check_equal(vec_push(&state.values, &fourth), STL_OK);
-            check_equal(vec_push(&state.values, &fifth), STL_OK);
+            check_equal(CcxmlIntVec_push(&state.values, fourth), STL_OK);
+            check_equal(CcxmlIntVec_push(&state.values, fifth), STL_OK);
             check_equal(
                 ccxml_session_dispatch(&session, &event),
                 CCXML_LIMIT_EXCEEDED);
@@ -1926,7 +1906,7 @@ spec("CCXML CMeta datamodel") {
         check_equal(provider.close_count, (size_t)1u);
         ccxml_cmeta_datamodel_destroy(&datamodel);
         ccxml_program_destroy(&program);
-        vec_destroy(&state.values);
+        CcxmlIntVec_destroy(&state.values);
     }
 
     it("rolls back typed foreach effects after a later iteration fails") {
@@ -1937,7 +1917,7 @@ spec("CCXML CMeta datamodel") {
             "</transition></eventprocessor></ccxml>";
         static const int elements[] = {1, 2, 3};
         ccxml_limits limits = ccxml_default_limits();
-        foreach_state state = {.values = VecOf(int)};
+        foreach_state state = {0};
         ccxml_program program = {0};
         ccxml_session session = {0};
         ccxml_cmeta_datamodel datamodel = {0};
@@ -1957,10 +1937,11 @@ spec("CCXML CMeta datamodel") {
             .max_string_bytes = TEST_TEXT_CAPACITY};
 
         limits.max_foreach_iterations = 4u;
-        check_equal(vec_init(&state.values, 4u), STL_OK);
+        check_equal(CcxmlIntVec_construct_init_zero(&state.values), CMETA_OK);
+        check_equal(CcxmlIntVec_init(&state.values, 4u), STL_OK);
         for (index = 0u; index < sizeof(elements) / sizeof(elements[0]);
              ++index)
-            check_equal(vec_push(&state.values, &elements[index]), STL_OK);
+            check_equal(CcxmlIntVec_push(&state.values, elements[index]), STL_OK);
         check_equal(
             ccxml_compile(
                 &program, source, strlen(source), &limits, &diagnostic),
@@ -2000,7 +1981,7 @@ spec("CCXML CMeta datamodel") {
         check_equal(ccxml_session_destroy(&session), CCXML_OK);
         ccxml_cmeta_datamodel_destroy(&datamodel);
         ccxml_program_destroy(&program);
-        vec_destroy(&state.values);
+        CcxmlIntVec_destroy(&state.values);
     }
 
     it("rejects payload scalars whose storage is narrower than reflection") {
@@ -2843,6 +2824,13 @@ spec("CCXML CMeta datamodel") {
             .max_path_depth = 4u,
             .max_string_bytes = 16u};
 
+        config.struct_size = sizeof(config) - 1u;
+        check_equal(ccxml_cmeta_datamodel_init(&datamodel, &config),
+                    CCXML_INVALID_ARGUMENT);
+        config.struct_size = sizeof(config) + 1u;
+        check_equal(ccxml_cmeta_datamodel_init(&datamodel, &config),
+                    CCXML_INVALID_ARGUMENT);
+        config.struct_size = sizeof(config);
         config.max_path_depth = 0u;
         check_equal(
             ccxml_cmeta_datamodel_init(&datamodel, &config),
@@ -2856,89 +2844,5 @@ spec("CCXML CMeta datamodel") {
         ccxml_cmeta_datamodel_destroy(&datamodel);
     }
 
-    it("size-gates the optional CMeta config tail") {
-        ccxml_cmeta_datamodel datamodel = {0};
-        test_state state = {0};
-        ccxml_cmeta_datamodel_config_v1 config = {
-            .abi_version = CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1,
-            .struct_size = offsetof(
-                ccxml_cmeta_datamodel_config_v1, semantic_data),
-            .root = &state_desc,
-            .state = &state,
-            .max_path_depth = 4u,
-            .max_string_bytes = 16u};
-        struct {
-            ccxml_cmeta_datamodel_config_v1 config;
-            unsigned char future_tail;
-        } future_config = {.config = config};
 
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config), CCXML_OK);
-        check_not_null(datamodel.impl);
-        ccxml_cmeta_datamodel_destroy(&datamodel);
-
-        --config.struct_size;
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config),
-            CCXML_INVALID_ARGUMENT);
-        config.struct_size = offsetof(
-            ccxml_cmeta_datamodel_config_v1, semantic_data) + 1u;
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config),
-            CCXML_INVALID_ARGUMENT);
-        future_config.config.struct_size = sizeof(future_config);
-        check_equal(
-            ccxml_cmeta_datamodel_init(
-                &datamodel, &future_config.config),
-            CCXML_OK);
-        ccxml_cmeta_datamodel_destroy(&datamodel);
-    }
-
-    it("validates the optional semantic descriptor registry") {
-        ccxml_cmeta_datamodel datamodel = {0};
-        test_state state = {0};
-        const cmeta_data_desc *valid[] = {&foreach_record_data};
-        const cmeta_data_desc *duplicates[] = {
-            &foreach_record_data, &foreach_record_alias_data};
-        const cmeta_data_desc *invalid[] = {&cmeta_data_sequence};
-        ccxml_cmeta_datamodel_config_v1 config = {
-            .abi_version = CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1,
-            .struct_size = sizeof(ccxml_cmeta_datamodel_config_v1),
-            .root = &state_desc,
-            .state = &state,
-            .max_path_depth = 4u,
-            .max_string_bytes = 16u,
-            .semantic_data = valid,
-            .semantic_data_count = 0u};
-
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config),
-            CCXML_INVALID_ARGUMENT);
-        config.semantic_data = NULL;
-        config.semantic_data_count = 1u;
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config),
-            CCXML_INVALID_ARGUMENT);
-        config.semantic_data = invalid;
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config),
-            CCXML_INVALID_ARGUMENT);
-        config.semantic_data = valid;
-        config.semantic_data_count = SIZE_MAX;
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config),
-            CCXML_INVALID_ARGUMENT);
-        config.semantic_data = duplicates;
-        config.semantic_data_count = 2u;
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config),
-            CCXML_INVALID_ARGUMENT);
-        config.semantic_data = valid;
-        config.semantic_data_count = 1u;
-        check_equal(
-            ccxml_cmeta_datamodel_init(&datamodel, &config), CCXML_OK);
-        check_not_null(datamodel.impl);
-
-        ccxml_cmeta_datamodel_destroy(&datamodel);
-    }
 }
