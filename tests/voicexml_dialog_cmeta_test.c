@@ -512,13 +512,15 @@ static void language_init(language_probe *language, dialog_probe *probe,
         "<transition event='go2'><dialogstart dialogid='second_id' src=\"('app'+count+'.vxml')\" "
         "connectionid='event$.connectionid'/></transition>"
         "<transition event='stop'><dialogterminate dialogid='id'/></transition>"
+        "<transition event='abort'><dialogterminate dialogid='id' immediate='true'/></transition>"
         "<transition event='dialog.started' cond=\"event$.name === 'dialog.started' "
         "&amp;&amp; event$.connectionid === 'call' "
         "&amp;&amp; (event$.dialogid === id || event$.dialogid === second_id)\"><accept/></transition>"
         "<transition event='dialog.exit' cond=\"event$.name === 'dialog.exit' "
         "&amp;&amp; event$.connectionid === 'call' "
         "&amp;&amp; ((event$.dialogid === id &amp;&amp; "
-        "(named_result ? event$.values.value === expected_first : event$.values === expected_first)) "
+        "(named_result === 2 ? event$.values === undefined : "
+        "(named_result ? event$.values.value === expected_first : event$.values === expected_first))) "
         "|| (event$.dialogid === second_id &amp;&amp; event$.values === expected_second))\">"
         "<accept/></transition>"
         "<transition event='error.dialog' cond=\"event$.name === 'error.dialog' "
@@ -679,32 +681,44 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         check_equal(probe.script_closes, (size_t)1u);
         check_equal(language.received, (size_t)2u);
     }
-    it("terminates pending collection using the CCXML-owned dialog ID") {
+    for (size_t mode = 0u; mode < 2u; ++mode) {
+    it("terminates pending collection using the CCXML-owned dialog ID (%s)",
+        mode != 0u ? "immediate" : "normal") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><field name='value'><grammar type='application/srgs+xml' src='a'/></field>"
             "<catch event='connection.disconnect.hangup'><assign name='value' expr='23'/>"
             "<exit namelist='value'/></catch></form></vxml>";
-        language.state.named_result = 1;
+        language.state.named_result = mode != 0u ? 2 : 1;
         language.state.expected_first = 23;
         language_collect(&language, &probe);
-        language_dispatch(&language, "stop");
+        language_dispatch(&language, mode != 0u ? "abort" : "stop");
         check_equal(probe.collect[0].barriers, (size_t)0u);
         language.full = true;
         size_t processed = 0u;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
-        check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_NAMELIST);
-        check_equal(probe.last_exit_count, (size_t)1u);
-        check_equal(probe.last_exit_name, "value");
-        check_equal(probe.last_exit_value, (int64_t)23);
+        if (mode != 0u) {
+            check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_EMPTY);
+            check_equal(probe.last_exit_count, (size_t)0u);
+            check_equal(probe.collect[0].barriers, (size_t)1u);
+            check_equal(probe.collect[0].cancels, (size_t)1u);
+        } else {
+            check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_NAMELIST);
+            check_equal(probe.last_exit_count, (size_t)1u);
+            check_equal(probe.last_exit_name, "value");
+            check_equal(probe.last_exit_value, (int64_t)23);
+        }
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed), VXML_DIALOG_MANAGER_EVENT_FULL);
-        check_equal(probe.last_exit_value, (int64_t)23);
+        check_equal(probe.last_exit_count, mode != 0u ? (size_t)0u : (size_t)1u);
         language.full = false;
         tick(&probe);
         language_receive(&language, "dialog.exit", VXML_OK, language.state.id);
-        check_equal(probe.last_exit_value, (int64_t)23);
+        if (mode == 0u) check_equal(probe.last_exit_value, (int64_t)23);
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[0].cancels, (size_t)1u);
         check_equal(probe.script_opens, (size_t)0u);
+        check_equal(language.published, (size_t)2u);
+        check_equal(language.received, (size_t)2u);
+    }
     }
     it("retains started before exit when the CCXML event consumer is delayed") {
         language_dispatch(&language, "go");

@@ -750,7 +750,10 @@ prove receipt. Tests cover started/exit FULL without refetch or script replay,
 a delayed event consumer, caught resource failures, unhandled JavaScript errors,
 language `dialogterminate`, and owner close during pending collection. Normal
 termination explicitly handles `connection.disconnect.hangup` in the VoiceXML
-document. Session close quiesces the media producer before cancellation.
+document. Immediate termination skips that handler, quiesces the producer,
+cancels pending collection and publishes an empty exit through the same
+manager owner-turn path. Both modes exercise FULL without replay. Media
+bridge teardown is not claimed by this slice.
 
 This is in-tree integration evidence, not an installed combined API or a generic
 event transport. The canonical `ccxml_event` now carries an independent borrowed

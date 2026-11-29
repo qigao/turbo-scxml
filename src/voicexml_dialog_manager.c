@@ -61,6 +61,7 @@ typedef struct vxml_dialog_row {
     vxml_dialog_event_kind restore_event_kind;
     vxml_dialog_ticket_kind ticket_kind;
     bool ticket_live;
+    bool terminate_immediate;
 
     char *dialog_id;
     size_t dialog_id_size;
@@ -548,8 +549,6 @@ static scxml_adapter_status manager_prepare_dialog_terminate(
         return SCXML_ADAPTER_INVALID_CONTRACT;
     if (impl->closed)
         return SCXML_ADAPTER_CLOSED;
-    if (request->immediate)
-        return SCXML_ADAPTER_ERROR_EXECUTION;
     row = find_dialog(
         impl, request->dialog_id, request->dialog_id_size);
     if (row == NULL)
@@ -557,8 +556,13 @@ static scxml_adapter_status manager_prepare_dialog_terminate(
     if (row->ticket_live ||
         (row->state != VXML_DIALOG_ROW_PREPARED &&
          row->state != VXML_DIALOG_ROW_RUNNING &&
-         row->state != VXML_DIALOG_ROW_EVENT_PENDING))
+         row->state != VXML_DIALOG_ROW_EVENT_PENDING &&
+         !(request->immediate &&
+           (row->state == VXML_DIALOG_ROW_PENDING_PREPARE ||
+            row->state == VXML_DIALOG_ROW_PENDING_DIRECT_START ||
+            row->state == VXML_DIALOG_ROW_PENDING_PREPARED_START))))
         return SCXML_ADAPTER_INVALID_CONTRACT;
+    row->terminate_immediate = request->immediate;
     row->restore_state = row->state;
     row->restore_event_kind = row->event_kind;
     row->ticket_kind = VXML_DIALOG_TICKET_TERMINATE;
@@ -1511,6 +1515,13 @@ static vxml_dialog_manager_status progress_row(
         if (row->restore_state == VXML_DIALOG_ROW_EVENT_PENDING &&
             terminal_event(row->restore_event_kind)) {
             row->state = VXML_DIALOG_ROW_EVENT_PENDING;
+            break;
+        }
+        if (row->terminate_immediate) {
+            /* Do not execute a VoiceXML hangup handler or return values.
+               The existing owner settles resources before publishing exit. */
+            row_destroy_runtime(row);
+            (void)queue_event(row, VXML_DIALOG_EVENT_EXIT, VXML_OK);
             break;
         }
         row_quiesce_session(row);

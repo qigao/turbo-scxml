@@ -198,7 +198,7 @@ typedef struct ccxml_prepared_dialog_start_request {
 typedef struct ccxml_dialog_terminate_request {
     const char *dialog_id;
     size_t dialog_id_size;
-    /** False for the currently supported normal-termination profile. */
+    /** True skips dialog return values and normal hangup handling. */
     bool immediate;
 } ccxml_dialog_terminate_request;
 

@@ -4529,7 +4529,7 @@ spec("CCXML session") {
     }
 
     group("dialogterminate") {
-        it("commits a literal dialog identifier in normal mode") {
+        it("commits literal dialog identifiers in both termination modes") {
             ccxml_program program = {0};
             ccxml_session session = {0};
             provider_probe provider = {.quiescent = true};
@@ -4553,6 +4553,22 @@ spec("CCXML session") {
 
             check_equal(ccxml_session_destroy(&session), CCXML_OK);
             ccxml_program_destroy(&program);
+
+            for (size_t mode = 0u; mode < 2u; ++mode) {
+                provider = (provider_probe){.quiescent = true};
+                check_equal(compile_program(&program,
+                    mode != 0u
+                        ? "<dialogterminate dialogid=\"'dialog-42'\" immediate='true'/>"
+                        : "<dialogterminate dialogid=\"'dialog-42'\" immediate='false'/>"),
+                    CCXML_OK);
+                check_equal(init_session(&session, &program, &provider), CCXML_OK);
+                check_equal(ccxml_session_dispatch(&session, &event), CCXML_OK);
+                check_equal(provider.terminated_dialog_id, "dialog-42");
+                check_equal(provider.dialog_terminate_immediate, mode != 0u);
+                check_equal(provider.commit_count, (size_t)1);
+                check_equal(ccxml_session_destroy(&session), CCXML_OK);
+                ccxml_program_destroy(&program);
+            }
         }
 
         it("reads a dialog identifier location before provider prepare") {
