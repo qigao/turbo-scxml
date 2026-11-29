@@ -586,7 +586,7 @@ static void quickjs_dialog_close_upstream(void *user) { (void)user; }
 static bool quickjs_dialog_quiescent(void *user) { (void)user; return true; }
 
 static vxml_submit_resource_status quickjs_dialog_submit(void *user,
-    const vxml_submit_wire_request_v1 *request, vxml_submit_response *out) {
+    const vxml_submit_wire_request_v2 *request, vxml_submit_response *out) {
     quickjs_dialog_probe *probe = user;
     (void)request;
     ++probe->submits;
@@ -760,8 +760,8 @@ spec("VoiceXML QuickJS DialogManager handoffs") {
         check_equal(probe.event_status[0], VXML_LIMIT_EXCEEDED);
     }
     it("executes scripts from a submit-response Program using its effective URI") {
-        static const vxml_submit_resource_adapter_v1 submit = {
-            .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1, .struct_size = sizeof(submit),
+        static const vxml_submit_resource_adapter_v2 submit = {
+            .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V2, .struct_size = sizeof(submit),
             .execute = quickjs_dialog_submit, .close = quickjs_dialog_close_submit};
         vxml_dialog_manager_config_v4 submit_config = vxml_dialog_manager_default_config_v4();
         submit_config.capacity = 1u;

@@ -7,7 +7,6 @@
 
 typedef struct submit_probe {
     size_t execute_calls;
-    size_t execute_v2_calls;
     size_t close_calls;
     vxml_submit_resource_status execute_status;
     bool publish_on_failure;
@@ -26,93 +25,9 @@ typedef struct submit_probe {
     bool has_timeout;
     uint64_t timeout_us;
     size_t wire_struct_size;
-    size_t wire_v2_struct_size;
 } submit_probe;
 
 static vxml_submit_resource_status submit_execute(
-    void *user,
-    const vxml_submit_wire_request_v1 *request,
-    vxml_submit_response *out_response) {
-    submit_probe *probe = (submit_probe *)user;
-    const size_t historical_prefix =
-        offsetof(vxml_submit_wire_request_v1, has_timeout);
-    const size_t timeout_tail =
-        offsetof(vxml_submit_wire_request_v1, timeout_us) +
-        sizeof(request->timeout_us);
-    if (probe == NULL || request == NULL || out_response == NULL ||
-        request->abi_version != VXML_SUBMIT_WIRE_REQUEST_ABI_V1 ||
-        (request->struct_size != historical_prefix &&
-         request->struct_size < timeout_tail) ||
-        request->uri == NULL ||
-        request->uri_size >= sizeof(probe->uri) ||
-        request->fragment_size >= sizeof(probe->fragment) ||
-        request->content_type_size >= sizeof(probe->content_type) ||
-        request->body_size >= sizeof(probe->body))
-        return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
-    ++probe->execute_calls;
-    memcpy(probe->uri, request->uri, request->uri_size);
-    probe->uri[request->uri_size] = '\0';
-    if (request->fragment_size != 0u) {
-        memcpy(
-            probe->fragment,
-            request->fragment,
-            request->fragment_size);
-    }
-    probe->fragment[request->fragment_size] = '\0';
-    if (request->content_type_size != 0u) {
-        memcpy(
-            probe->content_type,
-            request->content_type,
-            request->content_type_size);
-    }
-    probe->content_type[request->content_type_size] = '\0';
-    if (request->body_size != 0u)
-        memcpy(probe->body, request->body, request->body_size);
-    probe->body[request->body_size] = '\0';
-    probe->body_size = request->body_size;
-    probe->method = request->method;
-    probe->wire_struct_size = request->struct_size;
-    probe->has_timeout =
-        request->struct_size >= timeout_tail
-            ? request->has_timeout : false;
-    probe->timeout_us =
-        request->struct_size >= timeout_tail
-            ? request->timeout_us : UINT64_C(0);
-
-    if (probe->execute_status != VXML_SUBMIT_RESOURCE_OK) {
-        if (probe->publish_on_failure) {
-            *out_response = (vxml_submit_response){
-                .data = probe->response_body,
-                .size = probe->response_body_size,
-                .media_type = probe->response_media_type,
-                .media_type_size =
-                    probe->response_media_type != NULL
-                        ? strlen(probe->response_media_type) : 0u,
-                .effective_uri = probe->response_effective_uri,
-                .effective_uri_size =
-                    probe->response_effective_uri != NULL
-                        ? strlen(probe->response_effective_uri) : 0u,
-                .lease = probe};
-        }
-        return probe->execute_status;
-    }
-
-    *out_response = (vxml_submit_response){
-        .data = probe->response_body,
-        .size = probe->response_body_size,
-        .media_type = probe->response_media_type,
-        .media_type_size =
-            probe->response_media_type != NULL
-                ? strlen(probe->response_media_type) : 0u,
-        .effective_uri = probe->response_effective_uri,
-        .effective_uri_size =
-            probe->response_effective_uri != NULL
-                ? strlen(probe->response_effective_uri) : 0u,
-        .lease = probe};
-    return VXML_SUBMIT_RESOURCE_OK;
-}
-
-static vxml_submit_resource_status submit_execute_v2(
     void *user,
     const vxml_submit_wire_request_v2 *request,
     vxml_submit_response *out_response) {
@@ -120,27 +35,20 @@ static vxml_submit_resource_status submit_execute_v2(
     size_t cursor = 0u;
     size_t index;
 
-    const size_t historical_prefix =
-        offsetof(vxml_submit_wire_request_v2, has_timeout);
-    const size_t timeout_tail =
-        offsetof(vxml_submit_wire_request_v2, timeout_us) +
-        sizeof(request->timeout_us);
-
     if (probe == NULL || request == NULL || out_response == NULL ||
         request->abi_version != VXML_SUBMIT_WIRE_REQUEST_ABI_V2 ||
-        (request->struct_size != historical_prefix &&
-         request->struct_size < timeout_tail) ||
+        request->struct_size != sizeof(*request) ||
         request->uri == NULL ||
         request->uri_size >= sizeof(probe->uri) ||
         request->fragment_size >= sizeof(probe->fragment) ||
         request->content_type_size >= sizeof(probe->content_type) ||
         request->body_size >= sizeof(probe->body) ||
-        request->method != VXML_SUBMIT_METHOD_POST ||
-        request->segments == NULL ||
-        request->segment_count == 0u)
+        (request->segment_count != 0u && request->segments == NULL) ||
+        (request->method != VXML_SUBMIT_METHOD_GET &&
+         request->method != VXML_SUBMIT_METHOD_POST))
         return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
 
-    ++probe->execute_v2_calls;
+    ++probe->execute_calls;
     memcpy(probe->uri, request->uri, request->uri_size);
     probe->uri[request->uri_size] = '\0';
     if (request->fragment_size != 0u)
@@ -149,19 +57,13 @@ static vxml_submit_resource_status submit_execute_v2(
             request->fragment,
             request->fragment_size);
     probe->fragment[request->fragment_size] = '\0';
-    memcpy(
-        probe->content_type,
-        request->content_type,
-        request->content_type_size);
+    if (request->content_type_size != 0u)
+        memcpy(probe->content_type, request->content_type, request->content_type_size);
     probe->content_type[request->content_type_size] = '\0';
     probe->method = request->method;
-    probe->wire_v2_struct_size = request->struct_size;
-    probe->has_timeout =
-        request->struct_size >= timeout_tail
-            ? request->has_timeout : false;
-    probe->timeout_us =
-        request->struct_size >= timeout_tail
-            ? request->timeout_us : UINT64_C(0);
+    probe->wire_struct_size = request->struct_size;
+    probe->has_timeout = request->has_timeout;
+    probe->timeout_us = request->timeout_us;
 
     for (index = 0u; index < request->segment_count; ++index) {
         const vxml_submit_body_segment_v1 *segment =
@@ -227,13 +129,12 @@ static void submit_close(
         *response = (vxml_submit_response){0};
 }
 
-static const vxml_submit_resource_adapter_v1 submit_adapter = {
-    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1,
-    .struct_size = sizeof(vxml_submit_resource_adapter_v1),
+static const vxml_submit_resource_adapter_v2 submit_adapter = {
+    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V2,
+    .struct_size = sizeof(vxml_submit_resource_adapter_v2),
     .execute = submit_execute,
     .close = submit_close,
-    .execute_v2 = submit_execute_v2,
-    .capabilities = VXML_SUBMIT_RESOURCE_CAP_TIMEOUT};
+    .capabilities = VXML_SUBMIT_RESOURCE_CAP_TIMEOUT | VXML_SUBMIT_RESOURCE_CAP_MULTIPART};
 
 static vxml_dialog_manager_status unused_document_open(
     void *user,
@@ -372,16 +273,13 @@ spec("VoiceXML one-attempt submit resource") {
         vxml_document_store store = {0};
         vxml_submit_request_v1 request = base_request();
         vxml_submit_response response = {0};
-        vxml_submit_resource_adapter_v1 legacy =
+        vxml_submit_resource_adapter_v2 legacy =
             submit_adapter;
 
         request.method = VXML_SUBMIT_METHOD_POST;
         request.has_timeout = true;
         request.timeout_us = UINT64_C(2500000);
-        legacy.struct_size =
-            offsetof(
-                vxml_submit_resource_adapter_v1,
-                capabilities);
+        legacy.capabilities &= ~VXML_SUBMIT_RESOURCE_CAP_TIMEOUT;
 
         init_resolver(&store);
         check_equal(
@@ -425,14 +323,14 @@ spec("VoiceXML one-attempt submit resource") {
         vxml_submit_multipart_request_v1 request =
             base_multipart_request();
         vxml_submit_response response = {0};
-        vxml_submit_resource_adapter_v1 no_timeout =
+        vxml_submit_resource_adapter_v2 no_timeout =
             submit_adapter;
 
         request.recordings = recordings;
         request.recording_count = 1u;
         request.has_timeout = true;
         request.timeout_us = UINT64_C(4000000);
-        no_timeout.capabilities = 0u;
+        no_timeout.capabilities = VXML_SUBMIT_RESOURCE_CAP_MULTIPART;
 
         init_resolver(&store);
         check_equal(
@@ -440,14 +338,14 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &no_timeout, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_UNSUPPORTED_POLICY);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         check_equal(
             vxml_submit_resource_execute_multipart(
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_OK);
-        check_equal(probe.execute_v2_calls, (size_t)1u);
+        check_equal(probe.execute_calls, (size_t)1u);
         check_true(probe.has_timeout);
         check_equal(
             probe.timeout_us, UINT64_C(4000000));
@@ -494,18 +392,18 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &multipart, &response),
             VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
         check_equal(
             vxml_document_store_destroy(&store),
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("keeps historical request prefixes timeout-free even when new tail storage is populated") {
+    it("rejects old request and adapter layouts before provider admission") {
         submit_probe probe = successful_probe();
         vxml_document_store store = {0};
         vxml_submit_request_v1 request = base_request();
         vxml_submit_response response = {0};
-        vxml_submit_resource_adapter_v1 legacy =
+        vxml_submit_resource_adapter_v2 legacy =
             submit_adapter;
 
         request.method = VXML_SUBMIT_METHOD_POST;
@@ -513,26 +411,35 @@ spec("VoiceXML one-attempt submit resource") {
         request.timeout_us = UINT64_C(999);
         request.struct_size =
             offsetof(vxml_submit_request_v1, has_timeout);
-        legacy.struct_size =
-            offsetof(
-                vxml_submit_resource_adapter_v1,
-                capabilities);
+        legacy.struct_size = sizeof(legacy) - 1u;
 
         init_resolver(&store);
         check_equal(
             vxml_submit_resource_execute(
                 &store, &legacy, &probe,
                 &request, &response),
+            VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
+        check_equal(probe.execute_calls, (size_t)0u);
+        check_null(response.lease);
+        request.struct_size = sizeof(request);
+        check_equal(vxml_submit_resource_execute(
+            &store, &legacy, &probe, &request, &response),
+            VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
+        check_equal(probe.execute_calls, (size_t)0u);
+        request.has_timeout = false;
+        request.timeout_us = UINT64_C(0);
+        check_equal(vxml_submit_resource_execute(
+            &store, &submit_adapter, &probe, &request, &response),
             VXML_SUBMIT_RESOURCE_OK);
         check_equal(probe.execute_calls, (size_t)1u);
         check_false(probe.has_timeout);
         check_equal(probe.timeout_us, UINT64_C(0));
         check_equal(
             probe.wire_struct_size,
-            offsetof(vxml_submit_wire_request_v1, has_timeout));
+            sizeof(vxml_submit_wire_request_v2));
         check_equal(
             vxml_submit_resource_close(
-                &legacy, &probe, &response),
+                &submit_adapter, &probe, &response),
             VXML_SUBMIT_RESOURCE_OK);
         check_equal(
             vxml_document_store_destroy(&store),
@@ -814,11 +721,11 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_OK);
-        check_equal(probe.execute_v2_calls, (size_t)1u);
+        check_equal(probe.execute_calls, (size_t)1u);
         check_true(probe.saw_borrowed);
         check_equal(
-            probe.wire_v2_struct_size,
-            offsetof(vxml_submit_wire_request_v2, has_timeout));
+            probe.wire_struct_size,
+            sizeof(vxml_submit_wire_request_v2));
         alpha = probe_body_find(
             &probe, alpha_header,
             sizeof(alpha_header) - 1u);
@@ -843,7 +750,7 @@ spec("VoiceXML one-attempt submit resource") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("keeps historical multipart prefix on text-then-recording order") {
+    it("uses text-then-recording order when no global order is supplied") {
         static const vxml_submit_field_v1 fields[] = {
             {"first", sizeof("first") - 1u,
              "one", sizeof("one") - 1u},
@@ -858,11 +765,6 @@ spec("VoiceXML one-attempt submit resource") {
                 "audio/wav", sizeof("audio/wav") - 1u,
                 recording_bytes, sizeof(recording_bytes)
             }};
-        static const vxml_submit_multipart_part_ref_v1 ignored_tail[] = {
-            {VXML_SUBMIT_MULTIPART_PART_RECORDING, 0u},
-            {VXML_SUBMIT_MULTIPART_PART_TEXT, 1u},
-            {VXML_SUBMIT_MULTIPART_PART_TEXT, 0u}
-        };
         static const char second_header[] =
             "Content-Disposition: form-data; name=\"second\"";
         static const char voice_header[] =
@@ -875,19 +777,11 @@ spec("VoiceXML one-attempt submit resource") {
         size_t second;
         size_t voice;
 
-        request.struct_size =
-            offsetof(
-                vxml_submit_multipart_request_v1,
-                parts);
         request.fields = fields;
         request.field_count =
             sizeof(fields) / sizeof(fields[0]);
         request.recordings = recordings;
         request.recording_count = 1u;
-        request.parts = ignored_tail;
-        request.part_count =
-            sizeof(ignored_tail) /
-            sizeof(ignored_tail[0]);
 
         init_resolver(&store);
         check_equal(
@@ -954,7 +848,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         request.part_count = 2u;
         check_equal(
@@ -962,7 +856,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         request.parts = invalid;
         check_equal(
@@ -970,7 +864,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         request.parts = NULL;
         request.part_count = 2u;
@@ -979,7 +873,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         check_equal(
             vxml_document_store_destroy(&store),
@@ -1028,8 +922,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_OK);
-        check_equal(probe.execute_calls, (size_t)0u);
-        check_equal(probe.execute_v2_calls, (size_t)1u);
+        check_equal(probe.execute_calls, (size_t)1u);
         check_true(probe.saw_borrowed);
         check_equal(probe.method, VXML_SUBMIT_METHOD_POST);
         check_equal(
@@ -1067,7 +960,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &second,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_OK);
-        check_equal(second.execute_v2_calls, (size_t)1u);
+        check_equal(second.execute_calls, (size_t)1u);
         check_true(second.saw_borrowed);
         check_equal(second.body_size, first_body_size);
         check_equal(
@@ -1106,7 +999,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         request.recordings = recordings;
         request.recording_count = 1u;
@@ -1117,7 +1010,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         request.fields = NULL;
         request.field_count = 0u;
@@ -1127,7 +1020,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_LIMIT_EXCEEDED);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
 
         request.max_header_bytes = 1024u;
         request.max_segments = 1u;
@@ -1136,7 +1029,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_LIMIT_EXCEEDED);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
+        check_equal(probe.execute_calls, (size_t)0u);
         check_equal(
             vxml_document_store_destroy(&store),
             VXML_DOCUMENT_STORE_OK);
@@ -1152,15 +1045,13 @@ spec("VoiceXML one-attempt submit resource") {
                 recording_bytes, sizeof(recording_bytes)
             }};
         submit_probe probe = successful_probe();
-        vxml_submit_resource_adapter_v1 legacy = submit_adapter;
+        vxml_submit_resource_adapter_v2 legacy = submit_adapter;
         vxml_document_store store = {0};
         vxml_submit_multipart_request_v1 request =
             base_multipart_request();
         vxml_submit_response response = {0};
 
-        legacy.struct_size =
-            offsetof(vxml_submit_resource_adapter_v1, execute_v2);
-        legacy.execute_v2 = NULL;
+        legacy.capabilities &= ~VXML_SUBMIT_RESOURCE_CAP_MULTIPART;
         request.recordings = recordings;
         request.recording_count = 1u;
 
@@ -1171,7 +1062,6 @@ spec("VoiceXML one-attempt submit resource") {
                 &request, &response),
             VXML_SUBMIT_RESOURCE_UNSUPPORTED_ENCODING);
         check_equal(probe.execute_calls, (size_t)0u);
-        check_equal(probe.execute_v2_calls, (size_t)0u);
         check_null(response.lease);
         check_equal(
             vxml_document_store_destroy(&store),
@@ -1206,8 +1096,7 @@ spec("VoiceXML one-attempt submit resource") {
                 &store, &submit_adapter, &probe,
                 &request, &response),
             VXML_SUBMIT_RESOURCE_POSSIBLY_PROCESSED);
-        check_equal(probe.execute_calls, (size_t)0u);
-        check_equal(probe.execute_v2_calls, (size_t)1u);
+        check_equal(probe.execute_calls, (size_t)1u);
         check_true(probe.saw_borrowed);
         check_equal(probe.close_calls, (size_t)1u);
         check_null(response.lease);

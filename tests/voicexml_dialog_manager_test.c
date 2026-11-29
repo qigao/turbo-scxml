@@ -637,7 +637,6 @@ typedef struct submit_probe {
     const char *response_body;
     const char *effective_uri;
     size_t execute_calls;
-    size_t execute_v2_calls;
     size_t close_calls;
     vxml_submit_method method;
     bool has_timeout;
@@ -653,79 +652,9 @@ typedef struct submit_probe {
 
 static vxml_submit_resource_status submit_execute(
     void *user,
-    const vxml_submit_wire_request_v1 *request,
-    vxml_submit_response *out_response) {
-    static const char media[] = "application/voicexml+xml";
-    submit_probe *probe = (submit_probe *)user;
-    const size_t body_size =
-        probe != NULL && probe->response_body != NULL
-            ? strlen(probe->response_body) : 0u;
-    const size_t historical_prefix =
-        offsetof(vxml_submit_wire_request_v1, has_timeout);
-    const size_t timeout_tail =
-        offsetof(vxml_submit_wire_request_v1, timeout_us) +
-        sizeof(request->timeout_us);
-    if (probe == NULL || request == NULL ||
-        out_response == NULL ||
-        request->abi_version != VXML_SUBMIT_WIRE_REQUEST_ABI_V1 ||
-        (request->struct_size != historical_prefix &&
-         request->struct_size < timeout_tail) ||
-        request->uri == NULL ||
-        request->uri_size == 0u ||
-        request->uri_size >= sizeof(probe->uri) ||
-        request->content_type_size >=
-            sizeof(probe->content_type) ||
-        request->body_size >= sizeof(probe->body))
-        return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
-    ++probe->execute_calls;
-    probe->method = request->method;
-    probe->has_timeout =
-        request->struct_size >= timeout_tail
-            ? request->has_timeout : false;
-    probe->timeout_us =
-        request->struct_size >= timeout_tail
-            ? request->timeout_us : UINT64_C(0);
-    if (probe->ordering_documents != NULL)
-        probe->execute_sequence =
-            ++probe->ordering_documents->sequence;
-    memcpy(probe->uri, request->uri, request->uri_size);
-    probe->uri[request->uri_size] = '\0';
-    if (request->content_type_size != 0u) {
-        memcpy(
-            probe->content_type,
-            request->content_type,
-            request->content_type_size);
-    }
-    probe->content_type[request->content_type_size] = '\0';
-    if (request->body_size != 0u)
-        memcpy(probe->body, request->body, request->body_size);
-    probe->body[request->body_size] = '\0';
-    if (probe->status != VXML_SUBMIT_RESOURCE_OK)
-        return probe->status;
-    *out_response = (vxml_submit_response){
-        .data = probe->response_body,
-        .size = body_size,
-        .media_type = media,
-        .media_type_size = sizeof(media) - 1u,
-        .effective_uri = probe->effective_uri,
-        .effective_uri_size =
-            probe->effective_uri != NULL
-                ? strlen(probe->effective_uri) : 0u,
-        .lease = probe};
-    return VXML_SUBMIT_RESOURCE_OK;
-}
-
-
-static vxml_submit_resource_status submit_execute_v2(
-    void *user,
     const vxml_submit_wire_request_v2 *request,
     vxml_submit_response *out_response) {
     static const char media[] = "application/voicexml+xml";
-    const size_t historical_prefix =
-        offsetof(vxml_submit_wire_request_v2, has_timeout);
-    const size_t timeout_tail =
-        offsetof(vxml_submit_wire_request_v2, timeout_us) +
-        sizeof(request->timeout_us);
     submit_probe *probe = (submit_probe *)user;
     const size_t response_size =
         probe != NULL && probe->response_body != NULL
@@ -736,36 +665,29 @@ static vxml_submit_resource_status submit_execute_v2(
     if (probe == NULL || request == NULL ||
         out_response == NULL ||
         request->abi_version != VXML_SUBMIT_WIRE_REQUEST_ABI_V2 ||
-        (request->struct_size != historical_prefix &&
-         request->struct_size < timeout_tail) ||
+        request->struct_size != sizeof(*request) ||
         request->uri == NULL ||
         request->uri_size == 0u ||
         request->uri_size >= sizeof(probe->uri) ||
         request->content_type_size >=
             sizeof(probe->content_type) ||
         request->body_size >= sizeof(probe->body) ||
-        request->segments == NULL ||
-        request->segment_count == 0u ||
-        request->method != VXML_SUBMIT_METHOD_POST)
+        (request->segment_count != 0u && request->segments == NULL) ||
+        (request->method != VXML_SUBMIT_METHOD_GET &&
+         request->method != VXML_SUBMIT_METHOD_POST))
         return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
 
-    ++probe->execute_v2_calls;
+    ++probe->execute_calls;
     probe->method = request->method;
-    probe->has_timeout =
-        request->struct_size >= timeout_tail
-            ? request->has_timeout : false;
-    probe->timeout_us =
-        request->struct_size >= timeout_tail
-            ? request->timeout_us : UINT64_C(0);
+    probe->has_timeout = request->has_timeout;
+    probe->timeout_us = request->timeout_us;
     if (probe->ordering_documents != NULL)
         probe->execute_sequence =
             ++probe->ordering_documents->sequence;
     memcpy(probe->uri, request->uri, request->uri_size);
     probe->uri[request->uri_size] = '\0';
-    memcpy(
-        probe->content_type,
-        request->content_type,
-        request->content_type_size);
+    if (request->content_type_size != 0u)
+        memcpy(probe->content_type, request->content_type, request->content_type_size);
     probe->content_type[request->content_type_size] = '\0';
 
     for (index = 0u; index < request->segment_count; ++index) {
@@ -812,13 +734,12 @@ static void submit_close(
         *response = (vxml_submit_response){0};
 }
 
-static const vxml_submit_resource_adapter_v1 submit_adapter = {
-    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1,
-    .struct_size = sizeof(vxml_submit_resource_adapter_v1),
+static const vxml_submit_resource_adapter_v2 submit_adapter = {
+    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V2,
+    .struct_size = sizeof(vxml_submit_resource_adapter_v2),
     .execute = submit_execute,
     .close = submit_close,
-    .execute_v2 = submit_execute_v2,
-    .capabilities = VXML_SUBMIT_RESOURCE_CAP_TIMEOUT};
+    .capabilities = VXML_SUBMIT_RESOURCE_CAP_TIMEOUT | VXML_SUBMIT_RESOURCE_CAP_MULTIPART};
 
 static vxml_dialog_manager_status manager_init_v4(
     vxml_dialog_manager *manager,
@@ -2035,7 +1956,7 @@ spec("VoiceXML dialog manager") {
                 sizeof("../media/wait.wav") - 1u};
         submit_probe submit = {
             .status = VXML_SUBMIT_RESOURCE_OK};
-        vxml_submit_resource_adapter_v1 no_timeout =
+        vxml_submit_resource_adapter_v2 no_timeout =
             submit_adapter;
         upstream_probe upstream = {0};
         event_probe events = {0};
@@ -2376,8 +2297,7 @@ spec("VoiceXML dialog manager") {
                 &manager, 1u, &processed),
             VXML_DIALOG_MANAGER_OK);
 
-        check_equal(submit.execute_calls, (size_t)0u);
-        check_equal(submit.execute_v2_calls, (size_t)1u);
+        check_equal(submit.execute_calls, (size_t)1u);
         check_true(submit.saw_borrowed);
         check_true(
             strncmp(

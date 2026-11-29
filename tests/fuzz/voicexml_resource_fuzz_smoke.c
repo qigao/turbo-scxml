@@ -13,8 +13,7 @@
 
 typedef struct resource_fuzz_probe {
     size_t compile_calls;
-    size_t wire_v1_calls;
-    size_t wire_v2_calls;
+    size_t wire_calls;
     size_t body_size;
     size_t segment_count;
     bool has_timeout;
@@ -80,26 +79,7 @@ static const vxml_document_compile_adapter_v1 COMPILER = {
     .compile = compile_probe
 };
 
-static vxml_submit_resource_status execute_v1(
-    void *user,
-    const vxml_submit_wire_request_v1 *request,
-    vxml_submit_response *out_response) {
-    resource_fuzz_probe *probe =
-        (resource_fuzz_probe *)user;
-    if (out_response != NULL)
-        *out_response = (vxml_submit_response){0};
-    if (probe == NULL || request == NULL ||
-        out_response == NULL)
-        return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
-    probe->body_size = request->body_size;
-    probe->has_timeout = request->struct_size >= sizeof(*request) &&
-        request->has_timeout;
-    probe->timeout_us = probe->has_timeout ? request->timeout_us : 0u;
-    ++probe->wire_v1_calls;
-    return VXML_SUBMIT_RESOURCE_PROVIDER_ERROR;
-}
-
-static vxml_submit_resource_status execute_v2(
+static vxml_submit_resource_status execute_wire(
     void *user,
     const vxml_submit_wire_request_v2 *request,
     vxml_submit_response *out_response) {
@@ -126,10 +106,9 @@ static vxml_submit_resource_status execute_v2(
         return VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT;
     probe->body_size = request->body_size;
     probe->segment_count = request->segment_count;
-    probe->has_timeout = request->struct_size >= sizeof(*request) &&
-        request->has_timeout;
+    probe->has_timeout = request->has_timeout;
     probe->timeout_us = probe->has_timeout ? request->timeout_us : 0u;
-    ++probe->wire_v2_calls;
+    ++probe->wire_calls;
     return VXML_SUBMIT_RESOURCE_PROVIDER_ERROR;
 }
 
@@ -141,13 +120,12 @@ static void close_response(
         *response = (vxml_submit_response){0};
 }
 
-static const vxml_submit_resource_adapter_v1 SUBMIT = {
-    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V1,
-    .struct_size = sizeof(vxml_submit_resource_adapter_v1),
-    .execute = execute_v1,
+static const vxml_submit_resource_adapter_v2 SUBMIT = {
+    .abi_version = VXML_SUBMIT_RESOURCE_ADAPTER_ABI_V2,
+    .struct_size = sizeof(vxml_submit_resource_adapter_v2),
+    .execute = execute_wire,
     .close = close_response,
-    .execute_v2 = execute_v2,
-    .capabilities = VXML_SUBMIT_RESOURCE_CAP_TIMEOUT
+    .capabilities = VXML_SUBMIT_RESOURCE_CAP_TIMEOUT | VXML_SUBMIT_RESOURCE_CAP_MULTIPART
 };
 
 typedef struct resource_fuzz_context {
@@ -161,17 +139,17 @@ static bool submit_matches(
     resource_fuzz_context *context, const vxml_submit_request_v1 *request,
     vxml_submit_resource_status expected) {
     vxml_submit_response response = {.lease = context};
-    context->probe.wire_v1_calls = 0u;
+    context->probe.wire_calls = 0u;
     const vxml_submit_resource_status status = vxml_submit_resource_execute(
         &context->store, &SUBMIT, &context->probe, request, &response);
     const bool matched = status == expected && response.lease == NULL &&
         response.data == NULL && response.size == 0u &&
-        context->probe.wire_v1_calls ==
+        context->probe.wire_calls ==
             (expected == VXML_SUBMIT_RESOURCE_PROVIDER_ERROR ? 1u : 0u);
     if (!matched)
         fprintf(stderr, "submit contract size=%zu: status=%d expected=%d calls=%zu\n",
                 request->struct_size, (int)status, (int)expected,
-                context->probe.wire_v1_calls);
+                context->probe.wire_calls);
     return matched;
 }
 
@@ -180,18 +158,18 @@ static bool multipart_matches(
     const vxml_submit_multipart_request_v1 *request,
     vxml_submit_resource_status expected) {
     vxml_submit_response response = {.lease = context};
-    context->probe.wire_v2_calls = 0u;
+    context->probe.wire_calls = 0u;
     const vxml_submit_resource_status status =
         vxml_submit_resource_execute_multipart(
             &context->store, &SUBMIT, &context->probe, request, &response);
     const bool matched = status == expected && response.lease == NULL &&
         response.data == NULL && response.size == 0u &&
-        context->probe.wire_v2_calls ==
+        context->probe.wire_calls ==
             (expected == VXML_SUBMIT_RESOURCE_PROVIDER_ERROR ? 1u : 0u);
     if (!matched)
         fprintf(stderr, "multipart contract size=%zu: status=%d expected=%d calls=%zu\n",
                 request->struct_size, (int)status, (int)expected,
-                context->probe.wire_v2_calls);
+                context->probe.wire_calls);
     return matched;
 }
 
@@ -208,17 +186,6 @@ static int run_contract_cases(resource_fuzz_context *context) {
     vxml_submit_request_v1 request = VXML_SUBMIT_REQUEST_V1_INIT;
     vxml_submit_multipart_request_v1 multipart =
         VXML_SUBMIT_MULTIPART_REQUEST_V1_INIT;
-    const size_t submit_prefix = offsetof(vxml_submit_request_v1, has_timeout);
-    const size_t submit_tail = offsetof(vxml_submit_request_v1, timeout_us) +
-        sizeof(request.timeout_us);
-    const size_t multipart_prefix =
-        offsetof(vxml_submit_multipart_request_v1, parts);
-    const size_t ordered_prefix =
-        offsetof(vxml_submit_multipart_request_v1, has_timeout);
-    const size_t multipart_tail =
-        offsetof(vxml_submit_multipart_request_v1, timeout_us) +
-        sizeof(multipart.timeout_us);
-
     request.target = target;
     request.target_size = sizeof(target) - 1u;
     request.method = VXML_SUBMIT_METHOD_POST;
@@ -231,13 +198,13 @@ static int run_contract_cases(resource_fuzz_context *context) {
     request.timeout_us = 1000u;
     for (size_t bytes = 0u; bytes <= sizeof(request); ++bytes) {
         request.struct_size = bytes;
-        const bool admitted = bytes == submit_prefix || bytes >= submit_tail;
+        const bool admitted = bytes == sizeof(request);
         if (!submit_matches(context, &request, admitted
                 ? VXML_SUBMIT_RESOURCE_PROVIDER_ERROR
                 : VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT)) return 1;
         if (admitted && (context->probe.body_size != 8u ||
-            context->probe.has_timeout != (bytes >= submit_tail) ||
-            context->probe.timeout_us != (bytes >= submit_tail ? 1000u : 0u)))
+            !context->probe.has_timeout ||
+            context->probe.timeout_us != 1000u))
             return 1;
     }
     request.struct_size = sizeof(request);
@@ -279,13 +246,12 @@ static int run_contract_cases(resource_fuzz_context *context) {
     multipart.timeout_us = 2000u;
     for (size_t bytes = 0u; bytes <= sizeof(multipart); ++bytes) {
         multipart.struct_size = bytes;
-        const bool admitted = bytes == multipart_prefix ||
-            bytes == ordered_prefix || bytes >= multipart_tail;
+        const bool admitted = bytes == sizeof(multipart);
         if (!multipart_matches(context, &multipart, admitted
                 ? VXML_SUBMIT_RESOURCE_PROVIDER_ERROR
                 : VXML_SUBMIT_RESOURCE_INVALID_ARGUMENT)) return 1;
-        if (admitted && (context->probe.has_timeout != (bytes >= multipart_tail) ||
-            context->probe.timeout_us != (bytes >= multipart_tail ? 2000u : 0u)))
+        if (admitted && (!context->probe.has_timeout ||
+            context->probe.timeout_us != 2000u))
             return 1;
     }
     const size_t body_size = context->probe.body_size;
@@ -427,7 +393,7 @@ static int run_case(
     }
     vxml_program_destroy(&program);
 
-    context->probe.wire_v1_calls = 0u;
+    context->probe.wire_calls = 0u;
     request.base_document_uri = base;
     request.base_document_uri_size =
         sizeof(base) - 1u;
@@ -453,14 +419,14 @@ static int run_case(
     submit_status = vxml_submit_resource_execute(
         &context->store, &SUBMIT,
         &context->probe, &request, &response);
-    if (context->probe.wire_v1_calls > 1u ||
+    if (context->probe.wire_calls > 1u ||
         response.lease != NULL)
         return 1;
-    if (context->probe.wire_v1_calls == 1u &&
+    if (context->probe.wire_calls == 1u &&
         submit_status != VXML_SUBMIT_RESOURCE_PROVIDER_ERROR)
         return 1;
 
-    context->probe.wire_v2_calls = 0u;
+    context->probe.wire_calls = 0u;
     response = (vxml_submit_response){0};
     multipart.base_document_uri = base;
     multipart.base_document_uri_size =
@@ -490,10 +456,10 @@ static int run_case(
         vxml_submit_resource_execute_multipart(
             &context->store, &SUBMIT,
             &context->probe, &multipart, &response);
-    if (context->probe.wire_v2_calls > 1u ||
+    if (context->probe.wire_calls > 1u ||
         response.lease != NULL)
         return 1;
-    if (context->probe.wire_v2_calls == 1u &&
+    if (context->probe.wire_calls == 1u &&
         submit_status != VXML_SUBMIT_RESOURCE_PROVIDER_ERROR)
         return 1;
 
