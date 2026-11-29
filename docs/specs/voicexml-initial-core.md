@@ -45,8 +45,8 @@ Capability/tail mismatches fail before the provider callback.
 
 ## Completion and PROCESS
 
-An initial generation accepts only V2 multi-slot semantic completion. Every
-slot must resolve to a real field in the same form. Unknown, duplicate, or
+An initial generation accepts the exact named-slot completion without
+recording. Every slot must resolve to a real field in the same form. Unknown, duplicate, or
 out-of-form slots are incompatible and do not mutate Session state.
 
 The owner-thread progress point performs one transaction:
@@ -60,8 +60,8 @@ copy all semantic slots into staged root
     -> FIA SELECT
 ```
 
-Any failure rolls the whole transaction back. V1 scalar completion is
-incompatible with an active INITIAL generation.
+Any failure rolls the whole transaction back. A single named slot is valid
+when it belongs to the active form, under the same rules as multiple slots.
 
 `<clear/>` clears initial controls together with fields so mixed-initiative
 entry can be revisited deterministically.

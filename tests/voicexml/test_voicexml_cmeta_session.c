@@ -2097,9 +2097,15 @@ spec("VoiceXML CMeta aggregate owner progress") {
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_false(progressed);
         int value = 9;
-        const vxml_cmeta_collect_completion_v1 result = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1, .struct_size = sizeof(result),
-            .generation = collect.generation, .data = &cmeta_data_int, .value = &value};
+        vxml_cmeta_collect_result_slot_v1 result_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int,
+            .value = &value
+        };
+        const vxml_cmeta_collect_completion_v3 result = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(result),
+            .generation = collect.generation,
+            .slots = &result_slot, .slot_count = 1u};
         const vxml_cmeta_prompt_media_completion_v3 playback = {
             .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3, .struct_size = sizeof(playback),
             .generation = media.generation, .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
@@ -2160,10 +2166,10 @@ spec("VoiceXML CMeta aggregate owner progress") {
         int value = 2, other = 3;
         const vxml_cmeta_collect_result_slot_v1 slots[] = {
             {{"value", 5u}, &cmeta_data_int, &value}, {{"other", 5u}, &cmeta_data_int, &other}};
-        const vxml_cmeta_collect_completion_v2 result = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2, .struct_size = sizeof(result),
+        const vxml_cmeta_collect_completion_v3 result = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(result),
             .generation = collect.generation, .slots = slots, .slot_count = 2u};
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(&session, &result), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
+        check_equal(vxml_session_cmeta_collect_try_complete(&session, &result), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
         check_true(progressed);
         check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
@@ -4759,9 +4765,9 @@ spec("VoiceXML CMeta session execution") {
             {{"value", sizeof("value") - 1u}, &cmeta_data_int, &value},
             {{"other", sizeof("other") - 1u}, &cmeta_data_int, &other}
         };
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = slots,
             .slot_count = 2u
         };
@@ -4804,7 +4810,7 @@ spec("VoiceXML CMeta session execution") {
 
         completion.generation = request.generation;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v2(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(
@@ -4858,12 +4864,15 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_initial_collect_request_v1 request = {0};
         int value = 9;
-        vxml_cmeta_collect_completion_v1 scalar = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
+        vxml_cmeta_collect_result_slot_v1 scalar_slot = {
+            .name = {"other", sizeof("other") - 1u},
             .data = &cmeta_data_int,
             .value = &value
         };
+        vxml_cmeta_collect_completion_v3 scalar = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &scalar_slot, .slot_count = 1u};
 
         options.initially_undefined = undefined;
         options.initially_undefined_count =
@@ -5301,9 +5310,13 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_menu_collect_request_v2 request = {0};
-        vxml_cmeta_collect_completion_v1 field_completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1)};
+        vxml_cmeta_collect_result_slot_v1 field_completion_slot = {
+            .name = {"value", sizeof("value") - 1u}
+        };
+        vxml_cmeta_collect_completion_v3 field_completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &field_completion_slot, .slot_count = 1u};
         vxml_cmeta_menu_completion_v1 completion = {
             .abi_version = VXML_CMETA_MENU_COMPLETION_ABI_V1,
             .struct_size = sizeof(vxml_cmeta_menu_completion_v1),
@@ -5366,8 +5379,8 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_commit(&session), VXML_OK);
 
         field_completion.generation = first_generation;
-        field_completion.data = &cmeta_data_int;
-        field_completion.value = &field_value;
+        field_completion_slot.data = &cmeta_data_int;
+        field_completion_slot.value = &field_value;
         check_equal(
             vxml_session_cmeta_collect_try_complete(
                 &session, &field_completion),
@@ -6041,10 +6054,14 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 collect_request = {0};
-        vxml_cmeta_collect_completion_v1 collect_completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
-            .data = &cmeta_data_int};
+        vxml_cmeta_collect_result_slot_v1 collect_completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int
+        };
+        vxml_cmeta_collect_completion_v3 collect_completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &collect_completion_slot, .slot_count = 1u};
         vxml_cmeta_prompt_media_batch_request_v1 batch = {0};
         vxml_cmeta_prompt_mark_view_v1 mark = {0};
         int value = 17;
@@ -6107,7 +6124,7 @@ spec("VoiceXML CMeta session execution") {
                         sizeof("first") - 1u), 0);
 
         collect_completion.generation = first_generation;
-        collect_completion.value = &value;
+        collect_completion_slot.value = &value;
         collect_probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &collect_completion),
@@ -7306,10 +7323,14 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 collect_request = {0};
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
-            .data = &cmeta_data_int};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &completion_slot, .slot_count = 1u};
         int value = 7;
         bool progressed = false;
 
@@ -7336,7 +7357,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_commit(
                         &session), VXML_OK);
         completion.generation = collect_request.generation;
-        completion.value = &value;
+        completion_slot.value = &value;
         collect_probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
@@ -7658,10 +7679,14 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_prompt_view_v1 prompt = {0};
         vxml_cmeta_collect_request_v2 request = {0};
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
-            .data = &cmeta_data_int};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &completion_slot, .slot_count = 1u};
         int value = 7;
         bool progressed = false;
 
@@ -7688,7 +7713,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_commit(
                         &session), VXML_OK);
         completion.generation = request.generation;
-        completion.value = &value;
+        completion_slot.value = &value;
         probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
@@ -7808,11 +7833,15 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 request = {0};
         int collected = 7;
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
             .data = &cmeta_data_int,
-            .value = &collected};
+            .value = &collected
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &completion_slot, .slot_count = 1u};
         bool progressed = false;
 
         options.initially_undefined = undefined;
@@ -8407,9 +8436,9 @@ spec("VoiceXML CMeta session execution") {
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
             &cmeta_data_int, &value};
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = &slot,
             .slot_count = 1u};
         bool progressed = false;
@@ -8434,7 +8463,7 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         completion.generation = request.generation;
         probe.active = false;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_run_ready(
@@ -8477,9 +8506,9 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 request = {0};
         vxml_cmeta_collect_result_slot_v1 slot = {0};
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = &slot,
             .slot_count = 1u};
         int first = 2;
@@ -8511,7 +8540,7 @@ spec("VoiceXML CMeta session execution") {
             &cmeta_data_int, &first};
         completion.generation = request.generation;
         probe.active = false;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_run_ready(
@@ -8537,7 +8566,7 @@ spec("VoiceXML CMeta session execution") {
         completion.generation = request.generation;
         progressed = false;
         probe.active = false;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_run_ready(
@@ -8580,9 +8609,9 @@ spec("VoiceXML CMeta session execution") {
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
             &cmeta_data_int, &value};
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = &slot,
             .slot_count = 1u};
         bool progressed = false;
@@ -8605,7 +8634,7 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         completion.generation = request.generation;
         probe.active = false;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_run_ready(
@@ -8645,9 +8674,9 @@ spec("VoiceXML CMeta session execution") {
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
             &cmeta_data_int, &value};
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = &slot,
             .slot_count = 1u};
         bool progressed = false;
@@ -8671,7 +8700,7 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         completion.generation = request.generation;
         probe.active = false;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_run_ready(
@@ -8718,9 +8747,9 @@ spec("VoiceXML CMeta session execution") {
         const vxml_cmeta_collect_result_slot_v1 slot = {
             {"value", sizeof("value") - 1u},
             &cmeta_data_int, &value};
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = &slot,
             .slot_count = 1u};
         bool progressed = false;
@@ -8745,7 +8774,7 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         completion.generation = request.generation;
         probe.active = false;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_run_ready(
@@ -8766,7 +8795,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("commits one bounded V2 completion into two fields atomically") {
+    it("commits one bounded named completion into two fields atomically") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form>"
@@ -8801,9 +8830,9 @@ spec("VoiceXML CMeta session execution") {
                 .value = &other
             }
         };
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = slots,
             .slot_count = sizeof(slots) / sizeof(slots[0])
         };
@@ -8833,7 +8862,7 @@ spec("VoiceXML CMeta session execution") {
 
         completion.generation = request.generation;
         probe.active = false;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(vxml_session_cmeta_collect_run_ready(
@@ -8857,7 +8886,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("rejects malformed V2 slot sets before mailbox publication") {
+    it("rejects malformed named slot sets before mailbox publication") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form>"
@@ -8882,9 +8911,9 @@ spec("VoiceXML CMeta session execution") {
         int other = 4;
         bool wrong = true;
         vxml_cmeta_collect_result_slot_v1 slots[2];
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = slots,
             .slot_count = 2u
         };
@@ -8915,25 +8944,25 @@ spec("VoiceXML CMeta session execution") {
 
         RESET_SLOT(slots[0], "value", &cmeta_data_int, &value);
         RESET_SLOT(slots[1], "value", &cmeta_data_int, &other);
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
 
         RESET_SLOT(slots[0], "value", &cmeta_data_int, &value);
         RESET_SLOT(slots[1], "missing", &cmeta_data_int, &other);
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
 
         RESET_SLOT(slots[0], "value", &cmeta_data_bool, &wrong);
         RESET_SLOT(slots[1], "other", &cmeta_data_int, &other);
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
 
         RESET_SLOT(slots[0], "other", &cmeta_data_int, &other);
         completion.slot_count = 1u;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
 
@@ -8954,7 +8983,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("returns FULL before claiming a V2 completion beyond configured slot capacity") {
+    it("returns FULL before claiming a completion beyond configured slot capacity") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form>"
@@ -8981,9 +9010,9 @@ spec("VoiceXML CMeta session execution") {
             {{"value", sizeof("value") - 1u}, &cmeta_data_int, &value},
             {{"other", sizeof("other") - 1u}, &cmeta_data_int, &other}
         };
-        vxml_cmeta_collect_completion_v2 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
             .slots = slots,
             .slot_count = 2u
         };
@@ -9008,7 +9037,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_commit(&session),
                     VXML_OK);
         completion.generation = request.generation;
-        check_equal(vxml_session_cmeta_collect_try_complete_v2(
+        check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_FULL);
 
@@ -9038,10 +9067,14 @@ spec("VoiceXML CMeta session execution") {
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 first_request = {0};
         vxml_cmeta_collect_request_v2 second_request = {0};
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
-            .data = &cmeta_data_int};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &completion_slot, .slot_count = 1u};
         bool progressed = true;
         int first = 11;
         int second = 22;
@@ -9073,7 +9106,7 @@ spec("VoiceXML CMeta session execution") {
         check_false(progressed);
 
         completion.generation = first_request.generation;
-        completion.value = &first;
+        completion_slot.value = &first;
         probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
@@ -9112,7 +9145,8 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_commit(&session),
                     VXML_OK);
         completion.generation = second_request.generation;
-        completion.value = &second;
+        completion_slot.name = second_request.field;
+        completion_slot.value = &second;
         probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
@@ -9156,9 +9190,13 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 request = {0};
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1)};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u}
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &completion_slot, .slot_count = 1u};
         int value = 31;
         bool wrong_bool = true;
         cmeta_data_desc peer_int = cmeta_data_int;
@@ -9184,15 +9222,15 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
 
         completion.generation = request.generation + 1u;
-        completion.data = &cmeta_data_int;
-        completion.value = &value;
+        completion_slot.data = &cmeta_data_int;
+        completion_slot.value = &value;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_STALE);
 
         completion.generation = request.generation;
-        completion.data = &cmeta_data_bool;
-        completion.value = &wrong_bool;
+        completion_slot.data = &cmeta_data_bool;
+        completion_slot.value = &wrong_bool;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
                     VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
@@ -9208,8 +9246,18 @@ spec("VoiceXML CMeta session execution") {
         check_true(peer_int.storage_type == cmeta_data_int.storage_type);
         check_true(&peer_int != &cmeta_data_int);
         check_true(cmeta_data_desc_equal(&peer_int, &cmeta_data_int));
-        completion.data = &peer_int;
-        completion.value = &value;
+        completion_slot.data = &peer_int;
+        completion_slot.value = &value;
+        completion.struct_size = sizeof(completion) + 1u;
+        check_equal(vxml_session_cmeta_collect_try_complete(
+                        &session, &completion),
+                    VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT);
+        completion.struct_size = sizeof(completion);
+        completion.recording_duration_us = UINT64_C(1);
+        check_equal(vxml_session_cmeta_collect_try_complete(
+                        &session, &completion),
+                    VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
+        completion.recording_duration_us = UINT64_C(0);
         probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
@@ -9245,10 +9293,14 @@ spec("VoiceXML CMeta session execution") {
         vxml_program program = {0};
         vxml_session session = {0};
         vxml_cmeta_collect_request_v2 request = {0};
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
-            .data = &cmeta_data_int};
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &completion_slot, .slot_count = 1u};
         int value = 41;
 
         options.initially_undefined = undefined;
@@ -9270,7 +9322,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_cmeta_collect_commit(&session),
                     VXML_OK);
         completion.generation = request.generation;
-        completion.value = &value;
+        completion_slot.value = &value;
         probe.active = false;
         check_equal(vxml_session_cmeta_collect_try_complete(
                         &session, &completion),
@@ -13760,7 +13812,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("owns recorded-utterance V3 results only after committed recognition") {
+    it("owns recorded-utterance results only after committed recognition") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form>"
@@ -13802,12 +13854,6 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_collect_result_slot_v1 second_slot = {
             {"other", sizeof("other") - 1u},
             &cmeta_data_int, &second_value};
-        vxml_cmeta_collect_completion_v2 legacy_completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V2,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v2),
-            .slots = &first_slot,
-            .slot_count = 1u
-        };
         vxml_cmeta_collect_completion_v3 completion = {
             .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
             .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
@@ -13871,15 +13917,18 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             vxml_session_cmeta_collect_commit(&session), VXML_OK);
 
-        legacy_completion.generation = request.generation;
+        completion.generation = request.generation;
+        completion.struct_size = sizeof(completion) - 1u;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v2(
-                &session, &legacy_completion),
-            VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
+            vxml_session_cmeta_collect_try_complete(
+                &session, &completion),
+            VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT);
+        check_equal(probe.recording_release_calls, (size_t)0u);
+        completion.struct_size = sizeof(completion);
 
         completion.generation = request.generation + UINT64_C(1);
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_STALE);
         check_equal(probe.recording_release_calls, (size_t)0u);
@@ -13889,7 +13938,7 @@ spec("VoiceXML CMeta session execution") {
             (vxml_cmeta_name_view){
                 "audio/basic", sizeof("audio/basic") - 1u};
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
         check_equal(probe.recording_release_calls, (size_t)0u);
@@ -13898,7 +13947,7 @@ spec("VoiceXML CMeta session execution") {
             (vxml_cmeta_name_view){
                 "audio/wav", sizeof("audio/wav") - 1u};
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(probe.recording_release_calls, (size_t)0u);
@@ -13935,7 +13984,7 @@ spec("VoiceXML CMeta session execution") {
         completion.recording.size = sizeof(second_recording);
         completion.recording.lease = (void *)second_recording;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         progressed = false;
@@ -14042,14 +14091,14 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_collect_commit(&session), VXML_OK);
         completion.generation = request.generation;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
         check_equal(probe.recording_release_calls, (size_t)0u);
 
         completion.recording.size = 4u;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(probe.recording_release_calls, (size_t)0u);
@@ -14143,7 +14192,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_OK);
         completion.generation = request.generation;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(
@@ -14262,7 +14311,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_OK);
         completion.generation = request.generation;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(
@@ -14332,7 +14381,7 @@ spec("VoiceXML CMeta session execution") {
         completion.recording.size = sizeof(second_recording);
         completion.recording.lease = (void *)second_recording;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         progressed = false;
@@ -14480,7 +14529,7 @@ spec("VoiceXML CMeta session execution") {
             VXML_OK);
         completion.generation = request.generation;
         check_equal(
-            vxml_session_cmeta_collect_try_complete_v3(
+            vxml_session_cmeta_collect_try_complete(
                 &session, &completion),
             VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
         check_equal(
@@ -16243,10 +16292,14 @@ spec("VoiceXML CMeta session execution") {
             .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED,
             .failure = VXML_CMETA_PROMPT_MEDIA_FAILURE_NONE};
         vxml_cmeta_collect_request_v2 collect_request = {0};
-        vxml_cmeta_collect_completion_v1 collect_completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
-            .data = &cmeta_data_int};
+        vxml_cmeta_collect_result_slot_v1 collect_completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int
+        };
+        vxml_cmeta_collect_completion_v3 collect_completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &collect_completion_slot, .slot_count = 1u};
         vxml_cmeta_value_view value_view = {0};
         vxml_cmeta_prompt_media_outcome outcome = 0;
         int value = 17;
@@ -16345,7 +16398,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_collect_commit(&session),
             VXML_OK);
         collect_completion.generation = collect_request.generation;
-        collect_completion.value = &value;
+        collect_completion_slot.value = &value;
         collect_probe.active = false;
         check_equal(
             vxml_session_cmeta_collect_try_complete(
@@ -16465,10 +16518,14 @@ spec("VoiceXML CMeta session execution") {
             .struct_size = sizeof(vxml_cmeta_prompt_barge_v2),
             .signal_type = VXML_CMETA_PROMPT_BARGEIN_SPEECH};
         vxml_cmeta_collect_request_v2 collect_request = {0};
-        vxml_cmeta_collect_completion_v1 collect_completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
-            .data = &cmeta_data_int};
+        vxml_cmeta_collect_result_slot_v1 collect_completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
+            .data = &cmeta_data_int
+        };
+        vxml_cmeta_collect_completion_v3 collect_completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &collect_completion_slot, .slot_count = 1u};
         vxml_cmeta_value_view value_view = {0};
         vxml_cmeta_name_view exit_name = {0};
         vxml_cmeta_value_view exit_value = {0};
@@ -16564,7 +16621,7 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_cmeta_collect_commit(&session),
             VXML_OK);
         collect_completion.generation = collect_request.generation;
-        collect_completion.value = &value;
+        collect_completion_slot.value = &value;
         collect_probe.active = false;
         check_equal(
             vxml_session_cmeta_collect_try_complete(
@@ -17115,11 +17172,15 @@ spec("VoiceXML CMeta session execution") {
         vxml_cmeta_collect_request_v2 first_request = {0};
         vxml_cmeta_collect_request_v2 second_request = {0};
         int recognized = 7;
-        vxml_cmeta_collect_completion_v1 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V1,
-            .struct_size = sizeof(vxml_cmeta_collect_completion_v1),
+        vxml_cmeta_collect_result_slot_v1 completion_slot = {
+            .name = {"value", sizeof("value") - 1u},
             .data = &cmeta_data_int,
-            .value = &recognized};
+            .value = &recognized
+        };
+        vxml_cmeta_collect_completion_v3 completion = {
+            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3,
+            .struct_size = sizeof(vxml_cmeta_collect_completion_v3),
+            .slots = &completion_slot, .slot_count = 1u};
         bool progressed = false;
 
         memcpy(root.text.bytes, "one.grxml", sizeof("one.grxml") - 1u);

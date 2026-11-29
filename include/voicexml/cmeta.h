@@ -20,8 +20,6 @@ extern "C" {
 #define VXML_CMETA_COLLECT_REQUEST_ABI_V2 2u
 #define VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V2 2u
 #define VXML_CMETA_INITIAL_COLLECT_REQUEST_ABI_V1 1u
-#define VXML_CMETA_COLLECT_COMPLETION_ABI_V1 1u
-#define VXML_CMETA_COLLECT_COMPLETION_ABI_V2 2u
 #define VXML_CMETA_COLLECT_COMPLETION_ABI_V3 3u
 #define VXML_CMETA_COLLECT_UTTERANCE_RESULT_VIEW_ABI_V1 1u
 #define VXML_CMETA_RECORDING_REF_VIEW_ABI_V1 1u
@@ -719,33 +717,17 @@ typedef enum vxml_cmeta_collect_ingress_result {
     VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT
 } vxml_cmeta_collect_ingress_result;
 
-typedef struct vxml_cmeta_collect_completion_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    uint64_t generation;
-    const cmeta_data_desc *data;
-    const void *value;
-} vxml_cmeta_collect_completion_v1;
-
 typedef struct vxml_cmeta_collect_result_slot_v1 {
     vxml_cmeta_name_view name;
     const cmeta_data_desc *data;
     const void *value;
 } vxml_cmeta_collect_result_slot_v1;
 
-typedef struct vxml_cmeta_collect_completion_v2 {
-    uint32_t abi_version;
-    size_t struct_size;
-    uint64_t generation;
-    const vxml_cmeta_collect_result_slot_v1 *slots;
-    size_t slot_count;
-} vxml_cmeta_collect_completion_v2;
-
 /*
- * V3 adds one move-only utterance recording to the bounded V2 scalar result.
- * Before ACCEPTED the producer owns recording. ACCEPTED transfers recording
- * into the collect mailbox; the Session adopts it only after transaction
- * commit.
+ * One bounded named scalar result with an optional move-only utterance
+ * recording. FIELD includes its selected name; INITIAL targets its own
+ * form fields. Empty recording fields mean no recording. Before ACCEPTED
+ * the producer owns the recording; READY transfers ownership to the mailbox.
  */
 typedef struct vxml_cmeta_collect_completion_v3 {
     uint32_t abi_version;
@@ -1171,32 +1153,12 @@ vxml_status vxml_session_cmeta_collect_commit(vxml_session *session);
 vxml_status vxml_session_cmeta_collect_discard(vxml_session *session);
 
 /**
- * MPSC admission of one copied fixed-scalar completion.
- *
- * The session must outlive this call. Producers must stop before session
- * destroy. The selected field descriptor must exactly match completion.data.
- * BOOL/SINT/UINT/FLOAT native storage is copied into one fixed mailbox slot.
+ * MPSC admission of an exact V3 bounded named fixed-scalar result, with an
+ * optional recording lease for a recording-enabled FIELD. All names and
+ * scalar values are copied before READY. ACCEPTED alone transfers the lease.
+ * Producers must stop before Session destruction.
  */
 vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
-    vxml_session *session,
-    const vxml_cmeta_collect_completion_v1 *completion);
-
-/**
- * MPSC admission of one bounded multi-slot fixed-scalar completion.
- *
- * Slot names are borrowed only for this call and are resolved immediately to
- * immutable application-root field indices. No borrowed name/value survives
- * successful admission.
- */
-vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete_v2(
-    vxml_session *session,
-    const vxml_cmeta_collect_completion_v2 *completion);
-
-/**
- * MPSC admission of a bounded scalar result plus one optional move-only
- * recorded utterance lease. ACCEPTED transfers recording ownership.
- */
-vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete_v3(
     vxml_session *session,
     const vxml_cmeta_collect_completion_v3 *completion);
 
