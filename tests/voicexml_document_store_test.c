@@ -63,9 +63,7 @@ static vxml_dialog_manager_status probe_open_with_policy(
     document_probe *probe = (document_probe *)user;
     if (probe == NULL || policy == NULL ||
         policy->abi_version != VXML_DOCUMENT_FETCH_POLICY_ABI_V1 ||
-        policy->struct_size <
-            offsetof(vxml_document_fetch_policy_v1, timeout_us) +
-            sizeof(policy->timeout_us))
+        policy->struct_size != sizeof(*policy))
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
     ++probe->policy_open_calls;
     probe->observed_has_timeout = policy->has_timeout;
@@ -92,11 +90,9 @@ static const vxml_dialog_document_adapter_v1 document_adapter = {
     .close = probe_close,
     .open_with_policy = probe_open_with_policy};
 
-static const vxml_dialog_document_adapter_v1 legacy_document_adapter = {
+static const vxml_dialog_document_adapter_v1 untimed_document_adapter = {
     .abi_version = VXML_DIALOG_DOCUMENT_ADAPTER_ABI_V1,
-    .struct_size =
-        offsetof(vxml_dialog_document_adapter_v1, close) +
-        sizeof(((vxml_dialog_document_adapter_v1 *)0)->close),
+    .struct_size = sizeof(vxml_dialog_document_adapter_v1),
     .open = probe_open,
     .close = probe_close};
 
@@ -443,43 +439,6 @@ spec("VoiceXML bounded document store") {
             VXML_DOCUMENT_STORE_OK);
     }
 
-    it("preserves historical config behavior and ignores an unavailable compiler tail") {
-        document_probe document = {
-            .open_status = VXML_DIALOG_MANAGER_OK,
-            .body = valid_document,
-            .body_size = sizeof(valid_document) - 1u};
-        compile_probe compiler = {
-            .provider_source = valid_document,
-            .result_override = VXML_SEMANTIC_ERROR};
-        vxml_document_store_config_v1 config =
-            store_config(&document, 1u, 2048u);
-        vxml_document_store store = {0};
-        vxml_document_ref ref = {0};
-
-        config.struct_size =
-            offsetof(vxml_document_store_config_v1, fetch_audio_user) +
-            sizeof(config.fetch_audio_user);
-        config.compiler = &compile_adapter;
-        config.compiler_user = &compiler;
-        check_equal(
-            vxml_document_store_init(&store, &config),
-            VXML_DOCUMENT_STORE_OK);
-        check_equal(
-            vxml_document_store_acquire(
-                &store,
-                "https://voice.example/legacy-compiler.vxml",
-                sizeof("https://voice.example/legacy-compiler.vxml") - 1u,
-                &ref, NULL),
-            VXML_DOCUMENT_STORE_OK);
-        check_equal(compiler.calls, (size_t)0u);
-        check_equal(
-            vxml_document_store_release(&store, &ref),
-            VXML_DOCUMENT_STORE_OK);
-        check_equal(
-            vxml_document_store_destroy(&store),
-            VXML_DOCUMENT_STORE_OK);
-    }
-
     it("rejects an invalid compiler adapter before store publication") {
         document_probe document = {
             .open_status = VXML_DIALOG_MANAGER_OK,
@@ -692,7 +651,7 @@ spec("VoiceXML bounded document store") {
                     VXML_DOCUMENT_STORE_OK);
     }
 
-    it("serves a timed cache hit without requiring the policy adapter tail") {
+    it("serves a timed cache hit without invoking an unsupported timeout capability") {
         document_probe probe = {
             .open_status = VXML_DIALOG_MANAGER_OK,
             .body = valid_document,
@@ -705,7 +664,7 @@ spec("VoiceXML bounded document store") {
             VXML_DOCUMENT_FETCH_POLICY_V1_INIT;
         static const char uri[] = "https://voice.example/cached.vxml";
 
-        config.documents = &legacy_document_adapter;
+        config.documents = &untimed_document_adapter;
         check_equal(vxml_document_store_init(&store, &config),
                     VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_acquire(
@@ -727,7 +686,7 @@ spec("VoiceXML bounded document store") {
                     VXML_DOCUMENT_STORE_OK);
     }
 
-    it("fails a timed cache miss before provider publication when tail is absent") {
+    it("fails a timed cache miss before provider admission when timeout is unsupported") {
         document_probe probe = {
             .open_status = VXML_DIALOG_MANAGER_OK,
             .body = valid_document,
@@ -741,7 +700,7 @@ spec("VoiceXML bounded document store") {
         vxml_document_fetch_policy_v1 policy =
             VXML_DOCUMENT_FETCH_POLICY_V1_INIT;
 
-        config.documents = &legacy_document_adapter;
+        config.documents = &untimed_document_adapter;
         check_equal(vxml_document_store_init(&store, &config),
                     VXML_DOCUMENT_STORE_OK);
         policy.has_timeout = true;
@@ -1152,7 +1111,7 @@ spec("VoiceXML bounded document store") {
                     VXML_DOCUMENT_STORE_OK);
     }
 
-    it("accepts historical config and fetch-policy prefixes without fetchaudio") {
+    it("rejects truncated configuration, provider and policy layouts before admission") {
         document_probe probe = {
             .open_status = VXML_DIALOG_MANAGER_OK,
             .body = valid_document,
@@ -1167,17 +1126,24 @@ spec("VoiceXML bounded document store") {
         vxml_document_fetch_policy_v1 policy =
             VXML_DOCUMENT_FETCH_POLICY_V1_INIT;
 
-        config.struct_size =
-            offsetof(vxml_document_store_config_v1, document_user) +
-            sizeof(config.document_user);
+        config.struct_size = sizeof(config) - 1u;
         config.fetch_audio = &fetch_audio_adapter;
         config.fetch_audio_user = &audio;
         check_equal(vxml_document_store_init(&store, &config),
+                    VXML_DOCUMENT_STORE_INVALID_ARGUMENT);
+        check_null(store.impl);
+        config.struct_size = sizeof(config);
+        vxml_dialog_document_adapter_v1 truncated = document_adapter;
+        truncated.struct_size = sizeof(truncated) - 1u;
+        config.documents = &truncated;
+        check_equal(vxml_document_store_init(&store, &config),
+                    VXML_DOCUMENT_STORE_INVALID_ARGUMENT);
+        check_null(store.impl);
+        config.documents = &document_adapter;
+        check_equal(vxml_document_store_init(&store, &config),
                     VXML_DOCUMENT_STORE_OK);
 
-        policy.struct_size =
-            offsetof(vxml_document_fetch_policy_v1, timeout_us) +
-            sizeof(policy.timeout_us);
+        policy.struct_size = sizeof(policy) - 1u;
         policy.has_timeout = true;
         policy.timeout_us = UINT64_C(99);
         policy.has_fetchaudio = true;
@@ -1189,13 +1155,11 @@ spec("VoiceXML bounded document store") {
                         &store, "https://voice.example/legacy.vxml",
                         sizeof("https://voice.example/legacy.vxml") - 1u,
                         &policy, &ref, NULL),
-                    VXML_DOCUMENT_STORE_OK);
-        check_equal(probe.policy_open_calls, (size_t)1u);
-        check_true(probe.observed_has_timeout);
-        check_equal(probe.observed_timeout_us, UINT64_C(99));
+                    VXML_DOCUMENT_STORE_INVALID_ARGUMENT);
+        check_equal(ref.slot, (uint32_t)0u);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(probe.policy_open_calls, (size_t)0u);
         check_equal(audio.begin_calls, (size_t)0u);
-        check_equal(vxml_document_store_release(&store, &ref),
-                    VXML_DOCUMENT_STORE_OK);
         check_equal(vxml_document_store_destroy(&store),
                     VXML_DOCUMENT_STORE_OK);
     }

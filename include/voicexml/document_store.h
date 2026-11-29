@@ -104,7 +104,8 @@ typedef struct vxml_document_store_stats {
  * source bytes, and one compiled vxml_program.
  *
  * max_cache_bytes bounds copied URI+source bytes across all entries.
- * vxml_limits independently bounds compiled-program storage. The owner is
+ * vxml_limits independently bounds compiled-program storage. Configuration
+ * and provider tables must use the complete current ABI layout. The owner is
  * synchronous/single-owner; callers serialize all store operations.
  */
 typedef struct vxml_document_store_config_v1 {
@@ -120,13 +121,13 @@ typedef struct vxml_document_store_config_v1 {
     const vxml_dialog_document_adapter_v1 *documents;
     void *document_user;
 
-    /* Optional append-only fetch-audio playback handoff. */
+    /* Optional fetch-audio playback handoff (NULL disables it). */
     const vxml_fetch_audio_adapter_v1 *fetch_audio;
     void *fetch_audio_user;
 
     /*
-     * Optional append-only source compiler. When absent, cache misses use
-     * vxml_compile() with voice_limits exactly as before. The adapter borrows
+     * Optional source compiler. When absent, cache misses use
+     * vxml_compile() with voice_limits. The adapter borrows
      * Store-owned immutable source bytes only for the duration of compile().
      */
     const vxml_document_compile_adapter_v1 *compiler;
@@ -214,8 +215,8 @@ vxml_document_store_status vxml_document_store_acquire(
  * Acquire with an optional callback-borrowed per-request fetch policy.
  *
  * Cache hits do not call the provider and therefore do not require
- * open_with_policy. On a cache miss, an explicit timeout requires the adapter
- * tail and fails closed when the provider cannot honor it.
+ * open_with_policy. On a cache miss, an explicit timeout requires that
+ * callback and fails closed when the provider cannot honor it.
  */
 vxml_document_store_status vxml_document_store_acquire_with_policy(
     vxml_document_store *store,

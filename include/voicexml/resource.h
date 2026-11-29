@@ -100,7 +100,7 @@ typedef struct vxml_document_fetch_policy_v1 {
     bool has_timeout;
     uint64_t timeout_us;
 
-    /* Optional append-only fetch-audio handoff policy. */
+    /* Optional fetch-audio handoff policy. */
     bool has_fetchaudio;
     const char *fetchaudio_uri;
     size_t fetchaudio_uri_size;
@@ -117,6 +117,7 @@ typedef struct vxml_document_fetch_policy_v1 {
 
 /**
  * Synchronous bounded VoiceXML document acquisition boundary.
+ * The complete current adapter layout is required.
  *
  * source/media_type are borrowed only for open. max_bytes is a hard caller
  * limit. Transport, authorization, redirects, deadlines, cache and media
@@ -134,7 +135,7 @@ typedef struct vxml_dialog_document_adapter_v1 {
     void (*close)(void *user, vxml_dialog_document *document);
 
     /**
-     * Optional append-only per-request fetch-policy entry point.
+     * Optional per-request fetch-policy capability (NULL when unsupported).
      *
      * Providers that cannot honor an explicit policy must fail closed rather
      * than silently falling back to global/shared transport settings.
