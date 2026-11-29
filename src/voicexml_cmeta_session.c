@@ -969,9 +969,13 @@ static void terminal_pending_reset(vxml_cmeta_session_data *session) {
     session->exit_requested = false;
 }
 
-static void terminal_publish(vxml_cmeta_session_data *session) {
-    if (session == NULL) return;
+static void terminal_publish(
+    vxml_session_impl *owner, vxml_cmeta_session_data *session) {
     exit_snapshot_publish(session);
+    owner->exit_result = (vxml_exit_result_view){
+        .kind = session->terminal_exit.kind,
+        .entries = session->terminal_exit.entries,
+        .count = session->terminal_exit.count};
     session->terminal_kind = session->pending_terminal_kind;
     session->terminal_event = session->pending_terminal_event;
     session->terminal_event_size = session->pending_terminal_event_size;
@@ -6512,7 +6516,7 @@ static vxml_status cmeta_session_start_profile_at_entry(
                 ? session_fail(session, status) : VXML_OK;
         }
         if (profile->exit_requested) {
-            terminal_publish(profile);
+            terminal_publish(session, profile);
             session->state = VXML_SESSION_EXITED;
             session->error = VXML_OK;
             return VXML_OK;
@@ -10521,7 +10525,7 @@ vxml_status vxml_session_cmeta_collect_run_ready(
             return VXML_OK;
         }
         if (profile->exit_requested) {
-            terminal_publish(profile);
+            terminal_publish(impl, profile);
             impl->state = VXML_SESSION_EXITED;
             impl->error = VXML_OK;
             return VXML_OK;
@@ -10816,7 +10820,7 @@ static vxml_status execute_event_handler(
         profile->reprompt_requested = true;
     profile->handler_reprompt_requested = false;
     if (profile->exit_requested) {
-        terminal_publish(profile);
+        terminal_publish(impl, profile);
         impl->state = VXML_SESSION_EXITED;
         impl->error = VXML_OK;
     } else {
@@ -11101,7 +11105,7 @@ static vxml_status subdialog_publish_global_exit(
     profile->pending_terminal_event = NULL;
     profile->pending_terminal_event_size = 0u;
     profile->exit_requested = true;
-    terminal_publish(profile);
+    terminal_publish(impl, profile);
     impl->state = VXML_SESSION_EXITED;
     impl->error = VXML_OK;
     return VXML_OK;
@@ -11473,7 +11477,7 @@ vxml_status vxml_session_cmeta_record_run_ready(
         return VXML_OK;
     }
     if (profile->exit_requested) {
-        terminal_publish(profile);
+        terminal_publish(impl, profile);
         impl->state = VXML_SESSION_EXITED;
         impl->error = VXML_OK;
         return VXML_OK;
@@ -11776,7 +11780,7 @@ vxml_status vxml_session_cmeta_transfer_run_ready(
         return VXML_OK;
     }
     if (profile->exit_requested) {
-        terminal_publish(profile);
+        terminal_publish(impl, profile);
         impl->state = VXML_SESSION_EXITED;
         impl->error = VXML_OK;
         return VXML_OK;
@@ -11939,7 +11943,7 @@ vxml_status vxml_session_cmeta_subdialog_run_ready(
             return VXML_OK;
         }
         if (profile->exit_requested) {
-            terminal_publish(profile);
+            terminal_publish(impl, profile);
             impl->state = VXML_SESSION_EXITED;
             impl->error = VXML_OK;
             return VXML_OK;

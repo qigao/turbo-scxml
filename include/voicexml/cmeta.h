@@ -62,31 +62,6 @@ extern "C" {
 #define VXML_CMETA_TRANSFER_CAP_TRANSFER_AUDIO UINT64_C(16)
 #define VXML_CMETA_TRANSFER_CAP_CONSULTATION UINT64_C(32)
 
-typedef struct vxml_cmeta_name_view {
-    const char *data;
-    size_t size;
-} vxml_cmeta_name_view;
-
-typedef enum vxml_cmeta_value_kind {
-    VXML_CMETA_VALUE_UNDEFINED = 0,
-    VXML_CMETA_VALUE_BOOL,
-    VXML_CMETA_VALUE_SINT,
-    VXML_CMETA_VALUE_UINT,
-    VXML_CMETA_VALUE_FLOAT,
-    VXML_CMETA_VALUE_STRING
-} vxml_cmeta_value_kind;
-
-typedef struct vxml_cmeta_value_view {
-    vxml_cmeta_value_kind kind;
-    union {
-        bool boolean;
-        int64_t sint;
-        uint64_t uint_value;
-        double number;
-        struct { const char *data; size_t size; } string;
-    } data;
-} vxml_cmeta_value_view;
-
 /* Both options records require their exact current ABI and size. */
 typedef struct vxml_cmeta_compile_options_v1 {
     uint32_t abi_version;
@@ -947,12 +922,6 @@ typedef struct vxml_cmeta_prompt_view_v1 {
 } vxml_cmeta_prompt_view_v1;
 
 #define VXML_CMETA_PROMPT_VIEW_ABI_V1 1u
-
-typedef enum vxml_cmeta_exit_kind {
-    VXML_CMETA_EXIT_EMPTY = 0,
-    VXML_CMETA_EXIT_EXPRESSION,
-    VXML_CMETA_EXIT_NAMELIST
-} vxml_cmeta_exit_kind;
 
 typedef enum vxml_cmeta_terminal_kind {
     VXML_CMETA_TERMINAL_NONE = 0,

@@ -699,6 +699,12 @@ static vxml_dialog_manager_status publish_event(
         .connection_id = row->connection_id,
         .connection_id_size = row->connection_id_size,
         .voice_status = row->voice_status};
+    if (row->event_kind == VXML_DIALOG_EVENT_EXIT &&
+        row->voice_status == VXML_OK && row->session_live &&
+        vxml_session_get_state(&row->session) == VXML_SESSION_EXITED) {
+        const vxml_session_impl *session = row->session.impl;
+        event.result = session->exit_result;
+    }
     status = impl->events.try_publish(impl->event_user, &event);
     if (status == VXML_DIALOG_EVENT_FULL)
         return VXML_DIALOG_MANAGER_EVENT_FULL;
@@ -1465,10 +1471,21 @@ static vxml_dialog_manager_status progress_row(
         break;
 
     case VXML_DIALOG_ROW_PENDING_TERMINATE: {
+        /* A terminal event already selected before terminate keeps its result
+           and status, including when publication was blocked by FULL. */
+        if (row->restore_state == VXML_DIALOG_ROW_EVENT_PENDING &&
+            row->restore_event_kind == VXML_DIALOG_EVENT_EXIT) {
+            row->state = VXML_DIALOG_ROW_EVENT_PENDING;
+            break;
+        }
         row_quiesce_session(row);
         const vxml_status voice_status =
             raise_normal_termination_event(row);
-        row_destroy_runtime(row);
+        /* Retain a successful terminal Session until the sink accepts its
+           result. Otherwise settle the runtime immediately as before. */
+        if (voice_status != VXML_OK || !row->session_live ||
+            vxml_session_get_state(&row->session) != VXML_SESSION_EXITED)
+            row_destroy_runtime(row);
         (void)queue_event(
             row, VXML_DIALOG_EVENT_EXIT, voice_status);
         break;
