@@ -2,11 +2,11 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
-/* Windows RPC/COM can define interface as a macro; CMeta has a descriptor
-   field with that exact identifier. Do not rewrite CMeta's public C ABI. */
-#ifdef interface
+/* This fixture uses Winsock and Win32 pipe APIs, not RPC/COM aliases.
+   Remove SDK macros at the Windows header boundary before importing the
+   native CMeta interface and SaltsBase UUID declarations. */
 #undef interface
-#endif
+#undef uuid_t
 #endif
 
 #include <cnet/cnet.h>
@@ -15,6 +15,9 @@
 #include <cmeta/native_io_ace_token.h>
 #include <threads/threads.h>
 #include <tinytest.h>
+#ifdef SCXML_CNET_TEST_COMPONENT
+#include "scxml_static_invoke_fixture.h"
+#endif
 
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -390,6 +393,10 @@ NATIVE_IO_ACE_TOKEN_TYPE(scxml_native_recv_act, native_receive_act_context);
 typedef struct native_send_act_context {
     const unsigned char *buffer;
     size_t settled;
+#ifdef SCXML_CNET_TEST_COMPONENT
+    fence_invoke *invoke;
+    uint64_t invoke_token;
+#endif
 } native_send_act_context;
 
 NATIVE_IO_ACE_TOKEN_TYPE(scxml_native_send_act, native_send_act_context);
@@ -639,6 +646,46 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         unsigned char old_byte = 'S', next_byte = 'T';
         size_t count = 0u;
         int cancel_status;
+#ifdef SCXML_CNET_TEST_COMPONENT
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0'>"
+            "<state id='worker'><invoke id='job'/>"
+            "<transition event='leave' target='idle'/>"
+            "<transition event='done.invoke.job' target='done'/></state>"
+            "<state id='idle'><transition event='done.invoke.job' target='bad'/></state>"
+            "<final id='done'/><final id='bad'/></scxml>";
+        fence_component components[2] = {{0}, {0}};
+        salts_service_host_runtime runtime = {0};
+        salts_service_host_generation *previous = NULL;
+        scxml_program program = {0};
+        scxml_diagnostic diagnostic = {0};
+        cflow_event_view leave = {0};
+        scxml_invoke_stats invoke_stats = {0};
+        cflow_statechart_instance_stats machine = {0};
+
+        check_equal(scxml_compile(&program, source, sizeof(source) - 1u,
+                                  NULL, &diagnostic), SCXML_OK);
+        check_true(scxml_program_event(&program, "leave", 5u, &leave));
+        check_equal(fence_component_build(&components[0], UINT64_C(101)),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(fence_component_build(&components[1], UINT64_C(102)),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_init(&runtime), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &components[0].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(scxml_component_scope_acquire(&components[0].scope, &runtime),
+                    SCXML_COMPONENT_OK);
+        check_equal(scxml_component_invoke_provider_bind(
+            &components[0].provider, &components[0].scope, FENCE_COMPONENT_ID,
+            SCXML_INVOKE_CAP_START | SCXML_INVOKE_CAP_CANCEL), SCXML_COMPONENT_OK);
+        check_true(cflow_executor_serial_init(&components[0].invoke.executor));
+        const scxml_session_config old_config = fence_session_config(&program, &components[0]);
+        check_equal(scxml_session_init(&components[0].invoke.session, &old_config),
+                    CFLOW_STATECHART_INSTANCE_OK);
+        check_true(cflow_executor_wait_idle(&components[0].invoke.executor));
+        check_equal(components[0].invoke.starts, (size_t)1u);
+        check_true(components[0].invoke.token != UINT64_C(0));
+#endif
 
         check_equal(native_race_open_pair(sockets), 0);
         check_equal(native_io_backend_init(&io, &config), SALTS_OK);
@@ -653,9 +700,49 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
             &io, &operation, &old_request), SALTS_OK);
         check_true(native_io_request_valid(old_request));
         old_ctx.buffer = &old_byte;
+#ifdef SCXML_CNET_TEST_COMPONENT
+        old_ctx.invoke = &components[0].invoke;
+        old_ctx.invoke_token = old_ctx.invoke->token;
+#endif
         check_equal(scxml_native_send_act_bind(
             &old_act, old_request, endpoint, (uintptr_t)101u, &old_ctx),
             SALTS_OK);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        atomic_store_explicit(&old_ctx.invoke->native_pending, true, memory_order_release);
+        check_equal(salts_service_host_runtime_publish(
+            &runtime, &components[1].generation, &previous), SALTS_SERVICE_HOST_OK);
+        check_true(previous == &components[0].generation);
+        check_equal(scxml_component_scope_acquire(&components[1].scope, &runtime),
+                    SCXML_COMPONENT_OK);
+        check_equal(scxml_component_invoke_provider_bind(
+            &components[1].provider, &components[1].scope, FENCE_COMPONENT_ID,
+            SCXML_INVOKE_CAP_START | SCXML_INVOKE_CAP_CANCEL), SCXML_COMPONENT_OK);
+        check_true(cflow_executor_serial_init(&components[1].invoke.executor));
+        const scxml_session_config new_config = fence_session_config(&program, &components[1]);
+        check_equal(scxml_session_init(&components[1].invoke.session, &new_config),
+                    CFLOW_STATECHART_INSTANCE_OK);
+        check_true(cflow_executor_wait_idle(&components[1].invoke.executor));
+        check_equal(components[1].invoke.starts, (size_t)1u);
+
+        /* Language cancellation/close cannot settle an accepted native ACT.
+           Destruction must retain the old Session while that ACT borrows it. */
+        check_equal(scxml_session_try_send(&old_ctx.invoke->session, &leave),
+                    CFLOW_MAILBOX_OK);
+        check_true(cflow_executor_wait_idle(&old_ctx.invoke->executor));
+        check_equal(old_ctx.invoke->cancels, (size_t)1u);
+        check_true(scxml_session_get_invoke_stats(&old_ctx.invoke->session, &invoke_stats));
+        check_equal(invoke_stats.active, (size_t)0u);
+        check_equal(invoke_stats.cancelled, UINT64_C(1));
+        check_equal(scxml_session_destroy(&old_ctx.invoke->session),
+                    CFLOW_STATECHART_INSTANCE_WOULD_BLOCK);
+        check_not_null(old_ctx.invoke->session.impl);
+        check_equal(old_ctx.invoke->closes, (size_t)1u);
+        check_equal(scxml_component_invoke_provider_destroy(&components[0].provider),
+                    SCXML_COMPONENT_BUSY);
+        check_equal(scxml_component_scope_release(&components[0].scope), SCXML_COMPONENT_BUSY);
+        check_equal(salts_service_host_generation_drain(&runtime, &components[0].generation),
+                    SALTS_SERVICE_HOST_BUSY);
+#endif
 
         /* A real socket write may already be completing when the owner
            requests cancellation. Neither OK nor EALREADY is an ACT terminal. */
@@ -664,6 +751,12 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
                    cancel_status == SALTS_EALREADY);
         check_true(old_act.active);
         check_equal(old_ctx.settled, (size_t)0u);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_true(atomic_load_explicit(&old_ctx.invoke->native_pending, memory_order_acquire));
+        check_equal(scxml_session_destroy(&old_ctx.invoke->session),
+                    CFLOW_STATECHART_INSTANCE_WOULD_BLOCK);
+        check_equal(old_ctx.invoke->closes, (size_t)1u);
+#endif
         check_equal(native_io_backend_release_socket(
             &io, endpoint), SALTS_EBUSY);
 
@@ -684,6 +777,14 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         check_true(settled->buffer == &old_byte);
         ++settled->settled;
         check_equal(old_ctx.settled, (size_t)1u);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_true(settled->invoke == &components[0].invoke);
+        check_equal(settled->invoke_token, old_ctx.invoke->token);
+        check_true(atomic_load_explicit(&settled->invoke->closed, memory_order_acquire));
+        /* The old language Session is closed. Both possible native terminals
+           release the borrow; neither publishes a new done into that Session. */
+        atomic_store_explicit(&settled->invoke->native_pending, false, memory_order_release);
+#endif
         check_equal(scxml_native_send_act_settle(
             &old_act, &old_terminal, &settled), SALTS_EALREADY);
         check_null(settled);
@@ -698,9 +799,16 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         check_equal(next_request.slot, old_request.slot);
         check_not_equal(next_request.generation, old_request.generation);
         next_ctx.buffer = &next_byte;
+#ifdef SCXML_CNET_TEST_COMPONENT
+        next_ctx.invoke = &components[1].invoke;
+        next_ctx.invoke_token = next_ctx.invoke->token;
+#endif
         check_equal(scxml_native_send_act_bind(
             &next_act, next_request, endpoint, (uintptr_t)102u, &next_ctx),
             SALTS_OK);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        atomic_store_explicit(&next_ctx.invoke->native_pending, true, memory_order_release);
+#endif
         check_equal(scxml_native_send_act_settle(
             &next_act, &old_terminal, &settled), SALTS_ENOENT);
         check_null(settled);
@@ -709,6 +817,20 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         check_equal(native_io_backend_cancel(&io, old_request), SALTS_ENOENT);
         check_true(native_io_backend_get_stats(&io, &stats));
         check_equal(stats.active_requests, (size_t)1u);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_true(atomic_load_explicit(&next_ctx.invoke->native_pending, memory_order_acquire));
+        check_true(scxml_session_get_invoke_stats(&next_ctx.invoke->session, &invoke_stats));
+        check_equal(invoke_stats.active, (size_t)1u);
+        check_equal(invoke_stats.completed, UINT64_C(0));
+        check_equal(scxml_session_destroy(&old_ctx.invoke->session), CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(old_ctx.invoke->closes, (size_t)1u);
+        cflow_executor_destroy(&old_ctx.invoke->executor);
+        check_equal(scxml_component_invoke_provider_destroy(&components[0].provider), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&components[0].scope), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &components[0].generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_true(components[1].scope.live);
+#endif
 
         count = 0u;
         check_equal(native_io_backend_observe(
@@ -725,12 +847,43 @@ spec("CNet external NativeIO slot/generation and stale terminal ownership") {
         check_true(settled->buffer == &next_byte);
         ++settled->settled;
         check_equal(next_ctx.settled, (size_t)1u);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_true(settled->invoke == &components[1].invoke);
+        check_equal(settled->invoke_token, next_ctx.invoke->token);
+        check_equal(scxml_session_report_invoke_done(
+            &settled->invoke->session, settled->invoke_token), CFLOW_MAILBOX_OK);
+        atomic_store_explicit(&settled->invoke->native_pending, false, memory_order_release);
+#endif
         check_equal(scxml_native_send_act_settle(
             &next_act, &next_terminal, &settled), SALTS_EALREADY);
         check_null(settled);
         check_equal(native_io_backend_cancel(&io, next_request), SALTS_ENOENT);
         check_true(native_io_backend_get_stats(&io, &stats));
         check_equal(stats.active_requests, (size_t)0u);
+#ifdef SCXML_CNET_TEST_COMPONENT
+        check_true(cflow_executor_wait_idle(&next_ctx.invoke->executor));
+        check_true(scxml_session_get_stats(&next_ctx.invoke->session, &machine));
+        check_true(machine.done);
+        check_false(machine.errored);
+        check_true(scxml_session_get_invoke_stats(&next_ctx.invoke->session, &invoke_stats));
+        check_equal(invoke_stats.completed, UINT64_C(1));
+        check_equal(invoke_stats.active, (size_t)0u);
+        check_equal(next_ctx.invoke->cancels, (size_t)0u);
+        check_equal(old_ctx.invoke->discards, (size_t)0u);
+        check_equal(next_ctx.invoke->discards, (size_t)0u);
+        check_equal(scxml_session_destroy(&next_ctx.invoke->session), CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(next_ctx.invoke->closes, (size_t)1u);
+        cflow_executor_destroy(&next_ctx.invoke->executor);
+        check_equal(scxml_component_invoke_provider_destroy(&components[1].provider), SCXML_COMPONENT_OK);
+        check_equal(scxml_component_scope_release(&components[1].scope), SCXML_COMPONENT_OK);
+        check_equal(salts_service_host_runtime_close(&runtime, &previous), SALTS_SERVICE_HOST_OK);
+        check_equal(salts_service_host_generation_drain(&runtime, &components[1].generation),
+                    SALTS_SERVICE_HOST_OK);
+        check_equal(runtime.attached_generations, (size_t)0u);
+        check_equal(runtime.active_scopes, (size_t)0u);
+        check_equal(salts_service_host_runtime_destroy(&runtime), SALTS_SERVICE_HOST_OK);
+        scxml_program_destroy(&program);
+#endif
 
         check_equal(native_race_close_socket(sockets[0]), 0);
         check_equal(native_race_close_socket(sockets[1]), 0);
