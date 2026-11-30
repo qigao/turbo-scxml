@@ -2396,7 +2396,10 @@ spec("VoiceXML CMeta program compiler") {
             "</block></form></vxml>",
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><block><disconnect/>"
-            "</block></form></vxml>"
+            "</block></form></vxml>",
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+            "datamodel='cmeta'><var name='value' expr='7'/>"
+            "<form><block><disconnect namelist='value'/></block></form></vxml>"
         };
         static const struct {
             const char *source;
@@ -2417,7 +2420,10 @@ spec("VoiceXML CMeta program compiler") {
              "</block></form></vxml>", VXML_UNSUPPORTED_FEATURE},
             {"<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
              "datamodel='cmeta'><form><block><disconnect reason='x'/>"
-             "</block></form></vxml>", VXML_UNSUPPORTED_FEATURE}
+             "</block></form></vxml>", VXML_UNSUPPORTED_FEATURE},
+            {"<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+             "datamodel='cmeta'><form><block><disconnect namelist=''/>"
+             "</block></form></vxml>", VXML_INVALID_STRUCTURE}
         };
         vxml_cmeta_compile_options_v1 options = compile_options();
         size_t index;

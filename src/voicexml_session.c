@@ -627,6 +627,7 @@ vxml_status vxml_session_raise_event(
         /* The owner has answered the disconnect request. Reenter only the
            scoped event handler, not the interrupted FIA. */
         impl->terminal_kind = VXML_CMETA_TERMINAL_NONE;
+        impl->exit_result = (vxml_exit_result_view){0};
         impl->state = VXML_SESSION_RUNNING;
     }
     return impl->program->profile_session_raise_event(

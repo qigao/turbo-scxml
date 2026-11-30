@@ -761,7 +761,12 @@ application decides whether to issue the telephony disconnect, then normal
 termination on connection confirmation invokes the retained hangup handler.
 An ignored request leaves the row waiting without replay. The integration
 witness compares ignore and disconnect decisions, FULL and startup order.
-No disconnect namelist or detach/resume support is claimed.
+An optional disconnect namelist uses the same bounded transactional
+snapshot as exit/return, and both expression profiles consume it as
+`event$.values.<name>`. The child global disconnect path preserves
+the named data through the existing completion mailbox. Request data
+is independent of the subsequent hangup exit data. Detach/resume and
+unrestricted final processing remain deferred.
 
 This is in-tree integration evidence, not an installed combined API or a generic
 event transport. The canonical `ccxml_event` now carries an independent borrowed

@@ -66,9 +66,10 @@ void ccxml_program_destroy(ccxml_program *program);
 /** Borrowed event fields valid only for one synchronous dispatch call.
  * Dialog identity is independent of connection and conference identity.
  * An absent optional ID has zero size; a nonempty ID is a NUL-free view.
- * Dialog exit results use the same borrowed typed view as VoiceXML. Copy all
- * retained entry/name/string bytes before dispatch returns. Non-dialog.exit
- * events must carry an EMPTY result. */
+ * Dialog exit and disconnect results use the same borrowed typed view as
+ * VoiceXML. Copy all retained entry/name/string bytes before dispatch
+ * returns. Only dialog.exit admits EXPRESSION; both dialog.exit and
+ * dialog.disconnect admit NAMELIST. Other events carry EMPTY. */
 typedef struct ccxml_event {
     const char *name;
     size_t name_size;

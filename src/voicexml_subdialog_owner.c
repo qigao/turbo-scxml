@@ -745,14 +745,6 @@ static vxml_status build_terminal_completion(
         completion->event = event;
         return VXML_OK;
     }
-    if (terminal == VXML_CMETA_TERMINAL_DISCONNECT) {
-        completion->kind =
-            VXML_CMETA_SUBDIALOG_GLOBAL_EXIT;
-        completion->global_exit_kind =
-            VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT;
-        return VXML_OK;
-    }
-
     status = vxml_session_cmeta_exit_kind(
         &row->session, &exit_kind);
     if (status != VXML_OK)
@@ -784,7 +776,8 @@ static vxml_status build_terminal_completion(
         completion->entry_count = count;
         return VXML_OK;
     }
-    if (terminal != VXML_CMETA_TERMINAL_EXIT)
+    if (terminal != VXML_CMETA_TERMINAL_EXIT &&
+        terminal != VXML_CMETA_TERMINAL_DISCONNECT)
         return VXML_INVALID_STRUCTURE;
 
     completion->kind =
@@ -792,6 +785,11 @@ static vxml_status build_terminal_completion(
     completion->entries =
         count != 0u ? row->completion_entries : NULL;
     completion->entry_count = count;
+    if (terminal == VXML_CMETA_TERMINAL_DISCONNECT) {
+        if (exit_kind == VXML_CMETA_EXIT_EXPRESSION) return VXML_INVALID_STRUCTURE;
+        completion->global_exit_kind = VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT;
+        return VXML_OK;
+    }
     switch (exit_kind) {
     case VXML_CMETA_EXIT_EMPTY:
         completion->global_exit_kind =

@@ -3436,12 +3436,35 @@ static vxml_status execute_assign(
         session, program, &program->locations[action->target], &value);
 }
 
-static vxml_status execute_exit(
+/* Exit, return and disconnect share one transactional value snapshot. */
+static vxml_status execute_terminal(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
     const size_t *scopes, size_t scope_count,
     const vxml_cmeta_action_row *action) {
-    size_t index;
+    vxml_cmeta_terminal_kind kind;
+    switch (action->kind) {
+    case VXML_CMETA_ACTION_EXIT:
+        kind = VXML_CMETA_TERMINAL_EXIT;
+        break;
+    case VXML_CMETA_ACTION_RETURN:
+        kind = action->event_name != NULL
+            ? VXML_CMETA_TERMINAL_RETURN_EVENT : VXML_CMETA_TERMINAL_RETURN;
+        if (kind == VXML_CMETA_TERMINAL_RETURN_EVENT
+                ? action->event_name_size == 0u ||
+                  action->exit_kind != VXML_CMETA_EXIT_EMPTY
+                : action->event_name_size != 0u ||
+                  action->exit_kind != VXML_CMETA_EXIT_NAMELIST)
+            return VXML_INVALID_STRUCTURE;
+        break;
+    case VXML_CMETA_ACTION_DISCONNECT:
+        kind = VXML_CMETA_TERMINAL_DISCONNECT;
+        if (action->exit_kind == VXML_CMETA_EXIT_EXPRESSION)
+            return VXML_INVALID_STRUCTURE;
+        break;
+    default:
+        return VXML_INVALID_STRUCTURE;
+    }
     if (action->exit_kind == VXML_CMETA_EXIT_EXPRESSION) {
         vxml_cmeta_value_view value;
         vxml_status status = evaluate_expression(
@@ -3452,20 +3475,18 @@ static vxml_status execute_exit(
             &session->pending_exit, NULL, 0u, &value);
         if (status != VXML_OK) return status;
     } else if (action->exit_kind == VXML_CMETA_EXIT_NAMELIST) {
-        if (!range_valid(
-                action->first_location, action->location_count,
-                program->location_count) ||
-            (action->location_count != 0u && program->locations == NULL))
+        if (action->location_count == 0u ||
+            !range_valid(action->first_location, action->location_count,
+                         program->location_count) || program->locations == NULL)
             return VXML_INVALID_STRUCTURE;
-        for (index = 0u; index < action->location_count; ++index) {
+        for (size_t index = 0u; index < action->location_count; ++index) {
             const vxml_cmeta_location_row *location =
                 &program->locations[action->first_location + index];
             vxml_cmeta_value_view value;
             vxml_status status = read_staged_location_value(
                 session, program, location, &value);
             if (status != VXML_OK) return status;
-            status = exit_snapshot_append(
-                &session->pending_exit,
+            status = exit_snapshot_append(&session->pending_exit,
                 location->name, location->name_size, &value);
             if (status != VXML_OK) return status;
         }
@@ -3473,71 +3494,11 @@ static vxml_status execute_exit(
         return VXML_INVALID_STRUCTURE;
     }
     session->pending_exit.kind = action->exit_kind;
-    session->pending_terminal_kind = VXML_CMETA_TERMINAL_EXIT;
-    session->pending_terminal_event = NULL;
-    session->pending_terminal_event_size = 0u;
-    session->exit_requested = true;
-    return VXML_OK;
-}
-
-static vxml_status execute_return(
-    vxml_cmeta_session_data *session,
-    const vxml_cmeta_program_data *program,
-    const size_t *scopes, size_t scope_count,
-    const vxml_cmeta_action_row *action) {
-    size_t index;
-    (void)scopes;
-    (void)scope_count;
-    if (action->event_name != NULL || action->event_name_size != 0u) {
-        if (action->event_name == NULL || action->event_name_size == 0u ||
-            action->exit_kind != VXML_CMETA_EXIT_EMPTY)
-            return VXML_INVALID_STRUCTURE;
-        session->pending_exit.kind = VXML_CMETA_EXIT_EMPTY;
-        session->pending_terminal_kind = VXML_CMETA_TERMINAL_RETURN_EVENT;
-        session->pending_terminal_event = action->event_name;
-        session->pending_terminal_event_size = action->event_name_size;
-        session->exit_requested = true;
-        return VXML_OK;
-    }
-    if (action->exit_kind != VXML_CMETA_EXIT_NAMELIST ||
-        !range_valid(
-            action->first_location, action->location_count,
-            program->location_count) ||
-        action->location_count == 0u ||
-        program->locations == NULL)
-        return VXML_INVALID_STRUCTURE;
-    for (index = 0u; index < action->location_count; ++index) {
-        const vxml_cmeta_location_row *location =
-            &program->locations[action->first_location + index];
-        vxml_cmeta_value_view value;
-        vxml_status status = read_staged_location_value(
-            session, program, location, &value);
-        if (status != VXML_OK) return status;
-        status = exit_snapshot_append(
-            &session->pending_exit,
-            location->name, location->name_size, &value);
-        if (status != VXML_OK) return status;
-    }
-    session->pending_exit.kind = VXML_CMETA_EXIT_NAMELIST;
-    session->pending_terminal_kind = VXML_CMETA_TERMINAL_RETURN;
-    session->pending_terminal_event = NULL;
-    session->pending_terminal_event_size = 0u;
-    session->exit_requested = true;
-    return VXML_OK;
-}
-
-static vxml_status execute_disconnect(
-    vxml_cmeta_session_data *session,
-    const vxml_cmeta_action_row *action) {
-    if (session == NULL || action == NULL ||
-        action->exit_kind != VXML_CMETA_EXIT_EMPTY ||
-        action->event_name != NULL || action->event_name_size != 0u ||
-        action->location_count != 0u)
-        return VXML_INVALID_STRUCTURE;
-    session->pending_exit.kind = VXML_CMETA_EXIT_EMPTY;
-    session->pending_terminal_kind = VXML_CMETA_TERMINAL_DISCONNECT;
-    session->pending_terminal_event = NULL;
-    session->pending_terminal_event_size = 0u;
+    session->pending_terminal_kind = kind;
+    session->pending_terminal_event = kind == VXML_CMETA_TERMINAL_RETURN_EVENT
+        ? action->event_name : NULL;
+    session->pending_terminal_event_size = kind == VXML_CMETA_TERMINAL_RETURN_EVENT
+        ? action->event_name_size : 0u;
     session->exit_requested = true;
     return VXML_OK;
 }
@@ -4182,24 +4143,10 @@ static vxml_status execute_action_range(
                 if (status != VXML_OK) return status;
                 break;
             }
-            case VXML_CMETA_ACTION_EXIT: {
-                const vxml_status status = execute_exit(
-                    session, program, scopes, scope_count, action);
-                if (status != VXML_OK) return status;
-                return VXML_OK;
-            }
-            case VXML_CMETA_ACTION_RETURN: {
-                const vxml_status status = execute_return(
-                    session, program, scopes, scope_count, action);
-                if (status != VXML_OK) return status;
-                return VXML_OK;
-            }
-            case VXML_CMETA_ACTION_DISCONNECT: {
-                const vxml_status status =
-                    execute_disconnect(session, action);
-                if (status != VXML_OK) return status;
-                return VXML_OK;
-            }
+            case VXML_CMETA_ACTION_EXIT:
+            case VXML_CMETA_ACTION_RETURN:
+            case VXML_CMETA_ACTION_DISCONNECT:
+                return execute_terminal(session, program, scopes, scope_count, action);
             case VXML_CMETA_ACTION_THROW: {
                 const vxml_status status =
                     execute_throw(session, action);
@@ -7723,7 +7670,6 @@ static bool subdialog_global_completion_shape_valid(
     switch (completion->global_exit_kind) {
     case VXML_CMETA_SUBDIALOG_GLOBAL_NATURAL:
     case VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_EMPTY:
-    case VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT:
         return completion->entry_count == 0u &&
             completion->entries == NULL;
     case VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_EXPRESSION:
@@ -7731,6 +7677,10 @@ static bool subdialog_global_completion_shape_valid(
             completion->entries != NULL &&
             completion->entries[0].name.data == NULL &&
             completion->entries[0].name.size == 0u;
+    case VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT:
+        if (completion->entry_count == 0u) return completion->entries == NULL;
+        /* Named disconnect data has the same shape as an exit namelist. */
+        /* fall through */
     case VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_NAMELIST:
         if (completion->entry_count == 0u ||
             completion->entries == NULL)
@@ -11031,9 +10981,6 @@ static vxml_status subdialog_publish_global_exit(
     case VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_EMPTY:
         profile->pending_terminal_kind = VXML_CMETA_TERMINAL_EXIT;
         break;
-    case VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT:
-        profile->pending_terminal_kind = VXML_CMETA_TERMINAL_DISCONNECT;
-        break;
     case VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_EXPRESSION:
         if (mailbox->entry_count != 1u ||
             mailbox->entries == NULL ||
@@ -11047,9 +10994,12 @@ static vxml_status subdialog_publish_global_exit(
                 mailbox->entries[0].value.data.string.size;
         profile->pending_terminal_kind = VXML_CMETA_TERMINAL_EXIT;
         break;
+    case VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT:
     case VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_NAMELIST:
-        if (mailbox->entry_count == 0u ||
-            mailbox->entries == NULL)
+        if (mailbox->entry_count == 0u &&
+            mailbox->global_exit_kind != VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT)
+            return VXML_INVALID_STRUCTURE;
+        if (mailbox->entry_count != 0u && mailbox->entries == NULL)
             return VXML_INVALID_STRUCTURE;
         entry_capacity = mailbox->entry_count;
         for (index = 0u; index < mailbox->entry_count; ++index) {
@@ -11067,7 +11017,9 @@ static vxml_status subdialog_publish_global_exit(
                 string_capacity += bytes;
             }
         }
-        profile->pending_terminal_kind = VXML_CMETA_TERMINAL_EXIT;
+        profile->pending_terminal_kind =
+            mailbox->global_exit_kind == VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT
+                ? VXML_CMETA_TERMINAL_DISCONNECT : VXML_CMETA_TERMINAL_EXIT;
         break;
     default:
         return VXML_INVALID_STRUCTURE;
@@ -11087,7 +11039,9 @@ static vxml_status subdialog_publish_global_exit(
         profile->pending_exit.kind =
             VXML_CMETA_EXIT_EXPRESSION;
     } else if (mailbox->global_exit_kind ==
-                   VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_NAMELIST) {
+                   VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_NAMELIST ||
+               (mailbox->global_exit_kind == VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT &&
+                mailbox->entry_count != 0u)) {
         for (index = 0u; index < mailbox->entry_count; ++index) {
             const vxml_cmeta_subdialog_result_entry_v1 *entry =
                 &mailbox->entries[index];
@@ -14836,7 +14790,8 @@ static bool terminal_control_valid(
     case VXML_CMETA_TERMINAL_DISCONNECT:
         return profile->terminal_event == NULL &&
             profile->terminal_event_size == 0u &&
-            profile->terminal_exit.kind == VXML_CMETA_EXIT_EMPTY;
+            (profile->terminal_exit.kind == VXML_CMETA_EXIT_EMPTY ||
+             profile->terminal_exit.kind == VXML_CMETA_EXIT_NAMELIST);
     case VXML_CMETA_TERMINAL_RETURN_EVENT:
         return profile->terminal_exit.kind == VXML_CMETA_EXIT_EMPTY &&
             profile->terminal_event != NULL &&

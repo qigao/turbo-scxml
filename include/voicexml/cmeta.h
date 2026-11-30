@@ -545,6 +545,7 @@ typedef enum vxml_cmeta_subdialog_global_exit_kind {
     VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_EMPTY,
     VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_EXPRESSION,
     VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_NAMELIST,
+    /* Zero entries or a named scalar snapshot; never an expression entry. */
     VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT
 } vxml_cmeta_subdialog_global_exit_kind;
 

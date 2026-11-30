@@ -2355,13 +2355,15 @@ bool ccxml_event_payload_valid(const ccxml_event *event) {
          memchr(event->reason, '\0', event->reason_size) != NULL))
         return false;
     if (result->kind == VXML_CMETA_EXIT_EMPTY) return result->count == 0u;
-    if (event->name == NULL ||
-        event->name_size != sizeof("dialog.exit") - 1u ||
-        memcmp(event->name, "dialog.exit", sizeof("dialog.exit") - 1u) != 0 ||
-        result->entries == NULL)
+    if (event->name == NULL || result->entries == NULL)
         return false;
+    const bool is_exit = event->name_size == sizeof("dialog.exit") - 1u &&
+        memcmp(event->name, "dialog.exit", sizeof("dialog.exit") - 1u) == 0;
+    const bool is_disconnect = event->name_size == sizeof("dialog.disconnect") - 1u &&
+        memcmp(event->name, "dialog.disconnect", sizeof("dialog.disconnect") - 1u) == 0;
+    if (!is_exit && !is_disconnect) return false;
     if (result->kind == VXML_CMETA_EXIT_EXPRESSION)
-        return result->count == 1u &&
+        return is_exit && result->count == 1u &&
             result->entries[0].name.data == NULL &&
             result->entries[0].name.size == 0u;
     return result->kind == VXML_CMETA_EXIT_NAMELIST && result->count != 0u;
