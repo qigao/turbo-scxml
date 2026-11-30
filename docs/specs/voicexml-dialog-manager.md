@@ -393,12 +393,19 @@ and QuickJS can select actual CCXML transitions from these values.
 Normal termination replaces the request snapshot with the hangup result
 rather than publishing the original data as an exit. Child global disconnect
 propagates its data through the existing subdialog completion mailbox.
-This is the bounded transitioning path of VoiceXML 2.0 §1.5.4: a handler
-that returns RUNNING without a published handoff or terminal result ends
-with an empty exit; no interrupted FIA is resumed. A script handoff with
-no configured executor fails explicitly. Detach/resume, unrestricted
-final-processing continuation, media-producing document data fetches, and
-actual media bridge lifecycle remain outside this slice.
+This is the bounded transitioning path of VoiceXML 2.0 §1.5.4. When a
+native CMeta or QuickJS FIA hangup catch returns normally, the same form
+selection routine used at entry selects the next eligible item from
+committed scopes, without reinitializing declarations or replaying the
+completed disconnect block. Block execution keeps the existing transaction
+and step budgets; natural exhaustion or the waiting boundary yields an
+empty exit. The disconnect request snapshot is released before the catch
+executes and cannot reappear as that final exit result. A non-FIA profile
+that returns RUNNING without a handoff still settles without scheduling
+interactive work. A script handoff with no configured executor fails
+explicitly. Mixed input/block forms outside the admitted profile, data
+fetch-audio at profile initialization/runtime, detach/resume, and actual
+media bridge lifecycle remain separate work.
 
 ## Backpressure and limits
 

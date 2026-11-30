@@ -1040,14 +1040,32 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[0].cancels, (size_t)1u);
     }
-    for (size_t waiting = 0u; waiting < 2u; ++waiting) {
-    it("consumes startup disconnect and completes final navigation (%s)",
-        waiting != 0u ? "waiting boundary" : "exit result") {
-        probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
-            "<form><block><assign name='value' expr='17'/>"
-            "<disconnect namelist='value'/></block>"
-            "<catch event='connection.disconnect.hangup'><goto next='next.vxml'/></catch></form></vxml>";
-        probe.next_source = waiting != 0u
+    for (size_t mode = 0u; mode < 4u; ++mode) {
+    it("consumes startup disconnect and completes final FIA (%s)",
+        mode == 0u ? "goto exit" : mode == 1u ? "waiting boundary" :
+        mode == 2u ? "resume block result" : "resume block exhaustion") {
+        const bool navigate = mode < 2u;
+        const bool has_result = mode == 0u || mode == 2u;
+        const size_t sessions = navigate ? 2u : 1u;
+        probe.source = navigate
+            ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><block><assign name='value' expr='17'/>"
+              "<disconnect namelist='value'/></block>"
+              "<catch event='connection.disconnect.hangup'><goto next='next.vxml'/></catch></form></vxml>"
+            : mode == 2u
+                ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+                  "<form><block><assign name='value' expr='17'/>"
+                  "<disconnect namelist='value'/></block>"
+                  "<block><exit expr='value + 1'/></block>"
+                  "<catch event='connection.disconnect.hangup'><assign name='value' expr='value + 6'/>"
+                  "</catch></form></vxml>"
+                : "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+                  "<form><block><assign name='value' expr='17'/>"
+                  "<disconnect namelist='value'/></block>"
+                  "<block><assign name='value' expr='value + 1'/></block>"
+                  "<catch event='connection.disconnect.hangup'><assign name='value' expr='value + 6'/>"
+                  "</catch></form></vxml>";
+        probe.next_source = !navigate ? NULL : mode == 1u
             ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
               "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
               "<filled><exit expr='99'/></filled></field></form></vxml>"
@@ -1130,25 +1148,30 @@ spec("DialogManager asynchronous CMeta ownership") {
         probe.full = true;
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
             VXML_DIALOG_MANAGER_EVENT_FULL);
-        check_equal(probe.inits, (size_t)2u);
-        check_equal(probe.opens, (size_t)2u);
+        check_equal(probe.inits, sessions);
+        check_equal(probe.opens, sessions);
+        for (size_t i = 0u; i < sessions; ++i) {
+            check_equal(probe.collect[i].progress_calls, (size_t)0u);
+            check_equal(probe.collect[i].commits, (size_t)0u);
+        }
         check_equal(probe.collect[0].barriers, (size_t)1u);
-        check_equal(probe.collect[1].progress_calls, (size_t)0u);
-        check_equal(probe.collect[1].commits, (size_t)0u);
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
             VXML_DIALOG_MANAGER_EVENT_FULL);
-        check_equal(probe.opens, (size_t)2u);
+        check_equal(probe.opens, sessions);
+        check_equal(probe.inits, sessions);
         probe.full = false;
         tick(&probe);
         check_equal(probe.event_count, (size_t)3u);
         check_equal(probe.events[2], "dialog.exit");
         check_equal(probe.statuses[2], VXML_OK);
-        check_equal(probe.last_exit_kind, waiting != 0u
-            ? VXML_CMETA_EXIT_EMPTY : VXML_CMETA_EXIT_EXPRESSION);
-        if (waiting == 0u) check_equal(probe.last_exit_value, (int64_t)23);
-        check_equal(probe.collect[0].barriers, (size_t)1u);
-        check_equal(probe.collect[1].barriers, (size_t)1u);
-        check_equal(probe.collect[1].commits, (size_t)0u);
+        check_equal(probe.last_exit_kind, has_result
+            ? VXML_CMETA_EXIT_EXPRESSION : VXML_CMETA_EXIT_EMPTY);
+        if (has_result)
+            check_equal(probe.last_exit_value, mode == 2u ? (int64_t)24 : (int64_t)23);
+        for (size_t i = 0u; i < sessions; ++i) {
+            check_equal(probe.collect[i].barriers, (size_t)1u);
+            check_equal(probe.collect[i].commits, (size_t)0u);
+        }
     }
     }
     it("replaces an asynchronously navigating Session and publishes started only once") {
