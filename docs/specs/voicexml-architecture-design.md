@@ -768,9 +768,11 @@ the named data through the existing completion mailbox. Request data
 is independent of the subsequent hangup exit data. Normal termination
 retains its final-processing context over navigation/submit document
 replacement, and executes non-interactive handoffs before selecting the
-single exit event. Native FIA exits on the waiting boundary, not by
-starting a new media provider. Detach/resume, unrestricted final
-processing and actual bridge teardown remain deferred.
+single exit event. A returning hangup catch now reuses the entry form's
+FIA selection and committed state, executing eligible blocks without
+replaying the disconnect block. Native FIA exits on the waiting boundary,
+not by starting a new media provider. Data fetch-audio policy, mixed
+form support, detach/resume and actual bridge teardown remain deferred.
 
 This is in-tree integration evidence, not an installed combined API or a generic
 event transport. The canonical `ccxml_event` now carries an independent borrowed

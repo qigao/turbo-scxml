@@ -6264,106 +6264,16 @@ static vxml_status import_child_entry_parameters(
     return VXML_OK;
 }
 
-static vxml_status cmeta_session_start_profile_at_entry(
-    vxml_session_impl *session, size_t form_index,
-    const vxml_cmeta_child_entry_v1 *entry) {
-    const vxml_cmeta_program_data *program;
-    vxml_cmeta_session_data *profile;
-    const vxml_cmeta_form_row *form;
+/* Select the next eligible item using already initialized committed scopes.
+ * Entry and final-processing continuation share this execution path. */
+static vxml_status continue_form_selection(
+    vxml_session_impl *session,
+    const vxml_cmeta_program_data *program,
+    vxml_cmeta_session_data *profile,
+    const vxml_cmeta_form_row *form,
+    size_t form_index) {
     size_t block_offset;
     vxml_status status;
-    if (session == NULL || session->program == NULL ||
-        session->program->profile_data == NULL ||
-        session->profile_data == NULL)
-        return session_fail(session, VXML_INVALID_STRUCTURE);
-    program = (const vxml_cmeta_program_data *)session->program->profile_data;
-    profile = (vxml_cmeta_session_data *)session->profile_data;
-    if (program->form_count == 0u || program->forms == NULL ||
-        form_index >= program->form_count)
-        return session_fail(session, VXML_INVALID_STRUCTURE);
-    form = &program->forms[form_index];
-    if (program->document_scope >= program->scope_count ||
-        form->scope >= program->scope_count ||
-        !range_valid(form->first_field, form->field_count,
-                     program->field_count) ||
-        !range_valid(form->first_initial, form->initial_count,
-                     program->initial_count) ||
-        !range_valid(form->first_subdialog, form->subdialog_count,
-                     program->subdialog_count) ||
-        !range_valid(form->first_record, form->record_count,
-                     program->record_count) ||
-        !range_valid(form->first_transfer, form->transfer_count,
-                     program->transfer_count) ||
-        !range_valid(form->first_item, form->item_count,
-                     program->form_item_count) ||
-        !range_valid(form->first_block, form->block_count,
-                     program->block_count) ||
-        !range_valid(
-            form->first_initializer, form->initializer_count,
-            program->initializer_count) ||
-        form->field_count > SIZE_MAX - form->initial_count ||
-        form->field_count + form->initial_count >
-            SIZE_MAX - form->subdialog_count ||
-        form->field_count + form->initial_count +
-            form->subdialog_count >
-            SIZE_MAX - form->record_count ||
-        form->field_count + form->initial_count +
-            form->subdialog_count + form->record_count >
-            SIZE_MAX - form->transfer_count ||
-        (form->item_count !=
-             form->field_count + form->initial_count +
-             form->subdialog_count + form->record_count +
-             form->transfer_count) ||
-        ((form->field_count != 0u || form->initial_count != 0u ||
-          form->subdialog_count != 0u || form->record_count != 0u ||
-          form->transfer_count != 0u) &&
-         ((form->field_count != 0u && program->fields == NULL) ||
-          (form->initial_count != 0u && program->initials == NULL) ||
-          (form->subdialog_count != 0u && program->subdialogs == NULL) ||
-          (form->record_count != 0u && program->records == NULL) ||
-          (form->transfer_count != 0u && program->transfers == NULL) ||
-          program->form_items == NULL ||
-          form->block_count != 0u ||
-          form->menu != VXML_CMETA_NO_INDEX)) ||
-        (form->block_count != 0u &&
-         (program->blocks == NULL ||
-          form->menu != VXML_CMETA_NO_INDEX)) ||
-        (form->menu != VXML_CMETA_NO_INDEX &&
-         (form->field_count != 0u || form->initial_count != 0u ||
-          form->subdialog_count != 0u || form->record_count != 0u ||
-          form->transfer_count != 0u ||
-          form->item_count != 0u || form->block_count != 0u ||
-          form->menu >= program->menu_count ||
-          program->menus == NULL)) ||
-        (form->field_count == 0u && form->initial_count == 0u &&
-         form->subdialog_count == 0u && form->record_count == 0u &&
-         form->transfer_count == 0u &&
-         form->block_count == 0u &&
-         form->menu == VXML_CMETA_NO_INDEX))
-        return session_fail(session, VXML_INVALID_STRUCTURE);
-    profile->active_form = form_index;
-    reset_form_retry_counters(profile, program, form);
-    profile->reprompt_requested = false;
-    profile->handler_reprompt_requested = false;
-    if (!transaction_begin(profile, program))
-        return session_fail(session, VXML_ALLOCATION_FAILED);
-    status = initialize_form(profile, program, form, form_index);
-    if (status == VXML_OK && entry != NULL)
-        status = import_child_entry_parameters(
-            profile, program, form, entry);
-    if (status != VXML_OK) {
-        transaction_reset(profile, program);
-        status = recover_backend_failure(session, status);
-        /* An initializer catch without a transition terminates this FIA. */
-        if (status == VXML_OK && session->state == VXML_SESSION_RUNNING) {
-            session->state = VXML_SESSION_EXITED;
-            session->error = VXML_OK;
-        }
-        return status;
-    }
-    transaction_commit(profile, program);
-    if (!profile->document_initialized)
-        profile->document_initialized = true;
     if (form->item_count != 0u)
         return select_directed_item(
             session, program, profile, form, form_index);
@@ -6482,6 +6392,108 @@ static vxml_status cmeta_session_start_profile_at_entry(
         }
         exit_snapshot_destroy(&profile->pending_exit);
     }
+}
+
+static vxml_status cmeta_session_start_profile_at_entry(
+    vxml_session_impl *session, size_t form_index,
+    const vxml_cmeta_child_entry_v1 *entry) {
+    const vxml_cmeta_program_data *program;
+    vxml_cmeta_session_data *profile;
+    const vxml_cmeta_form_row *form;
+    vxml_status status;
+    if (session == NULL || session->program == NULL ||
+        session->program->profile_data == NULL ||
+        session->profile_data == NULL)
+        return session_fail(session, VXML_INVALID_STRUCTURE);
+    program = (const vxml_cmeta_program_data *)session->program->profile_data;
+    profile = (vxml_cmeta_session_data *)session->profile_data;
+    if (program->form_count == 0u || program->forms == NULL ||
+        form_index >= program->form_count)
+        return session_fail(session, VXML_INVALID_STRUCTURE);
+    form = &program->forms[form_index];
+    if (program->document_scope >= program->scope_count ||
+        form->scope >= program->scope_count ||
+        !range_valid(form->first_field, form->field_count,
+                     program->field_count) ||
+        !range_valid(form->first_initial, form->initial_count,
+                     program->initial_count) ||
+        !range_valid(form->first_subdialog, form->subdialog_count,
+                     program->subdialog_count) ||
+        !range_valid(form->first_record, form->record_count,
+                     program->record_count) ||
+        !range_valid(form->first_transfer, form->transfer_count,
+                     program->transfer_count) ||
+        !range_valid(form->first_item, form->item_count,
+                     program->form_item_count) ||
+        !range_valid(form->first_block, form->block_count,
+                     program->block_count) ||
+        !range_valid(
+            form->first_initializer, form->initializer_count,
+            program->initializer_count) ||
+        form->field_count > SIZE_MAX - form->initial_count ||
+        form->field_count + form->initial_count >
+            SIZE_MAX - form->subdialog_count ||
+        form->field_count + form->initial_count +
+            form->subdialog_count >
+            SIZE_MAX - form->record_count ||
+        form->field_count + form->initial_count +
+            form->subdialog_count + form->record_count >
+            SIZE_MAX - form->transfer_count ||
+        (form->item_count !=
+             form->field_count + form->initial_count +
+             form->subdialog_count + form->record_count +
+             form->transfer_count) ||
+        ((form->field_count != 0u || form->initial_count != 0u ||
+          form->subdialog_count != 0u || form->record_count != 0u ||
+          form->transfer_count != 0u) &&
+         ((form->field_count != 0u && program->fields == NULL) ||
+          (form->initial_count != 0u && program->initials == NULL) ||
+          (form->subdialog_count != 0u && program->subdialogs == NULL) ||
+          (form->record_count != 0u && program->records == NULL) ||
+          (form->transfer_count != 0u && program->transfers == NULL) ||
+          program->form_items == NULL ||
+          form->block_count != 0u ||
+          form->menu != VXML_CMETA_NO_INDEX)) ||
+        (form->block_count != 0u &&
+         (program->blocks == NULL ||
+          form->menu != VXML_CMETA_NO_INDEX)) ||
+        (form->menu != VXML_CMETA_NO_INDEX &&
+         (form->field_count != 0u || form->initial_count != 0u ||
+          form->subdialog_count != 0u || form->record_count != 0u ||
+          form->transfer_count != 0u ||
+          form->item_count != 0u || form->block_count != 0u ||
+          form->menu >= program->menu_count ||
+          program->menus == NULL)) ||
+        (form->field_count == 0u && form->initial_count == 0u &&
+         form->subdialog_count == 0u && form->record_count == 0u &&
+         form->transfer_count == 0u &&
+         form->block_count == 0u &&
+         form->menu == VXML_CMETA_NO_INDEX))
+        return session_fail(session, VXML_INVALID_STRUCTURE);
+    profile->active_form = form_index;
+    reset_form_retry_counters(profile, program, form);
+    profile->reprompt_requested = false;
+    profile->handler_reprompt_requested = false;
+    if (!transaction_begin(profile, program))
+        return session_fail(session, VXML_ALLOCATION_FAILED);
+    status = initialize_form(profile, program, form, form_index);
+    if (status == VXML_OK && entry != NULL)
+        status = import_child_entry_parameters(
+            profile, program, form, entry);
+    if (status != VXML_OK) {
+        transaction_reset(profile, program);
+        status = recover_backend_failure(session, status);
+        /* An initializer catch without a transition terminates this FIA. */
+        if (status == VXML_OK && session->state == VXML_SESSION_RUNNING) {
+            session->state = VXML_SESSION_EXITED;
+            session->error = VXML_OK;
+        }
+        return status;
+    }
+    transaction_commit(profile, program);
+    if (!profile->document_initialized)
+        profile->document_initialized = true;
+    return continue_form_selection(session, program, profile, form, form_index);
 }
 
 vxml_status vxml_cmeta_session_start_profile_at(
@@ -11939,8 +11951,33 @@ vxml_status vxml_cmeta_session_raise_event_profile(
     if (session == NULL)
         return VXML_INVALID_ARGUMENT;
     wrapper.impl = session;
-    return vxml_session_cmeta_raise(
+    const bool final_hangup = session->final_processing &&
+        event_name_size == sizeof("connection.disconnect.hangup") - 1u &&
+        memcmp(event_name, "connection.disconnect.hangup", event_name_size) == 0;
+    if (final_hangup) {
+        /* The disconnect request has already been published. Its snapshot
+           must not survive as the result of ordinary final FIA exhaustion. */
+        vxml_cmeta_session_data *profile = session->profile_data;
+        exit_snapshot_destroy(&profile->terminal_exit);
+    }
+    const vxml_status status = vxml_session_cmeta_raise(
         &wrapper, event_name, event_name_size);
+    if (status != VXML_OK || !final_hangup ||
+        session->state != VXML_SESSION_RUNNING)
+        return status;
+
+    const vxml_cmeta_program_data *program = session->program->profile_data;
+    vxml_cmeta_session_data *profile = session->profile_data;
+    const size_t form_index = profile->active_form;
+    if (form_index == VXML_CMETA_NO_INDEX) {
+        session->state = VXML_SESSION_EXITED;
+        return VXML_OK;
+    }
+    /* The form was already initialized and its guards were committed.
+       Do not rerun declarations or the block which issued disconnect.
+       Existing final-processing selection stops before a waiting item. */
+    return continue_form_selection(
+        session, program, profile, &program->forms[form_index], form_index);
 }
 
 vxml_status vxml_session_cmeta_noinput(vxml_session *session) {
