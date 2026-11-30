@@ -368,7 +368,19 @@ quiesces the existing external producers, and selects one `dialog.disconnect`
 event. `dialog.started` precedes it, including at startup. FULL retains the
 Session and selected event, with no repeat progress or provider effects.
 After acceptance the row waits without scheduling the Session; an ignored
-request remains retained until explicit termination or manager close.
+request remains retained until explicit termination, confirmed detach, or
+manager close. The owner may call `vxml_dialog_manager_confirm_detach()`
+only after the actual Connection/dialog bridge has been removed and the
+request event accepted. The live generation-bearing dialog ID and current
+Connection ID must match. A reserved or committed termination, pending
+notification, duplicate, or stale generation cannot be acknowledged.
+This serialized ingress clears only the Connection association and schedules
+the same normal final-processing path. It neither calls the telephony
+provider nor emits `conference.unjoined`; the media owner remains responsible
+for the actual bridge terminal and its CCXML event. A subsequent `dialog.exit`
+keeps the dialog ID and has no associated Connection ID. The call itself is
+not disconnected. This is continuation of final processing after detaching
+from the user, not general reattachment or interactive resume.
 Normal termination injects `connection.disconnect.hangup` into the retained
 scoped event handler and publishes its eventual `dialog.exit` values.
 The manager retains a final-processing flag across document replacement.
@@ -403,7 +415,8 @@ empty exit. The disconnect request snapshot is released before the catch
 executes and cannot reappear as that final exit result. A non-FIA profile
 that returns RUNNING without a handoff still settles without scheduling
 interactive work. A script handoff with no configured executor fails
-explicitly. Mixed input/block forms outside the admitted profile, detach/resume and actual media bridge lifecycle remain separate work.
+explicitly. Mixed input/block forms outside the admitted profile, general
+reattachment, and actual media bridge lifecycle remain separate work.
 Document/form initializers and executable data actions use one transactional
 fetch path after final-processing state is established. Final processing
 suppresses only fetch-audio admission, not data acquisition or results.

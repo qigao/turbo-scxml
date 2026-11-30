@@ -1805,6 +1805,36 @@ void *vxml_dialog_manager_ccxml_user(vxml_dialog_manager *manager) {
     return manager != NULL ? manager->impl : NULL;
 }
 
+vxml_dialog_manager_status vxml_dialog_manager_confirm_detach(
+    vxml_dialog_manager *manager,
+    const char *dialog_id, size_t dialog_id_size,
+    const char *connection_id, size_t connection_id_size) {
+    if (manager == NULL || manager->impl == NULL ||
+        !bytes_valid(dialog_id, dialog_id_size) ||
+        !bytes_valid(connection_id, connection_id_size))
+        return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
+    vxml_dialog_manager_impl *impl = manager->impl;
+    if (impl->closed) return VXML_DIALOG_MANAGER_CLOSED;
+    vxml_dialog_row *row = find_dialog(impl, dialog_id, dialog_id_size);
+    if (row == NULL) return VXML_DIALOG_MANAGER_NOT_FOUND;
+    if (row->state != VXML_DIALOG_ROW_WAIT_DISCONNECT)
+        return VXML_DIALOG_MANAGER_INVALID_STATE;
+    if (row->connection_id_size != connection_id_size ||
+        memcmp(row->connection_id, connection_id, connection_id_size) != 0)
+        return VXML_DIALOG_MANAGER_NOT_FOUND;
+
+    /* The upstream owner has already settled the bridge. Reuse the
+       normal hangup/final-processing progress path, not a new interpreter
+       or telephony effect. The retained dialog identity does not change. */
+    row->connection_id[0] = '\0';
+    row->connection_id_size = 0u;
+    row->restore_state = row->state;
+    row->restore_event_kind = row->event_kind;
+    row->terminate_immediate = false;
+    row->state = VXML_DIALOG_ROW_PENDING_TERMINATE;
+    return VXML_DIALOG_MANAGER_OK;
+}
+
 vxml_dialog_manager_status vxml_dialog_manager_run_ready(
     vxml_dialog_manager *manager,
     size_t max_work,
