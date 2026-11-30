@@ -255,7 +255,9 @@ static void quiesce_session(void *user, vxml_session *session) {
 /* Observe callback-scoped data, including rejected FULL attempts. Only copy
  * scalar data and name bytes; never retain Session-owned pointers. */
 static void observe_exit(dialog_probe *probe, const vxml_dialog_event_v1 *event) {
-    if (strcmp(event->name, "dialog.exit") != 0 || event->voice_status != VXML_OK) {
+    if ((strcmp(event->name, "dialog.exit") != 0 &&
+         strcmp(event->name, "dialog.disconnect") != 0) ||
+        event->voice_status != VXML_OK) {
         check_equal(event->result.kind, VXML_CMETA_EXIT_EMPTY);
         check_equal(event->result.count, (size_t)0u);
         return;
@@ -531,7 +533,7 @@ static void language_init(language_probe *language, dialog_probe *probe,
         "<transition event='abort'><dialogterminate dialogid='id' immediate='true'/></transition>"
         "<transition event='dialog.disconnect' cond=\"disconnect_enabled === 1 "
         "&amp;&amp; event$.dialogid === id &amp;&amp; event$.connectionid === 'call' "
-        "&amp;&amp; event$.values === undefined\"><disconnect/></transition>"
+        "&amp;&amp; event$.values.value === 7\"><disconnect/></transition>"
         "<transition event='connection.disconnected'><dialogterminate dialogid='id'/></transition>"
         "<transition event='dialog.started' cond=\"event$.name === 'dialog.started' "
         "&amp;&amp; event$.connectionid === 'call' "
@@ -747,7 +749,7 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         decision != 0u ? "disconnect" : "ignore") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
-            "<filled><disconnect/></filled></field>"
+            "<filled><disconnect namelist='value'/></filled></field>"
             "<catch event='connection.disconnect.hangup'><assign name='value' expr='23'/>"
             "<exit namelist='value'/></catch></form></vxml>";
         language.state.disconnect_enabled = decision != 0u ? 1 : 0;
@@ -762,12 +764,18 @@ spec("CCXML language with asynchronous QuickJS FIA dialogs") {
         const size_t calls = probe.collect[0].progress_calls;
         check_equal(language.published, (size_t)1u);
         check_equal(language.disconnects, (size_t)0u);
+        check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_NAMELIST);
+        check_equal(probe.last_exit_name, "value");
+        check_equal(probe.last_exit_value, (int64_t)7);
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
             VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.last_exit_value, (int64_t)7);
         check_equal(probe.collect[0].progress_calls, calls);
         language.full = false;
         tick(&probe);
         check_equal(language.disconnects, (size_t)0u);
+        check_equal(language.result.kind, VXML_CMETA_EXIT_NAMELIST);
+        check_equal(language.result_entry.value.data.sint, (int64_t)7);
         language_receive(&language, "dialog.disconnect", VXML_OK, language.state.id);
         check_equal(language.disconnects, decision != 0u ? (size_t)1u : (size_t)0u);
         vxml_dialog_manager_stats stats = {0};
@@ -1032,9 +1040,10 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[0].cancels, (size_t)1u);
     }
-    it("retains a startup disconnect until explicit normal termination in both profiles") {
+    it("consumes startup disconnect data in native CCXML before explicit normal termination") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
-            "<form><block><disconnect/></block>"
+            "<form><block><assign name='value' expr='17'/>"
+            "<disconnect namelist='value'/></block>"
             "<catch event='connection.disconnect.hangup'><exit expr='23'/></catch></form></vxml>";
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         const ccxml_string_view id = start_dialog(&probe);
@@ -1048,7 +1057,51 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.event_count, (size_t)2u);
         check_equal(probe.events[0], "dialog.started");
         check_equal(probe.events[1], "dialog.disconnect");
+        check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_NAMELIST);
+        check_equal(probe.last_exit_value, (int64_t)17);
         check_equal(probe.collect[0].barriers, (size_t)1u);
+
+        /* Consume the copied request data through the native expression engine.
+           The hangup handler later publishes a different final result. */
+        static const char source[] =
+            "<ccxml xmlns='http://www.w3.org/2002/09/ccxml' version='1.0'>"
+            "<eventprocessor><transition event='dialog.disconnect' "
+            "cond='event$.values.value == 17'><accept/></transition>"
+            "</eventprocessor></ccxml>";
+        static const ccxml_exit_result_field fields[] = {
+            {.name = {"value", 5u}, .kind = VXML_CMETA_VALUE_SINT}};
+        static const ccxml_telephony_adapter_v1 telephony = {
+            .abi_version = CCXML_TELEPHONY_ADAPTER_ABI_V1, .struct_size = sizeof(telephony),
+            .prepare_accept = result_accept, .close = close_upstream,
+            .is_quiescent = upstream_quiescent};
+        ccxml_program program = {0};
+        ccxml_session session = {0};
+        ccxml_cmeta_datamodel datamodel = {0};
+        dialog_value state = {0};
+        size_t accepted = 0u;
+        const ccxml_cmeta_datamodel_config_v1 data_config = {
+            .abi_version = CCXML_CMETA_DATAMODEL_CONFIG_ABI_V1, .struct_size = sizeof(data_config),
+            .root = &root_data, .state = &state, .max_path_depth = 4u,
+            .max_string_bytes = 255u, .result_fields = fields, .result_field_count = 1u};
+        const ccxml_session_config ccxml_config = {
+            .program = &program, .datamodel = ccxml_cmeta_datamodel_adapter(),
+            .datamodel_user = &datamodel, .telephony = &telephony, .telephony_user = &accepted};
+        const ccxml_event event = {
+            .name = "dialog.disconnect", .name_size = sizeof("dialog.disconnect") - 1u,
+            .connection_id = probe.accepted_connection_id,
+            .connection_id_size = strlen(probe.accepted_connection_id),
+            .dialog_id = probe.accepted_dialog_id,
+            .dialog_id_size = strlen(probe.accepted_dialog_id),
+            .result = probe.accepted_result};
+        check_equal(ccxml_compile(&program, source, sizeof(source) - 1u, NULL, NULL), CCXML_OK);
+        check_equal(ccxml_cmeta_datamodel_init(&datamodel, &data_config), CCXML_OK);
+        check_equal(ccxml_session_init(&session, &ccxml_config), CCXML_OK);
+        check_equal(ccxml_session_dispatch(&session, &event), CCXML_OK);
+        check_equal(accepted, (size_t)1u);
+        check_equal(ccxml_session_destroy(&session), CCXML_OK);
+        ccxml_cmeta_datamodel_destroy(&datamodel);
+        ccxml_program_destroy(&program);
+
         check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
             VXML_DIALOG_MANAGER_OK);
         check_equal(processed, (size_t)0u);

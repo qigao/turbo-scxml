@@ -755,11 +755,14 @@ static vxml_dialog_manager_status publish_event(
         .voice_status = row->voice_status,
         .reason = reason,
         .reason_size = reason != NULL ? strlen(reason) : 0u};
-    if (row->event_kind == VXML_DIALOG_EVENT_EXIT &&
-        row->voice_status == VXML_OK && row->session_live &&
+    if (row->voice_status == VXML_OK && row->session_live &&
         vxml_session_get_state(&row->session) == VXML_SESSION_EXITED) {
         const vxml_session_impl *session = row->session.impl;
-        event.result = session->exit_result;
+        if ((row->event_kind == VXML_DIALOG_EVENT_DISCONNECT &&
+             session->terminal_kind == VXML_CMETA_TERMINAL_DISCONNECT) ||
+            (row->event_kind == VXML_DIALOG_EVENT_EXIT &&
+             session->terminal_kind != VXML_CMETA_TERMINAL_DISCONNECT))
+            event.result = session->exit_result;
     }
     status = impl->events.try_publish(impl->event_user, &event);
     if (status == VXML_DIALOG_EVENT_FULL)

@@ -1584,6 +1584,9 @@ static vxml_status cmeta_measure_executable(
     } else if (cmeta_node_named(node, "exit")) {
         static const char *const allowed[] = {"expr", "namelist"};
         status = cmeta_validate_attributes(node, allowed, 2u, diagnostic);
+    } else if (cmeta_node_named(node, "disconnect")) {
+        static const char *const allowed[] = {"namelist"};
+        status = cmeta_validate_attributes(node, allowed, 1u, diagnostic);
     } else if (cmeta_node_named(node, "return")) {
         static const char *const allowed[] = {
             "event", "eventexpr", "message", "messageexpr", "namelist"};
@@ -11771,8 +11774,16 @@ static vxml_status cmeta_lower_simple_action(
             builder->impl->actions[builder->generic_action_index++].kind =
                 VXML_ACTION_RETURN;
     } else if (cmeta_node_named(node, "disconnect")) {
+            const xml_attribute namelist = cmeta_attribute(node, "namelist");
             action->kind = VXML_CMETA_ACTION_DISCONNECT;
-            action->exit_kind = VXML_CMETA_EXIT_EMPTY;
+            action->exit_kind = namelist.impl != NULL
+                ? VXML_CMETA_EXIT_NAMELIST : VXML_CMETA_EXIT_EMPTY;
+            if (namelist.impl != NULL) {
+                status = cmeta_lower_namelist(
+                    builder, namelist, scopes, scope_count,
+                    &action->first_location, &action->location_count);
+                if (status != VXML_OK) return status;
+            }
             if (builder->generic_action_index >= builder->impl->action_count)
                 return cmeta_program_fail(
                     builder->diagnostic, VXML_LIMIT_EXCEEDED,

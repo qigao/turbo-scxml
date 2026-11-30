@@ -4531,7 +4531,7 @@ spec("VoiceXML CMeta session execution") {
             .value = 1, .flag = true, .child = {.code = 99}};
         size_t pass;
 
-        for (pass = 0u; pass < 2u; ++pass) {
+        for (pass = 0u; pass < 3u; ++pass) {
             cmeta_subdialog_probe probe = {.prepare_status = VXML_OK};
             vxml_cmeta_session_options_v1 options =
                 subdialog_completion_session_options(
@@ -4573,7 +4573,7 @@ spec("VoiceXML CMeta session execution") {
                 VXML_OK);
 
             completion.generation = runtime->subdialog_generation;
-            if (pass == 0u) {
+            if (pass != 2u) {
                 entry.name = (vxml_cmeta_name_view){
                     name, sizeof(name) - 1u};
                 entry.value.kind = VXML_CMETA_VALUE_STRING;
@@ -4581,8 +4581,9 @@ spec("VoiceXML CMeta session execution") {
                 entry.value.data.string.size = sizeof(text) - 1u;
                 completion.entries = &entry;
                 completion.entry_count = 1u;
-                completion.global_exit_kind =
-                    VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_NAMELIST;
+                completion.global_exit_kind = pass == 0u
+                    ? VXML_CMETA_SUBDIALOG_GLOBAL_EXIT_NAMELIST
+                    : VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT;
             } else {
                 completion.global_exit_kind =
                     VXML_CMETA_SUBDIALOG_GLOBAL_DISCONNECT;
@@ -4610,12 +4611,13 @@ spec("VoiceXML CMeta session execution") {
                     &session, &terminal),
                 VXML_OK);
 
-            if (pass == 0u) {
+            if (pass != 2u) {
                 vxml_cmeta_exit_kind exit_kind =
                     VXML_CMETA_EXIT_EMPTY;
                 vxml_cmeta_name_view out_name = {0};
                 vxml_cmeta_value_view out_value = {0};
-                check_equal(terminal, VXML_CMETA_TERMINAL_EXIT);
+                check_equal(terminal, pass == 0u
+                    ? VXML_CMETA_TERMINAL_EXIT : VXML_CMETA_TERMINAL_DISCONNECT);
                 check_equal(
                     vxml_session_cmeta_exit_kind(
                         &session, &exit_kind),
@@ -11777,12 +11779,15 @@ spec("VoiceXML CMeta session execution") {
             "datamodel='cmeta'><form><block><return namelist='value'/>"
             "</block></form></vxml>",
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
-            "datamodel='cmeta'><form><block><disconnect/></block></form></vxml>"
+            "datamodel='cmeta'><form><block><disconnect/></block></form></vxml>",
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+            "datamodel='cmeta'><form><block><disconnect namelist='value'/></block></form></vxml>"
         };
         static const vxml_cmeta_terminal_kind expected[] = {
             VXML_CMETA_TERMINAL_EXIT,
             VXML_CMETA_TERMINAL_RETURN_EVENT,
             VXML_CMETA_TERMINAL_RETURN,
+            VXML_CMETA_TERMINAL_DISCONNECT,
             VXML_CMETA_TERMINAL_DISCONNECT
         };
         const vxml_cmeta_compile_options_v1 compile = event_compile_options();
@@ -11831,7 +11836,7 @@ spec("VoiceXML CMeta session execution") {
 
             check_equal(
                 vxml_session_cmeta_exit_kind(&session, &payload), VXML_OK);
-            if (terminal == VXML_CMETA_TERMINAL_RETURN) {
+            if (terminal == VXML_CMETA_TERMINAL_RETURN || index == 4u) {
                 vxml_cmeta_name_view name = {0};
                 vxml_cmeta_value_view value = {0};
                 check_equal(payload, VXML_CMETA_EXIT_NAMELIST);

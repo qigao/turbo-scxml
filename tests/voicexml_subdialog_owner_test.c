@@ -615,8 +615,9 @@ spec("VoiceXML DocumentStore subdialog owner") {
         owner_fixture_destroy(&fixture);
     }
 
-    it("propagates child global exit without converting it into result data") {
-        static const owner_document documents[] = {
+    for (size_t mode = 0u; mode < 2u; ++mode) {
+    it("propagates child global control with named data (%s)", mode != 0u ? "disconnect" : "exit") {
+        const owner_document documents[] = {
             {
                 "https://voice.example/root.vxml",
                 "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
@@ -624,8 +625,11 @@ spec("VoiceXML DocumentStore subdialog owner") {
             },
             {
                 "https://voice.example/exit.vxml",
-                "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
-                "<form id='entry'><block><exit namelist='value'/></block></form></vxml>"
+                mode != 0u
+                    ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+                      "<form id='entry'><block><disconnect namelist='value'/></block></form></vxml>"
+                    : "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+                      "<form id='entry'><block><exit namelist='value'/></block></form></vxml>"
             }
         };
         owner_fixture fixture;
@@ -644,7 +648,8 @@ spec("VoiceXML DocumentStore subdialog owner") {
             vxml_session_cmeta_terminal_kind(
                 &fixture.root_session, &terminal),
             VXML_OK);
-        check_equal(terminal, VXML_CMETA_TERMINAL_EXIT);
+        check_equal(terminal, mode != 0u ? VXML_CMETA_TERMINAL_DISCONNECT
+            : VXML_CMETA_TERMINAL_EXIT);
         check_equal(
             vxml_session_cmeta_exit_kind(
                 &fixture.root_session, &exit_kind),
@@ -655,7 +660,15 @@ spec("VoiceXML DocumentStore subdialog owner") {
                 &fixture.root_session),
             (size_t)1u);
 
+        vxml_cmeta_name_view name = {0};
+        vxml_cmeta_value_view value = {0};
+        check_equal(vxml_session_cmeta_exit_at(&fixture.root_session, 0u, &name, &value),
+            VXML_OK);
+        check_equal(name.size, (size_t)5u);
+        check_equal(name.data, "value", 5u);
+        check_equal(value.kind, VXML_CMETA_VALUE_SINT);
         owner_fixture_destroy(&fixture);
+    }
     }
 
     it("bounds child navigation hops and releases the live borrow on close") {

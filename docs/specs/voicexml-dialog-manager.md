@@ -320,7 +320,8 @@ unnamed typed value (including explicit undefined); NAMELIST contains named
 typed entries. Name and string bytes are borrowed, not NUL-terminated by
 contract. The sink copies any retained data before ACCEPTED. FULL does not
 advance the Session or invalidate the snapshot; close releases the pending
-row. Non-exit and failed events have no result. For a failed event the
+row. Only successful exit or disconnect events can carry a result. A
+disconnect can carry a namelist, never an expression result. For a failed event the
 manager exposes the precise VoiceXML enum identifier (for example
 `VXML_LIMIT_EXCEEDED`) as a borrowed platform-specific `reason`, and retains
 its numeric `voice_status` for the sink. Successful events have no reason.
@@ -328,7 +329,8 @@ The same failure reason can accompany `dialog.exit` if normal termination
 raises an error; this platform extension preserves the single terminal exit.
 The canonical `ccxml_event`
 uses this same borrowed result view. CCXML QuickJS follows CCXML 1.0 Appendix
-D.7: `event$.values` for expr and `event$.values.<name>` for namelist.
+D.7 and section 7.3.4: `event$.values` for exit expr and
+`event$.values.<name>` for exit/disconnect namelists.
 The synchronous dispatch does not retain result bytes; an owner-local inbox
 must copy them before accepting the manager Event. No second event transport
 or result allocation is introduced by the CCXML adapter. Native CMeta uses
@@ -373,9 +375,16 @@ restores the waiting state. A committed termination may supersede a pending,
 unaccepted disconnect notification, but never a previously selected terminal
 exit/error. No automatic call disconnect or synthetic connection event is
 emitted. The explicit application transition may issue `<disconnect/>` and
-later `<dialogterminate>` on the real connection confirmation. Disconnect
-namelists, detach/resume, unrestricted final processing and media bridge
-lifecycle remain outside this bounded slice.
+later `<dialogterminate>` on the real connection confirmation. A VoiceXML
+`<disconnect namelist="value"/>` captures committed named scalar data once,
+using the same result storage as exit. FULL retains the snapshot; ACCEPTED
+requires the sink to copy it before any later owner turn. Both native CMeta
+and QuickJS can select actual CCXML transitions from these values.
+Normal termination replaces the request snapshot with the hangup result
+rather than publishing the original data as an exit. Child global disconnect
+propagates its data through the existing subdialog completion mailbox.
+Detach/resume, unrestricted final processing and media bridge lifecycle
+remain outside this bounded slice.
 
 ## Backpressure and limits
 
