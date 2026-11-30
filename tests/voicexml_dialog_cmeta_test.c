@@ -1363,6 +1363,84 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.event_count, (size_t)5u);
         check_equal(probe.accepted_connection_id, "call");
     }
+    it("selects a block before and after real field collection in source order") {
+        probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<form><block name='before'/>"
+            "<field name='value' cond='before'><grammar type='application/srgs+xml' src='a'/></field>"
+            "<block><exit expr='value + 1'/></block></form></vxml>";
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        start_dialog(&probe);
+        tick(&probe);
+        check_equal(probe.events[0], "dialog.started");
+        tick(&probe);
+        check_equal(probe.collect[0].commits, (size_t)1u);
+        check_equal(probe.event_count, (size_t)1u);
+        complete(&probe.collect[0], 7);
+        probe.full = true;
+        size_t processed = 0u;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.last_exit_value, (int64_t)8);
+        const size_t calls = probe.collect[0].progress_calls;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.collect[0].progress_calls, calls);
+        probe.full = false;
+        tick(&probe);
+        check_equal(probe.event_count, (size_t)2u);
+        check_equal(probe.events[1], "dialog.exit");
+        check_equal(probe.statuses[1], VXML_OK);
+        check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_EXPRESSION);
+        check_equal(probe.last_exit_value, (int64_t)8);
+        check_equal(probe.collect[0].commits, (size_t)1u);
+        check_equal(probe.collect[0].barriers, (size_t)1u);
+    }
+    for (size_t waiting = 0u; waiting < 2u; ++waiting) {
+    it("resumes mixed final FIA and stops at eligible waiting items (%zu)", waiting) {
+        probe.source = waiting != 0u
+            ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><block><assign name='value' expr='17'/><disconnect namelist='value'/></block>"
+              "<block name='transition'/>"
+              "<field name='value' cond='transition'><grammar type='application/srgs+xml' src='a'/></field>"
+              "<block><exit expr='99'/></block>"
+              "<catch event='connection.disconnect.hangup'><clear namelist='value'/></catch>"
+              "</form></vxml>"
+            : "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><block><assign name='value' expr='17'/><disconnect namelist='value'/></block>"
+              "<block name='transition'><assign name='value' expr='value + 1'/></block>"
+              "<field name='value' cond='transition'><grammar type='application/srgs+xml' src='a'/></field>"
+              "<block><exit expr='value + 1'/></block>"
+              "<catch event='connection.disconnect.hangup'><assign name='value' expr='value + 6'/></catch>"
+              "</form></vxml>";
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        const ccxml_string_view id = start_dialog(&probe);
+        tick(&probe);
+        check_equal(probe.event_count, (size_t)2u);
+        check_equal(probe.events[1], "dialog.disconnect");
+        check_equal(probe.last_exit_value, (int64_t)17);
+        check_equal(vxml_dialog_manager_confirm_detach(&probe.manager, id.data, id.size,
+            "call", 4u), VXML_DIALOG_MANAGER_OK);
+        probe.full = true;
+        size_t processed = 0u;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        probe.full = false;
+        tick(&probe);
+        check_equal(probe.event_count, (size_t)3u);
+        check_equal(probe.events[2], "dialog.exit");
+        check_equal(probe.statuses[2], VXML_OK);
+        check_equal(probe.last_exit_kind, waiting != 0u
+            ? VXML_CMETA_EXIT_EMPTY : VXML_CMETA_EXIT_EXPRESSION);
+        if (waiting == 0u) check_equal(probe.last_exit_value, (int64_t)25);
+        check_equal(probe.collect[0].commits, (size_t)0u);
+        check_equal(probe.collect[0].progress_calls, (size_t)0u);
+        check_equal(probe.collect[0].barriers, (size_t)1u);
+        check_equal(probe.inits, (size_t)1u);
+        check_equal(probe.opens, (size_t)1u);
+    }
+    }
     it("replaces an asynchronously navigating Session and publishes started only once") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"

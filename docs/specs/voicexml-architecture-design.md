@@ -600,12 +600,14 @@ form scope. Engine deadline and native limit failures stay terminal. A
 nonterminal catch may change the inputs and retry selection; each pass consumes the existing execution
 budget so an unchanged failing condition cannot cause an unbounded retry loop.
 
-For a block form, selection conditions and the selected block's executable
+For a selected block in any form, selection conditions and the block's executable
 content share one transaction. A later condition or action failure rolls back
 earlier condition writes before catch dispatch. A condition failure has not
 consumed a block guard; an action failure retains the existing consumed-guard
 rule, with explicit `clear` required to retry that block. All-false selection
-commits its effects before exiting. CMeta QueryVM keeps its pure selection path.
+commits its effects before exiting. CMeta QueryVM keeps its pure condition
+evaluation. Blocks and supported input items share one source-ordered
+selection table, including after input completion and final hangup.
 No new storage owner, thread, provider callback or retained JavaScript context
 is introduced; native transaction limits and cleanup still govern these copies.
 Tests cover all directed item kinds, source-order dependencies, typed and owning

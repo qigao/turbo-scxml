@@ -1915,7 +1915,8 @@ static vxml_status cmeta_measure_block(
     }
     if (!cmeta_measure_increment(&measurement->block_count) ||
         measurement->block_count > limits->max_blocks ||
-        !cmeta_measure_increment(&measurement->scope_count))
+        !cmeta_measure_increment(&measurement->scope_count) ||
+        !cmeta_measure_increment(&measurement->form_item_count))
         return cmeta_program_fail(
             diagnostic, VXML_LIMIT_EXCEEDED,
             xml_node_location(block), "VoiceXML block limit exceeded");
@@ -4669,6 +4670,7 @@ static vxml_status cmeta_measure_form(
     size_t index;
     size_t pre_index;
     size_t form_field_count = 0u;
+    size_t form_block_count = 0u;
     size_t form_initial_count = 0u;
     size_t form_subdialog_count = 0u;
     size_t form_record_count = 0u;
@@ -4694,6 +4696,8 @@ static vxml_status cmeta_measure_form(
             xml_node_child_at(form, pre_index);
         if (cmeta_node_named(child, "field"))
             ++form_field_count;
+        else if (cmeta_node_named(child, "block"))
+            ++form_block_count;
         else if (cmeta_node_named(child, "initial"))
             ++form_initial_count;
         else if (cmeta_node_named(child, "subdialog"))
@@ -4854,11 +4858,11 @@ static vxml_status cmeta_measure_form(
         }
 
         if (cmeta_node_named(child, "initial")) {
-            if (saw_block || saw_filled)
+            if (saw_filled)
                 return cmeta_program_fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
                     xml_node_location(child),
-                    "initial and block form items cannot mix in this profile");
+                    "form items must precede form-level filled");
             saw_directed = true;
             {
                 const vxml_status initial_status = cmeta_measure_initial(
@@ -4869,11 +4873,11 @@ static vxml_status cmeta_measure_form(
         }
 
         if (cmeta_node_named(child, "subdialog")) {
-            if (saw_block || saw_filled)
+            if (saw_filled)
                 return cmeta_program_fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
                     xml_node_location(child),
-                    "subdialog and block form items cannot mix in this profile");
+                    "form items must precede form-level filled");
             saw_directed = true;
             {
                 const vxml_status subdialog_status =
@@ -4886,11 +4890,11 @@ static vxml_status cmeta_measure_form(
         }
 
         if (cmeta_node_named(child, "record")) {
-            if (saw_block || saw_filled)
+            if (saw_filled)
                 return cmeta_program_fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
                     xml_node_location(child),
-                    "record and block form items cannot mix in this profile");
+                    "form items must precede form-level filled");
             saw_directed = true;
             {
                 const vxml_status record_status =
@@ -4903,11 +4907,11 @@ static vxml_status cmeta_measure_form(
         }
 
         if (cmeta_node_named(child, "transfer")) {
-            if (saw_block || saw_filled)
+            if (saw_filled)
                 return cmeta_program_fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
                     xml_node_location(child),
-                    "transfer and block form items cannot mix in this profile");
+                    "form items must precede form-level filled");
             saw_directed = true;
             {
                 const vxml_status transfer_status =
@@ -4920,11 +4924,11 @@ static vxml_status cmeta_measure_form(
         }
 
         if (cmeta_node_named(child, "field")) {
-            if (saw_block || saw_filled)
+            if (saw_filled)
                 return cmeta_program_fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
                     xml_node_location(child),
-                    "directed and block form items cannot mix in this profile");
+                    "form items must precede form-level filled");
             saw_directed = true;
             {
                 const vxml_status field_status = cmeta_measure_field(
@@ -4942,7 +4946,8 @@ static vxml_status cmeta_measure_form(
 
         if (cmeta_node_named(child, "filled")) {
             size_t result_target_count;
-            if (saw_block || !saw_directed ||
+            if (!saw_directed ||
+                measurement->block_count - first_block != form_block_count ||
                 measurement->field_count - first_field != form_field_count ||
                 measurement->initial_count - first_initial !=
                     form_initial_count ||
@@ -4992,11 +4997,11 @@ static vxml_status cmeta_measure_form(
                 cmeta_known_profile_element(child)
                     ? "VoiceXML element has invalid form placement"
                     : "unsupported VoiceXML form child element");
-        if (saw_directed)
+        if (saw_filled)
             return cmeta_program_fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
                 xml_node_location(child),
-                "directed and block form items cannot mix in this profile");
+                "form items must precede form-level filled");
         saw_block = true;
         {
             const vxml_status status = cmeta_measure_block(
@@ -7288,6 +7293,31 @@ static vxml_status cmeta_register_form_item(
                 ? xml_attribute_location(name_attribute)
                 : xml_node_location(block),
             "VoiceXML form item collides with the dialog namespace");
+    if (name_attribute.impl != NULL) {
+        const size_t form_index =
+            builder->profile->scopes[form_scope].owner;
+        const vxml_cmeta_form_row *form =
+            &builder->profile->forms[form_index];
+        for (size_t i = form->first_field; i < builder->field_index; ++i) {
+            const vxml_cmeta_field_row *field = &builder->profile->fields[i];
+            if (field->name_size == name.size &&
+                memcmp(field->name, name.data, name.size) == 0)
+                return cmeta_program_fail(
+                    builder->diagnostic, VXML_INVALID_STRUCTURE,
+                    xml_attribute_location(name_attribute),
+                    "VoiceXML block name collides with a field");
+        }
+        for (size_t i = form->first_subdialog; i < builder->subdialog_index; ++i) {
+            const vxml_cmeta_subdialog_row *subdialog =
+                &builder->profile->subdialogs[i];
+            if (subdialog->name_size == name.size &&
+                memcmp(subdialog->name, name.data, name.size) == 0)
+                return cmeta_program_fail(
+                    builder->diagnostic, VXML_INVALID_STRUCTURE,
+                    xml_attribute_location(name_attribute),
+                    "VoiceXML block name collides with a subdialog");
+        }
+    }
     if (builder->profile->scopes[form_scope].schema.slot_count >=
             builder->options->max_scope_slots)
         return cmeta_program_fail(
@@ -9425,6 +9455,14 @@ static vxml_status cmeta_build_schemas(
                 }
                 if (cmeta_node_named(item, "block")) {
                     const size_t block_index = builder->block_index++;
+                    if (builder->form_item_index >=
+                        builder->profile->form_item_count)
+                        return cmeta_program_fail(
+                            builder->diagnostic, VXML_INVALID_STRUCTURE,
+                            xml_node_location(item),
+                            "VoiceXML form-item rows changed between compiler passes");
+                    builder->profile->form_items[builder->form_item_index++] =
+                        (vxml_cmeta_form_item_row){VXML_CMETA_FORM_ITEM_BLOCK, block_index};
                     const size_t block_scope =
                         1u + measurement->form_count + block_index;
                     vxml_cmeta_block_row *block =

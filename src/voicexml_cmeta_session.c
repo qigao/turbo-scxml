@@ -2789,8 +2789,7 @@ static vxml_status initialize_form(
     size_t form_index) {
     const size_t document_scopes[1] = {program->document_scope};
     const size_t form_scopes[2] = {form->scope, program->document_scope};
-    size_t initial_offset;
-    size_t block_offset;
+    size_t item_offset;
     vxml_status status = VXML_OK;
     if (!session->document_initialized) {
         status = initialize_initializers(
@@ -2806,118 +2805,84 @@ static vxml_status initialize_form(
         form_scopes, 2u);
     if (status != VXML_OK) return status;
 
-    if (!range_valid(
-            form->first_initial, form->initial_count,
-            program->initial_count) ||
-        (form->initial_count != 0u && program->initials == NULL))
-        return VXML_INVALID_STRUCTURE;
-    for (initial_offset = 0u;
-         initial_offset < form->initial_count;
-         ++initial_offset) {
-        const vxml_cmeta_initial_row *initial =
-            &program->initials[form->first_initial + initial_offset];
-        unsigned char *form_declared;
-        if (initial->form != form_index ||
-            initial->form_item_slot >=
-                program->scopes[form->scope].schema.slot_count)
+    /* All form-item initializers observe the same document order as SELECT. */
+    for (item_offset = 0u; item_offset < form->item_count; ++item_offset) {
+        const vxml_cmeta_form_item_row *item =
+            &program->form_items[form->first_item + item_offset];
+        size_t slot;
+        size_t expression = VXML_CMETA_NO_INDEX;
+        size_t owner_form;
+        size_t scopes[3] = {form->scope, program->document_scope, 0u};
+        size_t scope_count = 2u;
+        size_t result_slot = VXML_CMETA_NO_INDEX;
+        switch (item->kind) {
+        case VXML_CMETA_FORM_ITEM_FIELD:
+        case VXML_CMETA_FORM_ITEM_SUBDIALOG:
+            /* These are application-root values, initialized by the owner. */
+            continue;
+        case VXML_CMETA_FORM_ITEM_INITIAL: {
+            if (item->index >= program->initial_count)
+                return VXML_INVALID_STRUCTURE;
+            const vxml_cmeta_initial_row *initial = &program->initials[item->index];
+            owner_form = initial->form;
+            slot = initial->form_item_slot;
+            expression = initial->initial_expression;
+            break;
+        }
+        case VXML_CMETA_FORM_ITEM_RECORD: {
+            if (item->index >= program->record_count)
+                return VXML_INVALID_STRUCTURE;
+            const vxml_cmeta_record_row *record = &program->records[item->index];
+            owner_form = record->form;
+            slot = record->form_item_slot;
+            break;
+        }
+        case VXML_CMETA_FORM_ITEM_TRANSFER: {
+            if (item->index >= program->transfer_count)
+                return VXML_INVALID_STRUCTURE;
+            const vxml_cmeta_transfer_row *transfer = &program->transfers[item->index];
+            owner_form = transfer->form;
+            slot = transfer->form_item_slot;
+            result_slot = transfer->result_slot;
+            if (result_slot >= program->scopes[form->scope].schema.slot_count)
+                return VXML_INVALID_STRUCTURE;
+            break;
+        }
+        case VXML_CMETA_FORM_ITEM_BLOCK: {
+            if (item->index >= program->block_count)
+                return VXML_INVALID_STRUCTURE;
+            const vxml_cmeta_block_row *block = &program->blocks[item->index];
+            owner_form = block->form;
+            slot = block->form_item_slot;
+            expression = block->initial_expression;
+            if (block->scope >= program->scope_count)
+                return VXML_INVALID_STRUCTURE;
+            scopes[0] = block->scope;
+            scopes[1] = form->scope;
+            scopes[2] = program->document_scope;
+            scope_count = 3u;
+            break;
+        }
+        default:
             return VXML_INVALID_STRUCTURE;
-        form_declared = session_declared(
-            session, program, true, form->scope);
+        }
+        if (owner_form != form_index ||
+            slot >= program->scopes[form->scope].schema.slot_count)
+            return VXML_INVALID_STRUCTURE;
+        unsigned char *form_declared =
+            session_declared(session, program, true, form->scope);
         if (form_declared == NULL) return VXML_INVALID_STRUCTURE;
-        form_declared[initial->form_item_slot] = 1u;
-        if (initial->initial_expression != VXML_CMETA_NO_INDEX) {
+        form_declared[slot] = 1u;
+        if (result_slot != VXML_CMETA_NO_INDEX)
+            form_declared[result_slot] = 1u;
+        if (expression != VXML_CMETA_NO_INDEX) {
             vxml_cmeta_value_view value;
             status = evaluate_expression(
-                session, program, true,
-                initial->initial_expression,
-                form_scopes, 2u, &value);
+                session, program, true, expression,
+                scopes, scope_count, &value);
             if (status != VXML_OK) return status;
             status = assign_scope_slot(
-                session, program, true, form->scope,
-                initial->form_item_slot, &value);
-            if (status != VXML_OK) return status;
-        }
-    }
-
-    if (!range_valid(
-            form->first_record, form->record_count,
-            program->record_count) ||
-        (form->record_count != 0u && program->records == NULL))
-        return VXML_INVALID_STRUCTURE;
-    {
-        size_t record_offset;
-        for (record_offset = 0u;
-             record_offset < form->record_count;
-             ++record_offset) {
-            const vxml_cmeta_record_row *record =
-                &program->records[
-                    form->first_record + record_offset];
-            unsigned char *form_declared;
-            if (record->form != form_index ||
-                record->form_item_slot >=
-                    program->scopes[form->scope].schema.slot_count)
-                return VXML_INVALID_STRUCTURE;
-            form_declared = session_declared(
-                session, program, true, form->scope);
-            if (form_declared == NULL)
-                return VXML_INVALID_STRUCTURE;
-            form_declared[record->form_item_slot] = 1u;
-        }
-    }
-
-    if (!range_valid(
-            form->first_transfer, form->transfer_count,
-            program->transfer_count) ||
-        (form->transfer_count != 0u && program->transfers == NULL))
-        return VXML_INVALID_STRUCTURE;
-    {
-        size_t transfer_offset;
-        for (transfer_offset = 0u;
-             transfer_offset < form->transfer_count;
-             ++transfer_offset) {
-            const vxml_cmeta_transfer_row *transfer =
-                &program->transfers[
-                    form->first_transfer + transfer_offset];
-            unsigned char *form_declared;
-            if (transfer->form != form_index ||
-                transfer->form_item_slot >=
-                    program->scopes[form->scope].schema.slot_count ||
-                transfer->result_slot >=
-                    program->scopes[form->scope].schema.slot_count)
-                return VXML_INVALID_STRUCTURE;
-            form_declared = session_declared(
-                session, program, true, form->scope);
-            if (form_declared == NULL)
-                return VXML_INVALID_STRUCTURE;
-            form_declared[transfer->form_item_slot] = 1u;
-            form_declared[transfer->result_slot] = 1u;
-        }
-    }
-
-    for (block_offset = 0u; block_offset < form->block_count; ++block_offset) {
-        const size_t block_index = form->first_block + block_offset;
-        const vxml_cmeta_block_row *block = &program->blocks[block_index];
-        const size_t block_scopes[3] = {
-            block->scope, form->scope, program->document_scope};
-        unsigned char *form_declared;
-        if (block->form != form_index ||
-            block->scope >= program->scope_count ||
-            block->form_item_slot >=
-                program->scopes[form->scope].schema.slot_count)
-            return VXML_INVALID_STRUCTURE;
-        form_declared = session_declared(
-            session, program, true, form->scope);
-        if (form_declared == NULL) return VXML_INVALID_STRUCTURE;
-        form_declared[block->form_item_slot] = 1u;
-        if (block->initial_expression != VXML_CMETA_NO_INDEX) {
-            vxml_cmeta_value_view value;
-            status = evaluate_expression(
-                session, program, true, block->initial_expression,
-                block_scopes, 3u, &value);
-            if (status != VXML_OK) return status;
-            status = assign_scope_slot(
-                session, program, true, form->scope,
-                block->form_item_slot, &value);
+                session, program, true, form->scope, slot, &value);
             if (status != VXML_OK) return status;
         }
     }
@@ -5681,7 +5646,7 @@ static bool form_has_bound_input(
     return false;
 }
 
-static vxml_status select_directed_item_pass(
+static vxml_status select_form_item_pass(
     vxml_session_impl *session,
     const vxml_cmeta_program_data *program,
     vxml_cmeta_session_data *profile,
@@ -5723,7 +5688,32 @@ static vxml_status select_directed_item_pass(
             &program->form_items[form->first_item + item_offset];
         bool eligible = true;
 
-        if (item->kind == VXML_CMETA_FORM_ITEM_FIELD) {
+        if (item->kind == VXML_CMETA_FORM_ITEM_BLOCK) {
+            if (item->index >= program->block_count ||
+                program->blocks == NULL)
+                return VXML_INVALID_STRUCTURE;
+            const vxml_cmeta_block_row *block = &program->blocks[item->index];
+            if (block->form != form_index ||
+                item->index < form->first_block ||
+                item->index - form->first_block >= form->block_count ||
+                block->scope >= program->scope_count ||
+                block->form_item_slot >= program->scopes[form->scope].schema.slot_count ||
+                form_scope->view.bound == NULL)
+                return VXML_INVALID_STRUCTURE;
+            if (form_scope->view.bound[block->form_item_slot] != 0u)
+                continue;
+            if (block->condition != VXML_CMETA_NO_INDEX) {
+                const size_t scopes[3] = {
+                    block->scope, form->scope, program->document_scope};
+                status = evaluate_condition(
+                    profile, program, staged, block->condition,
+                    scopes, 3u, &eligible);
+                if (status != VXML_OK) return status;
+            }
+            if (!eligible) continue;
+            profile->active_block = item->index;
+            return VXML_OK;
+        } else if (item->kind == VXML_CMETA_FORM_ITEM_FIELD) {
             const vxml_cmeta_field_row *field;
             if (item->index >= program->field_count ||
                 program->fields == NULL)
@@ -5915,38 +5905,108 @@ exhausted:
     return VXML_OK;
 }
 
-/* Selection owns a complete native transaction before any provider admission.
- * A retry after catch starts from that handler's committed state. */
-static vxml_status select_directed_item(
+static vxml_status select_menu(
+    vxml_session_impl *session,
+    const vxml_cmeta_program_data *program,
+    vxml_cmeta_session_data *profile,
+    const vxml_cmeta_form_row *form,
+    size_t form_index);
+
+/* One source-ordered FIA for every form item. A writable SELECT pass and
+ * its selected block share a transaction; input admission happens later. */
+static vxml_status continue_form_selection(
     vxml_session_impl *session,
     const vxml_cmeta_program_data *program,
     vxml_cmeta_session_data *profile,
     const vxml_cmeta_form_row *form,
     size_t form_index) {
+    if (form->menu != VXML_CMETA_NO_INDEX)
+        return select_menu(session, program, profile, form, form_index);
+    const bool writable = program->expression_backend.evaluate != NULL;
     settle_prompt_media(profile, program);
-    if (program->expression_backend.evaluate == NULL) {
-        const vxml_status status = select_directed_item_pass(
-            session, program, profile, form, form_index, false);
-        return status == VXML_OK ? status : session_fail(session, status);
-    }
     for (;;) {
-        if (!consume_step(profile))
-            return session_fail(session, VXML_LIMIT_EXCEEDED);
-        if (!transaction_begin(profile, program))
-            return session_fail(session, VXML_ALLOCATION_FAILED);
-        profile->backend_failure_event = (vxml_cmeta_name_view){0};
-        vxml_status status = select_directed_item_pass(
-            session, program, profile, form, form_index, true);
-        if (status == VXML_OK) {
-            transaction_commit(profile, program);
+        if (writable) {
+            if (!consume_step(profile))
+                return session_fail(session, VXML_LIMIT_EXCEEDED);
+            if (!transaction_begin(profile, program))
+                return session_fail(session, VXML_ALLOCATION_FAILED);
+            profile->backend_failure_event = (vxml_cmeta_name_view){0};
+        }
+        vxml_status status = select_form_item_pass(
+            session, program, profile, form, form_index, writable);
+        if (status != VXML_OK) {
+            if (!writable) return session_fail(session, status);
+            transaction_reset(profile, program);
+            profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
+            profile->backend_failure_owner = form_index;
+            status = recover_backend_failure(session, status);
+            if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
+                return status;
+            continue;
+        }
+        if (profile->active_block == VXML_CMETA_NO_INDEX) {
+            if (writable) transaction_commit(profile, program);
             return VXML_OK;
         }
-        transaction_reset(profile, program);
-        profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
-        profile->backend_failure_owner = form_index;
-        status = recover_backend_failure(session, status);
-        if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
-            return status;
+
+        const vxml_cmeta_block_row *selected =
+            &program->blocks[profile->active_block];
+        if (!writable && !consume_step(profile))
+            return session_fail(session, VXML_LIMIT_EXCEEDED);
+        status = exit_snapshot_prepare_range(
+            &profile->pending_exit, program,
+            selected->first_action, selected->action_end);
+        if (status != VXML_OK) {
+            if (writable) transaction_reset(profile, program);
+            return session_fail(session, status);
+        }
+        terminal_pending_reset(profile);
+        if (!writable && !transaction_begin(profile, program)) {
+            exit_snapshot_destroy(&profile->pending_exit);
+            return session_fail(session, VXML_ALLOCATION_FAILED);
+        }
+        const bool completed = true;
+        if (!cmeta_scope_view_assign(
+                &profile->staged_scopes[form->scope].view,
+                selected->form_item_slot, &completed)) {
+            transaction_reset(profile, program);
+            exit_snapshot_destroy(&profile->pending_exit);
+            return session_fail(session, VXML_ALLOCATION_FAILED);
+        }
+        status = execute_actions(profile, program, form, selected);
+        if (status != VXML_OK) {
+            transaction_reset(profile, program);
+            exit_snapshot_destroy(&profile->pending_exit);
+            if (profile->backend_failure_event.data != NULL) {
+                /* Preserve the consumed block guard; an explicit clear in
+                   the catch permits a retry without replaying other work. */
+                if (!cmeta_scope_view_assign(
+                        &profile->committed_scopes[form->scope].view,
+                        selected->form_item_slot, &completed))
+                    return session_fail(session, VXML_ALLOCATION_FAILED);
+                profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
+                profile->backend_failure_owner = form_index;
+            }
+            status = recover_backend_failure(session, status);
+            if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
+                return status;
+            continue;
+        }
+        transaction_commit(profile, program);
+        if (profile->submit_requested ||
+            profile->pending_navigation_uri != NULL) {
+            status = publish_pending_control(session, profile);
+            exit_snapshot_destroy(&profile->pending_exit);
+            return status != VXML_OK
+                ? session_fail(session, status) : VXML_OK;
+        }
+        if (profile->exit_requested) {
+            terminal_publish(session, profile);
+            session->state = VXML_SESSION_EXITED;
+            session->error = VXML_OK;
+            return VXML_OK;
+        }
+        exit_snapshot_destroy(&profile->pending_exit);
     }
 }
 
@@ -6221,136 +6281,6 @@ static vxml_status import_child_entry_parameters(
     return VXML_OK;
 }
 
-/* Select the next eligible item using already initialized committed scopes.
- * Entry and final-processing continuation share this execution path. */
-static vxml_status continue_form_selection(
-    vxml_session_impl *session,
-    const vxml_cmeta_program_data *program,
-    vxml_cmeta_session_data *profile,
-    const vxml_cmeta_form_row *form,
-    size_t form_index) {
-    size_t block_offset;
-    vxml_status status;
-    if (form->item_count != 0u)
-        return select_directed_item(
-            session, program, profile, form, form_index);
-    if (form->menu != VXML_CMETA_NO_INDEX)
-        return select_menu(
-            session, program, profile, form, form_index);
-    for (;;) {
-        const bool writable = program->expression_backend.evaluate != NULL;
-        const vxml_cmeta_block_row *selected = NULL;
-        profile->active_block = VXML_CMETA_NO_INDEX;
-        if (writable) {
-            if (!consume_step(profile))
-                return session_fail(session, VXML_LIMIT_EXCEEDED);
-            if (!transaction_begin(profile, program))
-                return session_fail(session, VXML_ALLOCATION_FAILED);
-        }
-        status = VXML_OK;
-        for (block_offset = 0u; block_offset < form->block_count;
-             ++block_offset) {
-            const vxml_cmeta_block_row *block =
-                &program->blocks[form->first_block + block_offset];
-            const cmeta_scope_storage *form_scope = writable
-                ? profile->staged_scopes : profile->committed_scopes;
-            if (form_scope[form->scope]
-                    .view.bound[block->form_item_slot] == 0u) {
-                if (block->condition != VXML_CMETA_NO_INDEX) {
-                    const size_t scopes[3] = {
-                        block->scope, form->scope,
-                        program->document_scope};
-                    bool eligible;
-                    status = evaluate_condition(
-                        profile, program, writable, block->condition,
-                        scopes, 3u, &eligible);
-                    if (status != VXML_OK) break;
-                    if (!eligible) continue;
-                }
-                selected = block;
-                break;
-            }
-        }
-        if (status != VXML_OK) {
-            if (!writable) return session_fail(session, status);
-            transaction_reset(profile, program);
-            profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
-            profile->backend_failure_owner = form_index;
-            status = recover_backend_failure(session, status);
-            if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
-                return status;
-            continue;
-        }
-        if (selected == NULL) {
-            if (writable) transaction_commit(profile, program);
-            session->state = VXML_SESSION_EXITED;
-            session->error = VXML_OK;
-            return VXML_OK;
-        }
-        profile->active_block = (size_t)(selected - program->blocks);
-        if (!writable && !consume_step(profile))
-            return session_fail(session, VXML_LIMIT_EXCEEDED);
-        status = exit_snapshot_prepare_range(
-            &profile->pending_exit, program,
-            selected->first_action, selected->action_end);
-        if (status != VXML_OK) {
-            if (writable) transaction_reset(profile, program);
-            return session_fail(session, status);
-        }
-        terminal_pending_reset(profile);
-        if (!writable && !transaction_begin(profile, program)) {
-            exit_snapshot_destroy(&profile->pending_exit);
-            return session_fail(session, VXML_ALLOCATION_FAILED);
-        }
-        {
-            const bool completed = true;
-            if (!cmeta_scope_view_assign(
-                    &profile->staged_scopes[form->scope].view,
-                    selected->form_item_slot, &completed)) {
-                transaction_reset(profile, program);
-                exit_snapshot_destroy(&profile->pending_exit);
-                return session_fail(session, VXML_ALLOCATION_FAILED);
-            }
-            status = execute_actions(
-                profile, program, form, selected);
-            if (status != VXML_OK) {
-                transaction_reset(profile, program);
-                exit_snapshot_destroy(&profile->pending_exit);
-                if (profile->backend_failure_event.data != NULL) {
-                    /* The failed iteration consumed the block. Roll back action
-                     * values, but let a catch explicitly clear this guard to retry. */
-                    if (!cmeta_scope_view_assign(
-                            &profile->committed_scopes[form->scope].view,
-                            selected->form_item_slot, &completed))
-                        return session_fail(session, VXML_ALLOCATION_FAILED);
-                    profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
-                    profile->backend_failure_owner = form_index;
-                }
-                status = recover_backend_failure(session, status);
-                if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
-                    return status;
-                continue;
-            }
-        }
-        transaction_commit(profile, program);
-        if (profile->submit_requested ||
-            profile->pending_navigation_uri != NULL) {
-            status = publish_pending_control(
-                session, profile);
-            exit_snapshot_destroy(&profile->pending_exit);
-            return status != VXML_OK
-                ? session_fail(session, status) : VXML_OK;
-        }
-        if (profile->exit_requested) {
-            terminal_publish(session, profile);
-            session->state = VXML_SESSION_EXITED;
-            session->error = VXML_OK;
-            return VXML_OK;
-        }
-        exit_snapshot_destroy(&profile->pending_exit);
-    }
-}
-
 static vxml_status cmeta_session_start_profile_at_entry(
     vxml_session_impl *session, size_t form_index,
     const vxml_cmeta_child_entry_v1 *entry) {
@@ -6396,10 +6326,14 @@ static vxml_status cmeta_session_start_profile_at_entry(
         form->field_count + form->initial_count +
             form->subdialog_count + form->record_count >
             SIZE_MAX - form->transfer_count ||
+        form->field_count + form->initial_count +
+            form->subdialog_count + form->record_count +
+            form->transfer_count > SIZE_MAX - form->block_count ||
         (form->item_count !=
              form->field_count + form->initial_count +
              form->subdialog_count + form->record_count +
-             form->transfer_count) ||
+             form->transfer_count + form->block_count) ||
+        (form->item_count != 0u && program->form_items == NULL) ||
         ((form->field_count != 0u || form->initial_count != 0u ||
           form->subdialog_count != 0u || form->record_count != 0u ||
           form->transfer_count != 0u) &&
@@ -6408,8 +6342,6 @@ static vxml_status cmeta_session_start_profile_at_entry(
           (form->subdialog_count != 0u && program->subdialogs == NULL) ||
           (form->record_count != 0u && program->records == NULL) ||
           (form->transfer_count != 0u && program->transfers == NULL) ||
-          program->form_items == NULL ||
-          form->block_count != 0u ||
           form->menu != VXML_CMETA_NO_INDEX)) ||
         (form->block_count != 0u &&
          (program->blocks == NULL ||
@@ -10462,7 +10394,7 @@ vxml_status vxml_session_cmeta_collect_run_ready(
             return VXML_OK;
         }
 
-        return select_directed_item(
+        return continue_form_selection(
             impl, program, profile, form, profile->active_form);
 
 invalid_ready:
@@ -10938,7 +10870,7 @@ static vxml_status recover_backend_process(vxml_session_impl *impl, vxml_status 
     const vxml_cmeta_program_data *program = impl->program->profile_data;
     if (profile->active_form >= program->form_count)
         return session_fail(impl, VXML_INVALID_STRUCTURE);
-    return select_directed_item(impl, program, profile,
+    return continue_form_selection(impl, program, profile,
         &program->forms[profile->active_form], profile->active_form);
 }
 
@@ -11302,7 +11234,7 @@ vxml_status vxml_session_cmeta_record_run_ready(
             return status;
         if (impl->state != VXML_SESSION_RUNNING)
             return VXML_OK;
-        return select_directed_item(
+        return continue_form_selection(
             impl, program, profile, form, profile->active_form);
     }
 
@@ -11417,7 +11349,7 @@ vxml_status vxml_session_cmeta_record_run_ready(
         impl->error = VXML_OK;
         return VXML_OK;
     }
-    return select_directed_item(
+    return continue_form_selection(
         impl, program, profile, form, profile->active_form);
 }
 
@@ -11721,7 +11653,7 @@ vxml_status vxml_session_cmeta_transfer_run_ready(
         return VXML_OK;
     }
 
-    return select_directed_item(
+    return continue_form_selection(
         impl, program, profile, form,
         profile->active_form);
 }
@@ -11826,7 +11758,7 @@ vxml_status vxml_session_cmeta_subdialog_run_ready(
             profile->active_subdialog = VXML_CMETA_NO_INDEX;
             return VXML_OK;
         }
-        return select_directed_item(
+        return continue_form_selection(
             impl, program, profile, form, profile->active_form);
     }
 
@@ -11883,7 +11815,7 @@ vxml_status vxml_session_cmeta_subdialog_run_ready(
             impl->error = VXML_OK;
             return VXML_OK;
         }
-        return select_directed_item(
+        return continue_form_selection(
             impl, program, profile, form, profile->active_form);
     }
 
