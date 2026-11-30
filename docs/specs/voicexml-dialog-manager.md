@@ -308,7 +308,8 @@ pair. No additional dependency or separate executor is introduced.
   connection ID, and start.
 - normal `dialogterminate`: quiesce the producers and dispatch hangup.
   A successful exited Session retains its committed terminal result until
-  `dialog.exit` is accepted; a non-exited or failed runtime is settled before
+  `dialog.exit` is accepted; a failed runtime is settled, and successful
+  non-interactive navigation/submit continuations are processed before
   publication. An already-selected pending terminal event keeps its original status,
   reason and result when termination arrives before delivery.
 
@@ -369,7 +370,16 @@ Session and selected event, with no repeat progress or provider effects.
 After acceptance the row waits without scheduling the Session; an ignored
 request remains retained until explicit termination or manager close.
 Normal termination injects `connection.disconnect.hangup` into the retained
-scoped event handler and publishes its resulting `dialog.exit` values.
+scoped event handler and publishes its eventual `dialog.exit` values.
+The manager retains a final-processing flag across document replacement.
+The existing handoff loop executes a handler's goto, submit and enabled
+external-script handoffs with their existing budgets. A successor Session
+inherits the flag before start; native FIA selection exits successfully
+before entering a waiting input item (including menu, initial, field,
+record, transfer, or provider-driven subdialog). The manager does not
+schedule interactive provider progress during final processing.
+Navigation/submit fetchaudio is not played in this state. FULL on the
+final event retains its snapshot without redoing any business operation.
 Immediate termination bypasses the handler. A discarded termination ticket
 restores the waiting state. A committed termination may supersede a pending,
 unaccepted disconnect notification, but never a previously selected terminal
@@ -383,8 +393,12 @@ and QuickJS can select actual CCXML transitions from these values.
 Normal termination replaces the request snapshot with the hangup result
 rather than publishing the original data as an exit. Child global disconnect
 propagates its data through the existing subdialog completion mailbox.
-Detach/resume, unrestricted final processing and media bridge lifecycle
-remain outside this bounded slice.
+This is the bounded transitioning path of VoiceXML 2.0 §1.5.4: a handler
+that returns RUNNING without a published handoff or terminal result ends
+with an empty exit; no interrupted FIA is resumed. A script handoff with
+no configured executor fails explicitly. Detach/resume, unrestricted
+final-processing continuation, media-producing document data fetches, and
+actual media bridge lifecycle remain outside this slice.
 
 ## Backpressure and limits
 

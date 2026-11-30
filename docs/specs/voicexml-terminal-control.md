@@ -36,4 +36,7 @@ in CCXML 1.0 section 7.3.4. A child global disconnect carries the same
 named entries through its existing bounded completion mailbox. On
 hangup the retained request view is invalidated; a new exit can publish
 different values. The request values never become an implicit exit result.
-Detach/resume and full VoiceXML final-processing remain separate work.
+Normal termination can now follow the existing bounded navigation and
+submit-response chain and deliver its final result without admitting new
+interactive waiting operations. Detach/resume and unrestricted VoiceXML
+final-processing remain separate work.

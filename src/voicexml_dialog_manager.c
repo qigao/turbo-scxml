@@ -65,6 +65,8 @@ typedef struct vxml_dialog_row {
     vxml_dialog_ticket_kind ticket_kind;
     bool ticket_live;
     bool terminate_immediate;
+    /* Persists across replacement documents and submit-response Sessions. */
+    bool final_processing;
 
     char *dialog_id;
     size_t dialog_id_size;
@@ -711,8 +713,10 @@ static vxml_dialog_manager_status queue_event(
         return VXML_DIALOG_MANAGER_INVALID_ARGUMENT;
     /* Handoffs can fail both during initial startup and after startup.
        The already-published dialog.started boundary determines the event. */
-    row->event_kind = kind == VXML_DIALOG_EVENT_ERROR_START && row->started
-        ? VXML_DIALOG_EVENT_ERROR_RUNTIME : kind;
+    row->event_kind = kind == VXML_DIALOG_EVENT_ERROR_START
+        ? (row->final_processing ? VXML_DIALOG_EVENT_EXIT
+            : row->started ? VXML_DIALOG_EVENT_ERROR_RUNTIME : kind)
+        : kind;
     row->voice_status = voice_status;
     row->state = VXML_DIALOG_ROW_EVENT_PENDING;
     return VXML_DIALOG_MANAGER_OK;
@@ -722,7 +726,8 @@ static vxml_dialog_manager_status queue_event(
    A disconnect is an owner-mediated request, never an implicit telephony call. */
 static vxml_dialog_manager_status queue_session_terminal(vxml_dialog_row *row) {
     const vxml_session_impl *session = row->session.impl;
-    if (session->terminal_kind == VXML_CMETA_TERMINAL_DISCONNECT) {
+    if (!row->final_processing &&
+        session->terminal_kind == VXML_CMETA_TERMINAL_DISCONNECT) {
         row_quiesce_session(row);
         return queue_event(row, VXML_DIALOG_EVENT_DISCONNECT, VXML_OK);
     }
@@ -932,6 +937,7 @@ static vxml_status start_current_session(
         return status;
     row->session_live = true;
     row->session_quiesced = false;
+    ((vxml_session_impl *)row->session.impl)->final_processing = row->final_processing;
     status = vxml_session_bind_document(&row->session, impl->document_store,
         row->current_document_uri, row->current_document_uri_size);
     if (status != VXML_OK) return status;
@@ -1045,7 +1051,7 @@ static vxml_dialog_manager_status follow_one_submit(
             row, VXML_DIALOG_EVENT_ERROR_START,
             store_failure_voice_status(store_status, NULL));
 
-    if (submit.fetchaudio_uri_size != 0u) {
+    if (!row->final_processing && submit.fetchaudio_uri_size != 0u) {
         vxml_resolved_uri_v1 audio_resolved = {
             .abi_version = 1u,
             .struct_size = sizeof(vxml_resolved_uri_v1),
@@ -1365,7 +1371,7 @@ static vxml_dialog_manager_status follow_session_handoffs(
 
         vxml_document_fetch_policy_v1 policy =
             VXML_DOCUMENT_FETCH_POLICY_V1_INIT;
-        if (navigation.fetchaudio_uri_size != 0u) {
+        if (!row->final_processing && navigation.fetchaudio_uri_size != 0u) {
             vxml_resolved_uri_v1 fetchaudio_resolved = {
                 .abi_version = 1u,
                 .struct_size = sizeof(vxml_resolved_uri_v1),
@@ -1454,6 +1460,20 @@ static vxml_dialog_manager_status follow_session_handoffs(
                 voice_status);
             return VXML_DIALOG_MANAGER_OK;
         }
+    }
+    if (row->final_processing) {
+        const vxml_session_state state = vxml_session_get_state(&row->session);
+        if (state == VXML_SESSION_EXITED)
+            return queue_session_terminal(row);
+        if (state == VXML_SESSION_SCRIPTING)
+            return queue_event(row, VXML_DIALOG_EVENT_EXIT, VXML_UNSUPPORTED_FEATURE);
+        if (state == VXML_SESSION_RUNNING) {
+            /* The bounded profile has exhausted its synchronous transitioning
+               work. Do not schedule interactive provider progress. */
+            row_destroy_runtime(row);
+            return queue_event(row, VXML_DIALOG_EVENT_EXIT, VXML_OK);
+        }
+        return queue_event(row, VXML_DIALOG_EVENT_EXIT, VXML_INVALID_STATE);
     }
     if (!row->started)
         return queue_event(row, VXML_DIALOG_EVENT_STARTED, VXML_OK);
@@ -1551,15 +1571,18 @@ static vxml_dialog_manager_status progress_row(
             break;
         }
         row_quiesce_session(row);
+        row->final_processing = true;
+        if (row->session_live)
+            ((vxml_session_impl *)row->session.impl)->final_processing = true;
         const vxml_status voice_status =
             raise_normal_termination_event(row);
-        /* Retain a successful terminal Session until the sink accepts its
-           result. Otherwise settle the runtime immediately as before. */
-        if (voice_status != VXML_OK || !row->session_live ||
-            vxml_session_get_state(&row->session) != VXML_SESSION_EXITED)
+        if (voice_status != VXML_OK || !row->session_live) {
             row_destroy_runtime(row);
-        (void)queue_event(
-            row, VXML_DIALOG_EVENT_EXIT, voice_status);
+            (void)queue_event(row, VXML_DIALOG_EVENT_EXIT, voice_status);
+            break;
+        }
+        status = follow_session_handoffs(row);
+        if (status != VXML_DIALOG_MANAGER_OK) return status;
         break;
     }
 
