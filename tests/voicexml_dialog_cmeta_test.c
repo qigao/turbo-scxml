@@ -1040,11 +1040,19 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].barriers, (size_t)1u);
         check_equal(probe.collect[0].cancels, (size_t)1u);
     }
-    it("consumes startup disconnect data in native CCXML before explicit normal termination") {
+    for (size_t waiting = 0u; waiting < 2u; ++waiting) {
+    it("consumes startup disconnect and completes final navigation (%s)",
+        waiting != 0u ? "waiting boundary" : "exit result") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><block><assign name='value' expr='17'/>"
             "<disconnect namelist='value'/></block>"
-            "<catch event='connection.disconnect.hangup'><exit expr='23'/></catch></form></vxml>";
+            "<catch event='connection.disconnect.hangup'><goto next='next.vxml'/></catch></form></vxml>";
+        probe.next_source = waiting != 0u
+            ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
+              "<filled><exit expr='99'/></filled></field></form></vxml>"
+            : "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><block><exit expr='23'/></block></form></vxml>";
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
         const ccxml_string_view id = start_dialog(&probe);
         probe.full = true;
@@ -1119,13 +1127,29 @@ spec("DialogManager asynchronous CMeta ownership") {
             vxml_dialog_manager_ccxml_user(&probe.manager), &request, &ticket, NULL),
             SCXML_ADAPTER_ACCEPTED);
         ticket.commit(ticket.user);
+        probe.full = true;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.inits, (size_t)2u);
+        check_equal(probe.opens, (size_t)2u);
+        check_equal(probe.collect[0].barriers, (size_t)1u);
+        check_equal(probe.collect[1].progress_calls, (size_t)0u);
+        check_equal(probe.collect[1].commits, (size_t)0u);
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.opens, (size_t)2u);
+        probe.full = false;
         tick(&probe);
         check_equal(probe.event_count, (size_t)3u);
         check_equal(probe.events[2], "dialog.exit");
         check_equal(probe.statuses[2], VXML_OK);
-        check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_EXPRESSION);
-        check_equal(probe.last_exit_value, (int64_t)23);
+        check_equal(probe.last_exit_kind, waiting != 0u
+            ? VXML_CMETA_EXIT_EMPTY : VXML_CMETA_EXIT_EXPRESSION);
+        if (waiting == 0u) check_equal(probe.last_exit_value, (int64_t)23);
         check_equal(probe.collect[0].barriers, (size_t)1u);
+        check_equal(probe.collect[1].barriers, (size_t)1u);
+        check_equal(probe.collect[1].commits, (size_t)0u);
+    }
     }
     it("replaces an asynchronously navigating Session and publishes started only once") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
@@ -1279,12 +1303,19 @@ spec("DialogManager asynchronous CMeta ownership") {
         check_equal(probe.collect[0].cancels, (size_t)1u);
         check_equal(probe.script_closes, (size_t)1u);
     }
-    it("uses the submit response effective URI for subsequent external scripts") {
+    for (size_t final_processing = 0u; final_processing < 2u; ++final_processing) {
+    it("uses submit response URI for scripts (%s)", final_processing != 0u ? "hangup" : "normal") {
         probe.script = "value = 12;";
-        probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
-            "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
-            "<filled><submit next='submit' method='post' namelist='value'/></filled>"
-            "</field></form></vxml>";
+        probe.source = final_processing != 0u
+            ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
+              "<filled><disconnect namelist='value'/></filled></field>"
+              "<catch event='connection.disconnect.hangup'>"
+              "<submit next='submit' method='post' namelist='value'/></catch></form></vxml>"
+            : "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
+              "<filled><submit next='submit' method='post' namelist='value'/></filled>"
+              "</field></form></vxml>";
         probe.next_source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<script src='scripts/response.js'/><form><block><exit expr='value'/></block></form></vxml>";
         vxml_dialog_manager_config_v4 submit = vxml_dialog_manager_default_config_v4();
@@ -1299,16 +1330,43 @@ spec("DialogManager asynchronous CMeta ownership") {
         submit.submit = &submit_adapter;
         submit.submit_user = &probe;
         check_equal(vxml_dialog_manager_init_v4(&probe.manager, &submit), VXML_DIALOG_MANAGER_OK);
-        start_dialog(&probe); tick(&probe); tick(&probe);
+        const ccxml_string_view id = start_dialog(&probe);
+        tick(&probe); tick(&probe);
         complete(&probe.collect[0], 7); tick(&probe);
-        check_equal(probe.event_count, (size_t)2u);
-        check_equal(probe.statuses[1], VXML_OK);
+        if (final_processing != 0u) {
+            check_equal(probe.event_count, (size_t)2u);
+            check_equal(probe.events[1], "dialog.disconnect");
+            check_equal(probe.submit_opens, (size_t)0u);
+            const ccxml_dialog_terminate_request request = {
+                .dialog_id = id.data, .dialog_id_size = id.size};
+            cflow_statechart_effect_ticket ticket = {0};
+            check_equal(vxml_dialog_manager_ccxml_adapter()->prepare_dialog_terminate(
+                vxml_dialog_manager_ccxml_user(&probe.manager), &request, &ticket, NULL), SCXML_ADAPTER_ACCEPTED);
+            ticket.commit(ticket.user);
+            probe.full = true;
+            size_t processed = 0u;
+            check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+                VXML_DIALOG_MANAGER_EVENT_FULL);
+            check_equal(probe.submit_opens, (size_t)1u);
+            check_equal(probe.script_opens, (size_t)1u);
+            check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+                VXML_DIALOG_MANAGER_EVENT_FULL);
+            probe.full = false;
+            tick(&probe);
+        }
+        const size_t last = final_processing != 0u ? 2u : 1u;
+        check_equal(probe.event_count, last + 1u);
+        check_equal(probe.statuses[last], VXML_OK);
         check_equal(probe.inits, (size_t)2u);
         check_equal(probe.submit_opens, (size_t)1u);
         check_equal(probe.submit_closes, (size_t)1u);
         check_equal(probe.script_opens, (size_t)1u);
         check_equal(probe.script_uri, "https://voice.example/replies/scripts/response.js");
-        check_equal(probe.events[1], "dialog.exit");
+        check_equal(probe.events[last], "dialog.exit");
+        check_equal(probe.last_exit_value, (int64_t)12);
+        check_equal(probe.collect[1].progress_calls, (size_t)0u);
+        check_equal(probe.collect[1].commits, (size_t)0u);
+    }
     }
 #endif
 }

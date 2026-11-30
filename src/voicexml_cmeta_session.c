@@ -5793,6 +5793,7 @@ static vxml_status select_directed_item_pass(
                     return status;
             }
             if (!eligible) continue;
+            if (session->final_processing) goto exhausted;
             profile->active_field = item->index;
         } else if (item->kind == VXML_CMETA_FORM_ITEM_INITIAL) {
             const vxml_cmeta_initial_row *initial;
@@ -5823,6 +5824,7 @@ static vxml_status select_directed_item_pass(
                     program, profile, form, staged);
             }
             if (!eligible) continue;
+            if (session->final_processing) goto exhausted;
             if (form->grammar_type == NULL ||
                 form->grammar_type_size == 0u ||
                 ((form->grammar_src == NULL ||
@@ -5863,6 +5865,7 @@ static vxml_status select_directed_item_pass(
                     return status;
             }
             if (!eligible) continue;
+            if (session->final_processing) goto exhausted;
             profile->active_subdialog = item->index;
             ++profile->subdialog_generation;
             if (profile->subdialog_generation == 0u)
@@ -5895,6 +5898,7 @@ static vxml_status select_directed_item_pass(
                     return status;
             }
             if (!eligible) continue;
+            if (session->final_processing) goto exhausted;
             profile->active_record = item->index;
             ++profile->record_generation;
             if (profile->record_generation == 0u)
@@ -5931,6 +5935,7 @@ static vxml_status select_directed_item_pass(
                     return status;
             }
             if (!eligible) continue;
+            if (session->final_processing) goto exhausted;
             profile->active_transfer = item->index;
             ++profile->transfer_generation;
             if (profile->transfer_generation == UINT64_C(0))
@@ -5947,6 +5952,7 @@ static vxml_status select_directed_item_pass(
         return VXML_OK;
     }
 
+exhausted:
     session->state = VXML_SESSION_EXITED;
     session->error = VXML_OK;
     return VXML_OK;
@@ -6012,8 +6018,14 @@ static vxml_status select_menu(
     profile->active_subdialog = VXML_CMETA_NO_INDEX;
     profile->active_record = VXML_CMETA_NO_INDEX;
     profile->active_transfer = VXML_CMETA_NO_INDEX;
-    profile->active_menu = form->menu;
     profile->active_block = VXML_CMETA_NO_INDEX;
+    if (session->final_processing) {
+        profile->active_menu = VXML_CMETA_NO_INDEX;
+        session->state = VXML_SESSION_EXITED;
+        session->error = VXML_OK;
+        return VXML_OK;
+    }
+    profile->active_menu = form->menu;
     ++profile->collect_generation;
     if (profile->collect_generation == 0u)
         profile->collect_generation = 1u;

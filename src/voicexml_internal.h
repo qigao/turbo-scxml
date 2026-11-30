@@ -130,6 +130,8 @@ struct vxml_session_impl {
     const vxml_program_impl *program;
     vxml_session_state state;
     vxml_status error;
+    /* Owner has ended interaction; only transitioning work is admitted. */
+    bool final_processing;
     vxml_session_document_context document_context;
     const char *navigation_uri;
     size_t navigation_uri_size;

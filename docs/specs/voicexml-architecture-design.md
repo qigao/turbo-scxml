@@ -765,8 +765,12 @@ An optional disconnect namelist uses the same bounded transactional
 snapshot as exit/return, and both expression profiles consume it as
 `event$.values.<name>`. The child global disconnect path preserves
 the named data through the existing completion mailbox. Request data
-is independent of the subsequent hangup exit data. Detach/resume and
-unrestricted final processing remain deferred.
+is independent of the subsequent hangup exit data. Normal termination
+retains its final-processing context over navigation/submit document
+replacement, and executes non-interactive handoffs before selecting the
+single exit event. Native FIA exits on the waiting boundary, not by
+starting a new media provider. Detach/resume, unrestricted final
+processing and actual bridge teardown remain deferred.
 
 This is in-tree integration evidence, not an installed combined API or a generic
 event transport. The canonical `ccxml_event` now carries an independent borrowed
