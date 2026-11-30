@@ -193,19 +193,6 @@ static bool fetch_audio_adapter_valid(
         adapter->begin != NULL;
 }
 
-static bool program_requires_data_fetch_audio(
-    const vxml_program_impl *program) {
-    size_t index;
-    if (program == NULL || program->data_row_count == 0u)
-        return false;
-    if (program->data_rows == NULL)
-        return true;
-    for (index = 0u; index < program->data_row_count; ++index)
-        if (program->data_rows[index].fetch_policy.fetchaudio_uri != NULL)
-            return true;
-    return false;
-}
-
 static size_t program_max_data_fields(
     const vxml_program_impl *program) {
     size_t result = 0u;
@@ -985,7 +972,8 @@ static vxml_status quickjs_execute_data_row(
             session, status,
             semantic_event, sizeof(semantic_event) - 1u);
 
-    if (row->fetch_policy.fetchaudio_uri != NULL) {
+    if (!session->final_processing &&
+        row->fetch_policy.fetchaudio_uri != NULL) {
         vxml_fetch_audio_request_v1 audio_request = {
             .abi_version = VXML_FETCH_AUDIO_REQUEST_ABI_V1,
             .struct_size =
@@ -1535,8 +1523,7 @@ static vxml_status quickjs_profile_session_init(
             options->max_data_request_value_bytes == 0u ||
             options->max_data_request_value_bytes == SIZE_MAX)
             return VXML_INVALID_ARGUMENT;
-        if ((options->data_fetch_audio != NULL ||
-             program_requires_data_fetch_audio(session->program)) &&
+        if (options->data_fetch_audio != NULL &&
             !fetch_audio_adapter_valid(options->data_fetch_audio))
             return VXML_INVALID_ARGUMENT;
         max_fields = program_max_data_fields(session->program);

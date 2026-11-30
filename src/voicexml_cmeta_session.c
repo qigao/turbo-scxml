@@ -30,7 +30,6 @@ static vxml_status execute_external_data_row(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
     const vxml_cmeta_external_data_row *row,
-    bool staged,
     const size_t *scopes,
     size_t scope_count);
 
@@ -2285,7 +2284,7 @@ static vxml_status evaluate_expression(
         const vxml_cmeta_backend_runtime backend_runtime = {
             root->storage, root->bound, runtime.root_bound_count,
             runtime.scopes, runtime.scope_count,
-            session->backend_session, session->document_context,
+            session->backend_session, &session->owner->document_context,
             &session->backend_failure_event, program};
         return program->expression_backend.evaluate(
             program->expressions[expression].backend_program,
@@ -2767,10 +2766,8 @@ static vxml_status initialize_initializers(
                 program->external_data == NULL)
                 return VXML_INVALID_STRUCTURE;
             row = &program->external_data[initializer->index];
-            if (row->legacy_preload)
-                continue;
             status = execute_external_data_row(
-                session, program, row, true,
+                session, program, row,
                 scopes, scope_count);
         } else {
             return VXML_INVALID_STRUCTURE;
@@ -4195,7 +4192,7 @@ static vxml_status execute_action_range(
                     session, program,
                     &program->external_data[
                         action->data_index],
-                    true, scopes, scope_count);
+                    scopes, scope_count);
                 if (status != VXML_OK) return status;
                 break;
             }
@@ -4355,9 +4352,7 @@ static bool measure_external_data_scratch(
 }
 
 static bool data_fetch_audio_adapter_valid(
-    const vxml_cmeta_session_data *session) {
-    const vxml_fetch_audio_adapter_v1 *adapter =
-        session != NULL ? session->data_fetch_audio : NULL;
+    const vxml_fetch_audio_adapter_v1 *adapter) {
     return adapter != NULL &&
         adapter->abi_version == VXML_FETCH_AUDIO_ADAPTER_ABI_V1 &&
         adapter->struct_size == sizeof(*adapter) &&
@@ -4368,7 +4363,6 @@ static vxml_status data_request_uri(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
     const vxml_cmeta_external_data_row *row,
-    bool staged,
     const size_t *scopes, size_t scope_count,
     const char **out_uri, size_t *out_uri_size) {
     vxml_cmeta_value_view value = {0};
@@ -4394,7 +4388,7 @@ static vxml_status data_request_uri(
         session->data_request_uri_capacity == 0u)
         return VXML_INVALID_STRUCTURE;
     status = evaluate_expression(
-        session, program, staged, row->uri_expression,
+        session, program, true, row->uri_expression,
         scopes, scope_count, &value);
     if (status != VXML_OK) return status;
     if (value.kind != VXML_CMETA_VALUE_STRING ||
@@ -4487,7 +4481,6 @@ static vxml_status data_request_fields(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
     const vxml_cmeta_external_data_row *row,
-    bool staged,
     const vxml_cmeta_data_field_v1 **out_fields,
     size_t *out_count) {
     size_t offset;
@@ -4523,7 +4516,7 @@ static vxml_status data_request_fields(
         vxml_cmeta_data_field_v1 *field =
             &session->data_request_fields[offset];
         vxml_status status = read_location_object(
-            session, program, location, staged,
+            session, program, location, true,
             &value_data, &object);
         if (status != VXML_OK) return status;
         if (object == NULL || value_data != location->value ||
@@ -4552,8 +4545,7 @@ static vxml_status data_request_fields(
 static vxml_status publish_external_data_value(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
-    const vxml_cmeta_external_data_row *row,
-    bool staged) {
+    const vxml_cmeta_external_data_row *row) {
     cmeta_status meta_status;
     unsigned char *destination;
     unsigned char *bound;
@@ -4566,9 +4558,7 @@ static vxml_status publish_external_data_value(
         VXML_CMETA_DATA_DESTINATION_ROOT) {
         const cmeta_data_struct_shape *shape =
             session_root_shape(program);
-        vxml_cmeta_root_storage *storage =
-            staged ? &session->staged_root
-                   : &session->committed_root;
+        vxml_cmeta_root_storage *storage = &session->staged_root;
         if (shape == NULL ||
             row->field_index >= shape->field_count ||
             shape->fields[row->field_index].value !=
@@ -4587,8 +4577,7 @@ static vxml_status publish_external_data_value(
         const cmeta_scope_schema *schema;
         const cmeta_scope_slot *slot;
         unsigned char *declared;
-        if (!staged ||
-            row->scope >= program->scope_count ||
+        if (row->scope >= program->scope_count ||
             row->slot == VXML_CMETA_NO_INDEX ||
             session->staged_scopes == NULL)
             return VXML_INVALID_STRUCTURE;
@@ -4641,7 +4630,6 @@ static vxml_status execute_external_data_row(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
     const vxml_cmeta_external_data_row *row,
-    bool staged,
     const size_t *scopes, size_t scope_count) {
     const char *uri = NULL;
     size_t uri_size = 0u;
@@ -4676,16 +4664,17 @@ static vxml_status execute_external_data_row(
         return VXML_INVALID_CONTRACT;
 
     status = data_request_uri(
-        session, program, row, staged,
+        session, program, row,
         scopes, scope_count,
         &uri, &uri_size);
     if (status != VXML_OK) return status;
     status = data_request_fields(
-        session, program, row, staged,
+        session, program, row,
         &fields, &field_count);
     if (status != VXML_OK) return status;
 
-    if (row->fetch_policy.fetchaudio.uri_size != 0u) {
+    if (!session->owner->final_processing &&
+        row->fetch_policy.fetchaudio.uri_size != 0u) {
         vxml_fetch_audio_request_v1 audio_request = {
             .abi_version = VXML_FETCH_AUDIO_REQUEST_ABI_V1,
             .struct_size =
@@ -4703,7 +4692,7 @@ static vxml_status execute_external_data_row(
                 row->fetch_policy.fetchaudio.minimum_us};
         vxml_fetch_audio_begin_result begin_result;
         if (audio_request.uri == NULL ||
-            !data_fetch_audio_adapter_valid(session))
+            session->data_fetch_audio == NULL)
             return VXML_INVALID_CONTRACT;
         begin_result = session->data_fetch_audio->begin(
             session->data_fetch_audio_user,
@@ -4806,7 +4795,7 @@ static vxml_status execute_external_data_row(
     }
 
     status = publish_external_data_value(
-        session, program, row, staged);
+        session, program, row);
     if (status != VXML_OK) {
         (void)cmeta_data_value_restore_zero(
             row->field_data, session->data_value);
@@ -4825,38 +4814,6 @@ settle:
         fetch_audio_ticket.finish(
             fetch_audio_ticket.user);
     return status;
-}
-
-static vxml_status load_external_data(
-    vxml_cmeta_session_data *session,
-    const vxml_cmeta_program_data *program) {
-    size_t index;
-    if (program->external_data_count == 0u)
-        return VXML_OK;
-    if (session == NULL || program->external_data == NULL)
-        return VXML_INVALID_CONTRACT;
-
-    for (index = 0u;
-         index < program->external_data_count;
-         ++index) {
-        const vxml_cmeta_external_data_row *row =
-            &program->external_data[index];
-        vxml_status status;
-        if (!row->legacy_preload)
-            continue;
-        if (row->destination_kind !=
-                VXML_CMETA_DATA_DESTINATION_ROOT ||
-            row->uri_expression != VXML_CMETA_NO_INDEX ||
-            row->method != VXML_SUBMIT_METHOD_GET ||
-            row->location_count != 0u)
-            return VXML_INVALID_STRUCTURE;
-        status = execute_external_data_row(
-            session, program, row,
-            false, NULL, 0u);
-        if (status != VXML_OK)
-            return status;
-    }
-    return VXML_OK;
 }
 
 vxml_status vxml_cmeta_session_init_profile(
@@ -4880,6 +4837,7 @@ vxml_status vxml_cmeta_session_init_profile(
         return VXML_INVALID_CONTRACT;
     profile = (vxml_cmeta_session_data *)vxml_calloc(1u, sizeof(*profile));
     if (profile == NULL) return VXML_ALLOCATION_FAILED;
+    profile->owner = session;
     profile->max_transaction_bytes = options->max_transaction_bytes;
     profile->max_execution_steps = options->max_execution_steps;
     atomic_init(
@@ -5499,6 +5457,8 @@ vxml_status vxml_cmeta_session_init_profile(
         size_t value_allocation_bytes;
         size_t field_bytes = 0u;
         if (!session_data_options_valid(options) ||
+            (options->data_fetch_audio != NULL &&
+             !data_fetch_audio_adapter_valid(options->data_fetch_audio)) ||
             !measure_external_data_scratch(
                 program,
                 &profile->data_workspace_bytes,
@@ -5687,11 +5647,8 @@ vxml_status vxml_cmeta_session_init_profile(
     status = root_storage_copy_initial(
         &profile->committed_root, program, options->initial_root, undefined);
     if (status != VXML_OK) goto failure;
-    status = load_external_data(profile, program);
-    if (status != VXML_OK) goto failure;
     vxml_free(undefined);
     session->profile_data = profile;
-    profile->document_context = &session->document_context;
     return VXML_OK;
 
 failure:

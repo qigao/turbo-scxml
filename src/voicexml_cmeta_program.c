@@ -6864,7 +6864,6 @@ static vxml_status cmeta_compile_external_data(
     vxml_cmeta_data_destination_kind destination_kind,
     size_t destination_scope,
     size_t destination_slot,
-    bool legacy_preload,
     vxml_cmeta_external_data_row *out) {
     const xml_attribute name_attribute =
         cmeta_attribute(node, "name");
@@ -6899,7 +6898,6 @@ static vxml_status cmeta_compile_external_data(
     out->enctype = VXML_SUBMIT_ENCTYPE_URLENCODED;
     out->fetch_policy = *inherited_policy;
     out->destination_kind = destination_kind;
-    out->legacy_preload = legacy_preload;
 
     status = cmeta_decode_temporary(
         builder, xml_attribute_value(name_attribute),
@@ -8767,11 +8765,6 @@ static vxml_status cmeta_build_schemas(
                     xml_node_location(child),
                     "VoiceXML external data row count changed between passes");
             {
-                const bool legacy_preload =
-                    cmeta_attribute(child, "srcexpr").impl == NULL &&
-                    cmeta_attribute(child, "method").impl == NULL &&
-                    cmeta_attribute(child, "namelist").impl == NULL &&
-                    cmeta_attribute(child, "enctype").impl == NULL;
                 const size_t data_index =
                     builder->external_data_index++;
                 vxml_cmeta_initializer_row *initializer;
@@ -8788,7 +8781,6 @@ static vxml_status cmeta_build_schemas(
                     &builder->profile->document_data_fetch,
                     VXML_CMETA_DATA_DESTINATION_ROOT,
                     VXML_CMETA_NO_INDEX, VXML_CMETA_NO_INDEX,
-                    legacy_preload,
                     &builder->profile->external_data[data_index]);
                 if (status != VXML_OK) return status;
                 initializer =
@@ -9041,7 +9033,7 @@ static vxml_status cmeta_build_schemas(
                     status = cmeta_compile_external_data(
                         builder, root, item, &form->data_fetch,
                         VXML_CMETA_DATA_DESTINATION_SCOPE,
-                        form_scope, data_slot, false,
+                        form_scope, data_slot,
                         &builder->profile->external_data[data_index]);
                     if (status != VXML_OK) return status;
                     initializer =
@@ -11378,7 +11370,7 @@ static vxml_status cmeta_lower_simple_action(
             inherited,
             VXML_CMETA_DATA_DESTINATION_SCOPE,
             execution_scope, slot_index,
-            false, row);
+            row);
         if (status != VXML_OK) return status;
         status = cmeta_lower_external_data_request(
             builder, node, row, scopes, scope_count);

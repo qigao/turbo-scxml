@@ -1785,12 +1785,14 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(salts_service_host_generation_drain(&runtime, &generations[0].generation),
                     SALTS_SERVICE_HOST_OK);
 
-        /* The new static generation continues to execute a real preloaded
+        /* The new static generation executes a real activation-time
            GET, including policy fields, after the old generation drains. */
         vxml_session_destroy(&sessions[1]);
         check_equal(vxml_compile_cmeta(policy_document, sizeof(policy_document) - 1u,
             NULL, &compile, &policy_program, NULL), VXML_OK);
         check_equal(vxml_session_init_cmeta(&policy_session, &policy_program, &options), VXML_OK);
+        check_equal(states[1].data_calls, (size_t)1u);
+        check_equal(vxml_session_start(&policy_session), VXML_OK);
         check_equal(states[1].data_calls, (size_t)2u);
         check_equal(states[1].method, VXML_SUBMIT_METHOD_GET);
         check_equal(states[1].field_count, (size_t)0u);
@@ -1801,7 +1803,6 @@ spec("VoiceXML/CCXML Component resource generation") {
         check_equal(states[1].max_age, UINT64_C(3));
         check_true(states[1].has_max_stale);
         check_equal(states[1].max_stale, UINT64_C(9));
-        check_equal(vxml_session_start(&policy_session), VXML_OK);
         check_equal(vxml_session_cmeta_read(&policy_session, "value", 5u, &value), VXML_OK);
         check_equal(value.kind, VXML_CMETA_VALUE_SINT);
         check_equal(value.data.sint, INT64_C(200));

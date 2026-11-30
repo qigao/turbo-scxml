@@ -172,7 +172,7 @@ before generation publication but activated afterward. Each generation has
 its own provider instance and observes only its own POST namelist and policy;
 a held old-generation resource prevents binding destruction and scope drain.
 After its Session and lease retire, the old generation drains while the
-new generation continues to serve a policy-aware preloaded GET. The owner
+new generation continues to serve a policy-aware activation-time GET. The owner
 keeps borrowed bindings alive; a Session does not create a second scope pin.
 No module loader or alternate resource API is involved.
 
@@ -403,9 +403,10 @@ empty exit. The disconnect request snapshot is released before the catch
 executes and cannot reappear as that final exit result. A non-FIA profile
 that returns RUNNING without a handoff still settles without scheduling
 interactive work. A script handoff with no configured executor fails
-explicitly. Mixed input/block forms outside the admitted profile, data
-fetch-audio at profile initialization/runtime, detach/resume, and actual
-media bridge lifecycle remain separate work.
+explicitly. Mixed input/block forms outside the admitted profile, detach/resume and actual media bridge lifecycle remain separate work.
+Document/form initializers and executable data actions use one transactional
+fetch path after final-processing state is established. Final processing
+suppresses only fetch-audio admission, not data acquisition or results.
 
 ## Backpressure and limits
 

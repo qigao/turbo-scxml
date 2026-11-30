@@ -59,7 +59,9 @@ policies without changing the CMeta runtime.
 
 ## Decode and publication
 
-Session initialization performs:
+Session initialization allocates the bounded workspace but does not fetch.
+At document/form activation and executable-content evaluation, the same
+transactional data operation performs:
 
 ```text
 provider open
@@ -68,12 +70,16 @@ provider open
   -> precompiled DataBindNativePlan
   -> semantic-zero staging value
   -> canonical CMeta semantic move
-  -> committed application-root field
+  -> staged destination -> enclosing transaction commit
 ```
 
 The format reader is closed before the provider lease is closed.
 
-Decode failure restores staging and does not publish a session. The
+Decode failure restores staging, fails the owning activation or action, and
+never commits a partial value. Static GET and dynamic requests use the same
+source-ordered initializer path; no resource is fetched by Session init.
+During final processing, fetch-audio is not started, but the ordinary data
+request, decode, close, and transactional publication still execute. The
 caller-owned `initial_root` is borrowed/copy-in only and is never mutated.
 
 Existing application-root state is replaced only after a complete decode.

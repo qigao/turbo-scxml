@@ -446,7 +446,6 @@ typedef struct vxml_cmeta_external_data_row {
     size_t workspace_alignment;
     vxml_cmeta_data_fetch_policy fetch_policy;
 
-    bool legacy_preload;
 } vxml_cmeta_external_data_row;
 
 typedef struct vxml_cmeta_action_row {
@@ -801,7 +800,7 @@ typedef struct vxml_cmeta_transfer_completion_mailbox {
 } vxml_cmeta_transfer_completion_mailbox;
 
 typedef struct vxml_cmeta_session_data {
-    const vxml_session_document_context *document_context;
+    const vxml_session_impl *owner;
     void *backend_session;
     void (*backend_session_destroy)(void *);
     size_t max_transaction_bytes;
