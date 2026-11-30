@@ -52,6 +52,7 @@ struct dialog_probe {
     vxml_dialog_manager manager;
     collect_probe collect[DIALOG_CAPACITY];
     size_t inits, opens, closes, event_count;
+    size_t data_opens, data_closes, audio_begins, audio_finishes;
     const char *source;
     const char *next_source;
     const char *events[EVENT_CAPACITY];
@@ -128,6 +129,43 @@ static const vxml_submit_resource_adapter_v2 submit_adapter = {
     .execute = submit_response, .close = close_submit};
 #endif
 
+static vxml_status open_data(void *user, const vxml_cmeta_data_request_v3 *request,
+    vxml_cmeta_data_resource_v1 *out) {
+    dialog_probe *probe = user;
+    static const char payload[] = "23";
+    check_equal(request->method, VXML_SUBMIT_METHOD_GET);
+    check_equal(request->uri_size, sizeof("config.json") - 1u);
+    check_equal(request->uri, "config.json", request->uri_size);
+    check_less_equal(sizeof(payload) - 1u, request->max_bytes);
+    ++probe->data_opens;
+    *out = (vxml_cmeta_data_resource_v1){payload, sizeof(payload) - 1u,
+        VXML_CMETA_DATA_JSON, probe};
+    return VXML_OK;
+}
+static void close_data(void *user, vxml_cmeta_data_resource_v1 *resource) {
+    dialog_probe *probe = user;
+    check_true(resource->lease == probe);
+    ++probe->data_closes;
+    *resource = (vxml_cmeta_data_resource_v1){0};
+}
+static const vxml_cmeta_data_resource_adapter_v1 data_adapter = {
+    .abi_version = VXML_CMETA_DATA_RESOURCE_ADAPTER_ABI_V1, .struct_size = sizeof(data_adapter),
+    .open = open_data, .close = close_data};
+static void finish_audio(void *user) { ++((dialog_probe *)user)->audio_finishes; }
+static vxml_fetch_audio_begin_result begin_audio(void *user,
+    const vxml_fetch_audio_request_v1 *request, vxml_fetch_audio_ticket_v1 *ticket) {
+    dialog_probe *probe = user;
+    check_equal(request->uri_size, sizeof("wait.wav") - 1u);
+    check_equal(request->uri, "wait.wav", request->uri_size);
+    ++probe->audio_begins;
+    ticket->finish = finish_audio;
+    ticket->user = user;
+    return VXML_FETCH_AUDIO_STARTED;
+}
+static const vxml_fetch_audio_adapter_v1 audio_adapter = {
+    .abi_version = VXML_FETCH_AUDIO_ADAPTER_ABI_V1, .struct_size = sizeof(audio_adapter),
+    .begin = begin_audio};
+
 static void collect_commit(void *user) { ++((collect_probe *)user)->commits; }
 static void collect_discard(void *user) { (void)user; }
 static void collect_cancel(void *user, uint64_t generation) {
@@ -162,6 +200,9 @@ static vxml_status compile_document(void *user, const void *bytes, size_t size,
         .max_fields = 4u, .max_grammar_bytes = 256u,
         .max_submit_fields = 4u, .max_submit_value_bytes = 128u,
         .max_submit_uri_bytes = 255u,
+        .max_external_data_resources = 4u, .max_data_uri_bytes = 128u,
+        .max_data_bind_depth = 16u, .max_data_bind_items = 128u,
+        .max_data_namelist_fields = 4u, .max_data_request_value_bytes = 128u,
         .max_event_handlers = 8u, .max_event_name_bytes = 64u};
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
     const vxml_quickjs_fia_limits limits = {
@@ -209,6 +250,9 @@ static vxml_status init_session(void *user, vxml_session *session, const vxml_pr
         .initial_root = &initial, .initially_undefined = undefined, .initially_undefined_count = 1u,
         .max_transaction_bytes = 4096u, .max_execution_steps = 128u,
         .collect = &collect_adapter, .collect_user = collect,
+        .data_resources = &data_adapter, .data_resource_user = probe,
+        .max_data_bytes = 1024u, .max_data_owned_bytes = 1024u,
+        .data_fetch_audio = &audio_adapter, .data_fetch_audio_user = probe,
         .max_event_counters = 16u, .max_event_name_bytes = 64u, .max_event_dispatch_depth = 8u};
 #ifdef TURBOSCXML_TEST_QUICKJS_FIA
     const vxml_quickjs_fia_scripts scripts = {&script_adapter, probe, 255u, 1024u};
@@ -1172,6 +1216,66 @@ spec("DialogManager asynchronous CMeta ownership") {
             check_equal(probe.collect[i].barriers, (size_t)1u);
             check_equal(probe.collect[i].commits, (size_t)0u);
         }
+    }
+    }
+    for (size_t placement = 0u; placement < 3u; ++placement) {
+    for (size_t final = 0u; final < 2u; ++final) {
+    it("fetches data once with correct media admission (%zu, final=%zu)", placement, final) {
+        static const char *const sources[] = {
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<data name='value' src='config.json' fetchaudio='wait.wav'/>"
+            "<form><block><exit expr='value'/></block></form></vxml>",
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<form><data name='value' src='config.json' fetchaudio='wait.wav'/>"
+            "<block><exit expr='value'/></block></form></vxml>",
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<form><block><data name='value' src='config.json' fetchaudio='wait.wav'/>"
+            "<exit expr='value'/></block></form></vxml>"};
+        probe.source = final != 0u
+            ? "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+              "<form><block><disconnect/></block>"
+              "<catch event='connection.disconnect.hangup'><goto next='next.vxml'/></catch>"
+              "</form></vxml>"
+            : sources[placement];
+        probe.next_source = final != 0u ? sources[placement] : NULL;
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        const ccxml_string_view id = start_dialog(&probe);
+        size_t processed = 0u;
+        if (final != 0u) {
+            tick(&probe);
+            check_equal(probe.event_count, (size_t)2u);
+            check_equal(probe.events[1], "dialog.disconnect");
+            check_equal(probe.data_opens, (size_t)0u);
+            const ccxml_dialog_terminate_request request = {
+                .dialog_id = id.data, .dialog_id_size = id.size};
+            cflow_statechart_effect_ticket ticket = {0};
+            check_equal(vxml_dialog_manager_ccxml_adapter()->prepare_dialog_terminate(
+                vxml_dialog_manager_ccxml_user(&probe.manager), &request, &ticket, NULL),
+                SCXML_ADAPTER_ACCEPTED);
+            ticket.commit(ticket.user);
+        }
+        probe.full = true;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.data_opens, (size_t)1u);
+        check_equal(probe.data_closes, (size_t)1u);
+        const size_t expected_audio = final != 0u ? 0u : 1u;
+        check_equal(probe.audio_begins, expected_audio);
+        check_equal(probe.audio_finishes, expected_audio);
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        probe.full = false;
+        tick(&probe);
+        check_equal(probe.event_count, final != 0u ? (size_t)3u : (size_t)2u);
+        check_equal(probe.events[probe.event_count - 1u], "dialog.exit");
+        check_equal(probe.statuses[probe.event_count - 1u], VXML_OK);
+        check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_EXPRESSION);
+        check_equal(probe.last_exit_value, (int64_t)23);
+        check_equal(probe.data_opens, (size_t)1u);
+        check_equal(probe.data_closes, (size_t)1u);
+        check_equal(probe.audio_begins, expected_audio);
+        check_equal(probe.audio_finishes, expected_audio);
+    }
     }
     }
     it("replaces an asynchronously navigating Session and publishes started only once") {

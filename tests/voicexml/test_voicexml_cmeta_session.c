@@ -10042,6 +10042,8 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_init_cmeta(
                 &session, &program, &options),
             VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_true(probe.last_request.has_timeout);
@@ -10575,6 +10577,8 @@ spec("VoiceXML CMeta session execution") {
             vxml_session_init_cmeta(
                 &session, &program, &options),
             VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(audio.begin_calls, (size_t)1u);
         check_equal(audio.finish_calls, (size_t)0u);
         check_equal(probe.open_calls, (size_t)1u);
@@ -10613,6 +10617,8 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options),
                     VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(root.value, 1);
@@ -10623,7 +10629,6 @@ spec("VoiceXML CMeta session execution") {
         check_equal(value.kind, VXML_CMETA_VALUE_SINT);
         check_equal(value.data.sint, (int64_t)7);
 
-        check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(vxml_session_cmeta_exit_at(
                         &session, 0u, &exit_name, &value),
                     VXML_OK);
@@ -10668,6 +10673,8 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options),
                     VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(vxml_session_cmeta_read(
@@ -10710,12 +10717,15 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options),
-                    VXML_UNSUPPORTED_FEATURE);
-        check_null(session.impl);
+                    VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_UNSUPPORTED_FEATURE);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_FAILED);
         check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(root.value, 4);
 
+        vxml_session_destroy(&session);
         vxml_program_destroy(&program);
     }
 
@@ -10747,12 +10757,15 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options),
-                    VXML_LIMIT_EXCEEDED);
-        check_null(session.impl);
+                    VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_LIMIT_EXCEEDED);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_FAILED);
         check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(root.value, 6);
 
+        vxml_session_destroy(&session);
         vxml_program_destroy(&program);
     }
 
@@ -10780,9 +10793,12 @@ spec("VoiceXML CMeta session execution") {
                         source, sizeof(source) - 1u, NULL, &compile,
                         &program, NULL),
                     VXML_OK);
-        check_true(vxml_session_init_cmeta(
-                       &session, &program, &options) != VXML_OK);
-        check_null(session.impl);
+        check_equal(vxml_session_init_cmeta(
+                        &session, &program, &options),
+                    VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_true(vxml_session_start(&session) != VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_FAILED);
         check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)1u);
         check_equal(root.value, 5);
@@ -10814,12 +10830,15 @@ spec("VoiceXML CMeta session execution") {
                     VXML_OK);
         check_equal(vxml_session_init_cmeta(
                         &session, &program, &options),
-                    VXML_INVALID_STATE);
-        check_null(session.impl);
+                    VXML_OK);
+        check_equal(probe.open_calls, (size_t)0u);
+        check_equal(vxml_session_start(&session), VXML_INVALID_STATE);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_FAILED);
         check_equal(probe.open_calls, (size_t)1u);
         check_equal(probe.close_calls, (size_t)0u);
         check_equal(root.value, 9);
 
+        vxml_session_destroy(&session);
         vxml_program_destroy(&program);
     }
 

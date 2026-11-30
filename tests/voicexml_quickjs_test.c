@@ -1688,7 +1688,8 @@ spec("VoiceXML QuickJS script target profile") {
         }
     }
 
-    it("projects dynamic data URI namelist and fetch policy into one V3 attempt") {
+    for (size_t final = 0u; final < 2u; ++final) {
+    it("projects dynamic data URI namelist and fetch policy into one V3 attempt (final=%zu)", final) {
         static const char document[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
             "<property name='datafetchhint' value='safe'/>"
@@ -1731,6 +1732,7 @@ spec("VoiceXML QuickJS script target profile") {
             vxml_session_init_quickjs(
                 &session, &program, &options),
             VXML_OK);
+        ((vxml_session_impl *)session.impl)->final_processing = final != 0u;
         check_equal(vxml_session_start(&session), VXML_OK);
         check_equal(
             vxml_session_get_state(&session),
@@ -1760,18 +1762,22 @@ spec("VoiceXML QuickJS script target profile") {
         check_equal(
             probe.last_max_stale_seconds, UINT64_C(9));
 
-        check_equal(audio.begin_calls, (size_t)1u);
-        check_equal(audio.finish_calls, (size_t)1u);
-        check_equal(audio.uri, "wait.wav");
-        check_true(audio.has_delay);
-        check_equal(audio.delay_us, UINT64_C(250000));
-        check_true(audio.has_minimum);
-        check_equal(audio.minimum_us, UINT64_C(1000000));
+        const size_t expected_audio = final != 0u ? 0u : 1u;
+        check_equal(audio.begin_calls, expected_audio);
+        check_equal(audio.finish_calls, expected_audio);
+        if (final == 0u) {
+            check_equal(audio.uri, "wait.wav");
+            check_true(audio.has_delay);
+            check_equal(audio.delay_us, UINT64_C(250000));
+            check_true(audio.has_minimum);
+            check_equal(audio.minimum_us, UINT64_C(1000000));
+        }
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
     }
 
+    }
     it("rejects named data before provider admission with the exact Event") {
         static const char document[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
