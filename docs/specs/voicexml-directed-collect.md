@@ -5,8 +5,8 @@ completion, and PROCESS/`filled` slices for the CMeta profile.
 
 ## Supported form shape
 
-The first slice supports either the existing block-only form profile or a
-field-only directed form:
+Block and input items share one source-ordered FIA form-item table. A form
+can contain both synchronous blocks and provider-driven input items:
 
 ```xml
 <form id="order">
@@ -20,9 +20,15 @@ field-only directed form:
 </form>
 ```
 
-Field and block form items do not mix in this slice. That restriction is
-deliberate: full mixed form-item document ordering belongs to the completion /
-process phase of #45.
+Block guards and the supported input item initializers are initialized in
+source order. SELECT visits all items in that order and executes eligible
+blocks synchronously. After an input completion and its filled actions, the
+same SELECT path resumes. A final-processing dialog executes eligible blocks
+until its first eligible waiting item, without admitting that provider or
+executing subsequent items. Form-level filled follows all form items and
+retains the existing bounded input-target rules. Named block guards must
+not collide with other form-item names. This does not widen individual
+input/grammar/provider capability contracts.
 
 ## Immutable compile model
 

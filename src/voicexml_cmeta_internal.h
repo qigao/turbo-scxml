@@ -44,7 +44,8 @@ typedef enum vxml_cmeta_form_item_kind {
     VXML_CMETA_FORM_ITEM_INITIAL,
     VXML_CMETA_FORM_ITEM_SUBDIALOG,
     VXML_CMETA_FORM_ITEM_RECORD,
-    VXML_CMETA_FORM_ITEM_TRANSFER
+    VXML_CMETA_FORM_ITEM_TRANSFER,
+    VXML_CMETA_FORM_ITEM_BLOCK
 } vxml_cmeta_form_item_kind;
 
 typedef struct vxml_cmeta_form_item_row {

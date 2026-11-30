@@ -415,8 +415,10 @@ empty exit. The disconnect request snapshot is released before the catch
 executes and cannot reappear as that final exit result. A non-FIA profile
 that returns RUNNING without a handoff still settles without scheduling
 interactive work. A script handoff with no configured executor fails
-explicitly. Mixed input/block forms outside the admitted profile, general
-reattachment, and actual media bridge lifecycle remain separate work.
+explicitly. Mixed block/input forms share a source-ordered FIA table and
+selection path. The retained dialog can execute eligible blocks before its
+first eligible waiting item, including after confirmed detach. General
+reattachment and actual media bridge lifecycle remain separate work.
 Document/form initializers and executable data actions use one transactional
 fetch path after final-processing state is established. Final processing
 suppresses only fetch-audio admission, not data acquisition or results.

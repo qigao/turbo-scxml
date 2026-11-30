@@ -1902,7 +1902,7 @@ spec("VoiceXML CMeta program compiler") {
         }
     }
 
-    it("rejects duplicate field names lexical collisions and mixed block forms") {
+    it("rejects duplicate field and block names in the same form namespace") {
         static const char *const sources[] = {
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form>"
@@ -1916,7 +1916,11 @@ spec("VoiceXML CMeta program compiler") {
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form>"
             "<field name='value'><grammar type='application/srgs+xml' src='a'/></field>"
-            "<block/>"
+            "<block name='value'/>"
+            "</form></vxml>",
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+            "datamodel='cmeta'><form><block name='value'/>"
+            "<field name='value'><grammar type='application/srgs+xml' src='a'/></field>"
             "</form></vxml>"
         };
         const vxml_cmeta_compile_options_v1 options =
@@ -1930,6 +1934,31 @@ spec("VoiceXML CMeta program compiler") {
                         VXML_INVALID_STRUCTURE);
             check_null(program.impl);
         }
+    }
+
+    it("compiles block and input items into one source-ordered FIA table") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+            "datamodel='cmeta'><form><block name='before'/>"
+            "<field name='value' cond='before'><grammar type='application/srgs+xml' src='a'/></field>"
+            "<block name='after'><exit expr='value'/></block></form></vxml>";
+        const vxml_cmeta_compile_options_v1 options = field_compile_options();
+        vxml_program program = {0};
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL,
+            &options, &program, NULL), VXML_OK);
+        const vxml_cmeta_program_data *profile =
+            ((const vxml_program_impl *)program.impl)->profile_data;
+        const vxml_cmeta_form_row *form = &profile->forms[0];
+        check_equal(form->item_count, (size_t)3u);
+        check_equal(profile->form_item_count, (size_t)3u);
+        check_equal(form->block_count, (size_t)2u);
+        check_equal(profile->form_items[form->first_item].kind, VXML_CMETA_FORM_ITEM_BLOCK);
+        check_equal(profile->form_items[form->first_item].index, form->first_block);
+        check_equal(profile->form_items[form->first_item + 1u].kind, VXML_CMETA_FORM_ITEM_FIELD);
+        check_equal(profile->form_items[form->first_item + 1u].index, form->first_field);
+        check_equal(profile->form_items[form->first_item + 2u].kind, VXML_CMETA_FORM_ITEM_BLOCK);
+        check_equal(profile->form_items[form->first_item + 2u].index, form->first_block + 1u);
+        vxml_program_destroy(&program);
     }
 
     it("compiles document data into one pre-admitted NativePlan") {
