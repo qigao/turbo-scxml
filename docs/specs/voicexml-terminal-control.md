@@ -44,5 +44,9 @@ guards intact; it does not restart the document. The old disconnect
 snapshot is released before this catch and a natural exhaustion is empty.
 Document/form initializer and executable data acquisition still runs during
 final processing, without starting fetch-audio. Static GET is no longer
-preloaded during Session construction. Detach/resume and mixed form
-admission remain separate work.
+preloaded during Session construction. The owner can acknowledge a real
+completed detach with `vxml_dialog_manager_confirm_detach()` after the
+request is accepted. This clears the association and schedules the same
+hangup continuation; a final result retains the dialog ID but no Connection
+ID. No synthetic media terminal or call disconnect is generated. General
+reattachment and mixed form admission remain separate work.

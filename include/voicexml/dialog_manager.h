@@ -28,7 +28,8 @@ typedef enum vxml_dialog_event_sink_status {
  * entries before returning. A successful dialog.exit may carry expr or
  * namelist; dialog.disconnect may carry namelist. FULL retains the owning
  * Session unchanged. ACCEPTED releases an exited Session, but a disconnect
- * Session remains suspended until termination or manager close. */
+ * Session remains suspended until termination, confirmed detach, or manager
+ * close. connection_id_size == 0 denotes no associated Connection. */
 typedef struct vxml_dialog_event_v1 {
     uint32_t abi_version;
     size_t struct_size;
@@ -201,6 +202,21 @@ const ccxml_telephony_adapter_v1 *vxml_dialog_manager_ccxml_adapter(void);
 
 /** Use this as ccxml_session_config.telephony_user. */
 void *vxml_dialog_manager_ccxml_user(vxml_dialog_manager *manager);
+
+/**
+ * Serialized owner ingress after the media/telephony owner has confirmed
+ * removal of the dialog's current Connection association. Both IDs must
+ * match the live dialog, and its disconnect Event must already be accepted.
+ * This is not an unjoin request or completion producer: the caller owns the
+ * authoritative bridge terminal and its CCXML events. On acceptance, clear
+ * the Connection association and schedule normal final processing of the
+ * same Session on run_ready(). No user code or event publication runs here.
+ * No implicit retry, reattach, or call disconnect is performed.
+ */
+vxml_dialog_manager_status vxml_dialog_manager_confirm_detach(
+    vxml_dialog_manager *manager,
+    const char *dialog_id, size_t dialog_id_size,
+    const char *connection_id, size_t connection_id_size);
 
 /**
  * Explicit serialized progress point.

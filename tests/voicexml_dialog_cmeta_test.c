@@ -1278,6 +1278,91 @@ spec("DialogManager asynchronous CMeta ownership") {
     }
     }
     }
+    it("resumes the retained final FIA only after confirmed detach") {
+        probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<form><block><assign name='value' expr='17'/>"
+            "<disconnect namelist='value'/></block>"
+            "<block><exit expr='value + 1'/></block>"
+            "<catch event='connection.disconnect.hangup'><assign name='value' expr='value + 6'/>"
+            "</catch></form></vxml>";
+        check_equal(vxml_dialog_manager_init_v4(&probe.manager, &config), VXML_DIALOG_MANAGER_OK);
+        const ccxml_string_view id = start_dialog(&probe);
+        char old_id[256];
+        check_less(id.size, sizeof(old_id));
+        memcpy(old_id, id.data, id.size);
+        old_id[id.size] = '\0';
+        size_t processed = 0u;
+        probe.full = true;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(vxml_dialog_manager_confirm_detach(&probe.manager, old_id, id.size,
+            "call", 4u), VXML_DIALOG_MANAGER_INVALID_STATE);
+        probe.full = false;
+        tick(&probe);
+        check_equal(probe.event_count, (size_t)2u);
+        check_equal(probe.events[1], "dialog.disconnect");
+        check_equal(probe.accepted_connection_id, "call");
+        check_equal(probe.last_exit_value, (int64_t)17);
+        check_equal(probe.collect[0].barriers, (size_t)1u);
+
+        /* Ignoring the request does not advance the retained Session. */
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_OK);
+        check_equal(processed, (size_t)0u);
+        check_equal(vxml_dialog_manager_confirm_detach(&probe.manager, old_id, id.size,
+            "wrong", 5u), VXML_DIALOG_MANAGER_NOT_FOUND);
+        const ccxml_dialog_terminate_request request = {
+            .dialog_id = old_id, .dialog_id_size = id.size};
+        cflow_statechart_effect_ticket ticket = {0};
+        check_equal(vxml_dialog_manager_ccxml_adapter()->prepare_dialog_terminate(
+            vxml_dialog_manager_ccxml_user(&probe.manager), &request, &ticket, NULL),
+            SCXML_ADAPTER_ACCEPTED);
+        check_equal(vxml_dialog_manager_confirm_detach(&probe.manager, old_id, id.size,
+            "call", 4u), VXML_DIALOG_MANAGER_INVALID_STATE);
+        ticket.discard(ticket.user);
+        check_equal(vxml_dialog_manager_confirm_detach(&probe.manager, old_id, id.size,
+            "call", 4u), VXML_DIALOG_MANAGER_OK);
+        check_equal(vxml_dialog_manager_confirm_detach(&probe.manager, old_id, id.size,
+            "call", 4u), VXML_DIALOG_MANAGER_INVALID_STATE);
+        check_equal(probe.event_count, (size_t)2u);
+        check_equal(probe.last_exit_value, (int64_t)17);
+
+        probe.full = true;
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.last_exit_kind, VXML_CMETA_EXIT_EXPRESSION);
+        check_equal(probe.last_exit_value, (int64_t)24);
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_EVENT_FULL);
+        check_equal(probe.last_exit_value, (int64_t)24);
+        check_equal(probe.inits, (size_t)1u);
+        check_equal(probe.opens, (size_t)1u);
+        check_equal(probe.collect[0].commits, (size_t)0u);
+        check_equal(probe.collect[0].progress_calls, (size_t)0u);
+        check_equal(probe.collect[0].barriers, (size_t)1u);
+        probe.full = false;
+        tick(&probe);
+        check_equal(probe.event_count, (size_t)3u);
+        check_equal(probe.events[2], "dialog.exit");
+        check_equal(probe.statuses[2], VXML_OK);
+        check_equal(probe.accepted_connection_id[0], '\0');
+        check_equal(probe.accepted_dialog_id, old_id);
+
+        /* A late confirmation for the retired generation cannot settle the
+           next dialog, even though it uses the same Connection. */
+        const ccxml_string_view next = start_dialog(&probe);
+        tick(&probe);
+        check_equal(probe.event_count, (size_t)5u);
+        check_equal(probe.events[4], "dialog.disconnect");
+        check_true(strcmp(next.data, old_id) != 0);
+        check_equal(vxml_dialog_manager_confirm_detach(&probe.manager, old_id, id.size,
+            "call", 4u), VXML_DIALOG_MANAGER_NOT_FOUND);
+        check_equal(vxml_dialog_manager_run_ready(&probe.manager, 1u, &processed),
+            VXML_DIALOG_MANAGER_OK);
+        check_equal(processed, (size_t)0u);
+        check_equal(probe.event_count, (size_t)5u);
+        check_equal(probe.accepted_connection_id, "call");
+    }
     it("replaces an asynchronously navigating Session and publishes started only once") {
         probe.source = "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
             "<form><field name='value'><grammar type='application/srgs+xml' src='a'/>"
