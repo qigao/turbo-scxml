@@ -15,16 +15,10 @@ only the seven ordinary released SDK profiles.
   downstream SDK artifact or release gate. No instrumented dependency downloads
   or mixed-instrumentation TSan claims. Historical successful TSan runs remain
   evidence for their original snapshots only.
-- Use CNet 0.1.23 and CHttp 0.1.7 ordinary SDKs. CHttp 0.1.7 was built against
-  CNet 0.1.22; CNet's 0.1.23 source changes are release metadata and test
-  fixtures only. The actual binary combination still requires native regression.
-  Report a reproducible downstream integration defect in TurboSCXML; if its
-  owning implementation is upstream, file or link the issue in that repository
-  with exact source, SDK versions and CI evidence. Do not demand a new release
-  merely to supply an instrumented profile.
+- The [SDK lock](../../ci/sdk-lock.json) pins CNet 0.1.30 and CHttp 0.2.5. The CHttp release declares the same CNet version in its package metadata.
 - Full native language, W3C, static ACE Component, Host, CNet and HTTP tests; Android cross-build
   only. Additional Linux core run disables QuickJS/ACE Component/HTTP.
-- Native CTest gates only. No installer, installed-consumer, CMake ABI probe,
+- Native tests run through `slate test`. No installer, installed-consumer, CMake ABI probe,
   NuGet/Mono restore or fallback to old SDKs.
 
 ## CMeta 0.1.11 ACE boundary
@@ -42,7 +36,7 @@ ServiceHost migration remains subject to successful native tests and
 sanitizer runs; a green build of the earlier Component-disabled graph is not
 evidence for this stage.
 
-Local builds and CI use the same root CMakePresets.json. Historical design notes
+Local builds and CI use the same root `slate.json`. Historical design notes
 may record earlier SDK contracts; current build and ABI instructions are in README.
 
 ## CHTTP 0.1.6 Application boundary

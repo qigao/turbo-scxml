@@ -86,7 +86,7 @@ def verify(directory, lock_path, version, expected):
             "version": version,
             "profile": profile,
             "triplet": locked["triplet"],
-            "qualification": "cross-build" if profile.startswith("android-") else "native-ctest",
+            "qualification": "cross-build" if profile.startswith("android-") else "native-slate-test",
             "producer": expected,
             "sdk_lock_sha256": lock_digest,
             "cache": lock["cache"],
@@ -112,8 +112,14 @@ def verify(directory, lock_path, version, expected):
                      "include/scxml/chttp_event_io.h", "include/ccxml/ccxml.h",
                      "include/voicexml/voicexml.h"} <= members,
                     f"{profile}: missing public SDK files")
-            require(any(name.endswith("/cmake/TurboSCXML/TurboSCXMLConfig.cmake")
-                        for name in members), f"{profile}: missing CMake package")
+            for target in ("turbo_scxml", "turbo_ccxml", "turbo_scxml_component",
+                           "turbo_voicexml", "turbo_voicexml_cmeta", "turbo_scxml_cnet_event_io",
+                           "turbo_scxml_chttp_event_io", "turbo_ccxml_quickjs", "turbo_voicexml_quickjs"):
+                metadata_path = f"share/slate/{target}/pkg.json"
+                require(metadata_path in members, f"{profile}: missing {metadata_path}")
+                pkg = json.load(tar.extractfile(metadata_path))
+                require(pkg["name"] == target and pkg["version"] == version,
+                        f"{profile}: incorrect Slate export for {target}")
         sums.append(f"{row['sha256']}  {name}\n")
         print(f"{profile}: verified {row['sha256']} ({row['size']} bytes)")
     require((directory / "SHA256SUMS").read_text(encoding="utf-8") == "".join(sums),
@@ -135,12 +141,11 @@ def prepare(stage, version, run_id):
     attempt = run["run_attempt"]
     expected = producer(repository, source, run_id, attempt)
     subprocess.run(["git", "merge-base", "--is-ancestor", source, "HEAD"], check=True)
-    cmake = subprocess.check_output(["git", "show", f"{source}:CMakeLists.txt"], text=True)
-    require(re.search(r"^project\(TurboSCXML VERSION ([0-9]+\.[0-9]+\.[0-9]+)\b",
-                      cmake, re.MULTILINE).group(1) == version, "Source version does not match")
+    project = json.loads(subprocess.check_output(["git", "show", f"{source}:slate.json"]))
+    require(project["version"] == version, "Source version does not match")
     stage.mkdir(parents=True, exist_ok=False)
     lock = stage / "sdk-lock.json"
-    lock.write_bytes(subprocess.check_output(["git", "show", f"{source}:cmake/ci/sdk-lock.json"]))
+    lock.write_bytes(subprocess.check_output(["git", "show", f"{source}:ci/sdk-lock.json"]))
     artifact_name = f"turbo-scxml-release-bundle-{source}-{attempt}"
     pages = gh_json("--paginate", "--slurp",
                     f"repos/{repository}/actions/runs/{run_id}/artifacts?per_page=100")

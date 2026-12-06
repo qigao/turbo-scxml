@@ -81,7 +81,8 @@ static bool run_log_program(const char *source, bool install_logger,
             .min_level = SALTS_LOG_LEVEL_DEBUG, .buffer_size = 0u};
         logger = tlog_create(&log_config);
         if (logger == NULL) goto cleanup;
-        sink = sink_callback_create(capture_scxml_log, capture);
+        sink = sink_custom_create(&(sink_custom_opts_t){
+            .write = capture_scxml_log, .user_data = capture});
         if (sink == NULL || tlog_add_sink(logger, sink) != 0) goto cleanup;
         sink = NULL;
         tlog_set_default(logger);
@@ -2917,8 +2918,8 @@ suite("SCXML Core to native CFlow Statechart compiler") {
             .min_level = SALTS_LOG_LEVEL_DEBUG, .buffer_size = 0u};
         tlog_t *previous_logger = tlog_peek_default();
         tlog_t *logger = tlog_create(&log_config);
-        log_sink_t *sink = sink_callback_create(
-            capture_scxml_log, &capture);
+        log_sink_t *sink = sink_custom_create(&(sink_custom_opts_t){
+            .write = capture_scxml_log, .user_data = &capture});
         cflow_event_view tick = {0};
         cflow_event_view done = {0};
         cflow_event_view finish = {0};

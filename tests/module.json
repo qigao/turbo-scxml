@@ -1,0 +1,537 @@
+{
+  "targets": {
+    "voicexml_dialog_quickjs_fia_test": {
+      "kind": "executable",
+      "when": {
+        "config": ["quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "full", "full-asan"]
+      },
+      "sources": {"files": ["voicexml_dialog_cmeta_test.c"]},
+      "test": {"timeout": 30},
+      "private": {
+        "deps": [
+          "turbo_scxml", "tinytest", "turbo_voicexml_quickjs_fia", "turbo_voicexml_cmeta",
+          "turbo_voicexml_dialog_manager", "turbo_quickjs_sandbox", "turbo_ccxml_quickjs"
+        ],
+        "defines": {"TURBOSCXML_TEST_QUICKJS_FIA": "1"},
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "scxml_chttp_resource_test": {
+      "kind": "executable",
+      "when": {
+        "config": [
+          "resource", "chttp", "quickjs-resource", "quickjs-chttp", "base-resource", "base-chttp",
+          "base-quickjs-resource", "base-quickjs-chttp", "full", "full-asan"
+        ]
+      },
+      "sources": {"files": ["scxml_chttp_resource_test.c", "$root/src/chttp_event_io_app.c"]},
+      "test": {},
+      "private": {
+        "deps": ["turbo_scxml", "tinytest", "turbo_scxml_chttp_resource", "chttp_app"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    }
+  },
+  "include": ["voicexml/module.json", "fuzz/module.json", "package/module.json"],
+  "forEach": [
+    {
+      "files": ["voicexml_dialog_cmeta_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+            "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+            "ci-core"
+          ]
+        },
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_voicexml_cmeta", "turbo_voicexml_dialog_manager"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_subdialog_owner_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+            "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+            "ci-core"
+          ]
+        },
+        "test": {},
+        "private": {
+          "deps": ["turbo_voicexml_subdialog_owner", "tinytest"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_document_store_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_voicexml_document_store"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_script_resource_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_voicexml_script_resource"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_submit_resource_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_voicexml_submit_resource"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_dialog_manager_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_voicexml_dialog_manager", "tinytest"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "salts"],
+          "defines": {"SCXML_FIXTURE_DIR": "\"$root/tests/fixtures\""},
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_ast_test.c", "scxml_cmeta_test.c", "scxml_provider_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_event_io_contract_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "salts"],
+          "defines": {"SCXML_W3C_FIXTURE_DIR": "\"$root/tests/w3c\""},
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_invoke_child_materialization_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest"],
+          "defines": {"SCXML_W3C_FIXTURE_DIR": "\"$root/tests/w3c\""},
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_component_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {"config": ["full", "full-asan", "component"]},
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_scxml_component"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_component_dialog_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {"config": ["full", "full-asan", "component"]},
+        "test": {"timeout": 60},
+        "private": {
+          "deps": [
+            "turbo_scxml", "tinytest", "turbo_scxml_component", "turbo_voicexml_dialog_manager",
+            "turbo_voicexml_script_resource"
+          ],
+          "includeDirs": ["$root/src", "$root/include"]
+        },
+        "variants": [
+          {
+            "when": {
+              "config": [
+                "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+                "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component",
+                "cnet", "ci-core"
+              ]
+            },
+            "private": {
+              "deps": ["turbo_voicexml_cmeta"],
+              "defines": {"VXML_COMPONENT_TEST_CMETA": "1"}
+            }
+          },
+          {
+            "when": {
+              "config": [
+                "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+                "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+                "full-asan"
+              ]
+            },
+            "private": {
+              "deps": ["turbo_voicexml_quickjs"],
+              "defines": {"VXML_COMPONENT_TEST_QUICKJS": "1"}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": ["scxml_host_router_test.c", "scxml_host_event_io_test.c", "scxml_host_delay_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {"config": ["full", "full-asan", "host", "cnet", "ci-core"]},
+        "test": {"timeout": 30},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_scxml_host", "salts"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_cnet_ingress_test.c", "scxml_cnet_egress_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {"config": ["full", "full-asan", "cnet", "ci-core"]},
+        "test": {"timeout": 40},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_scxml_cnet_event_io", "salts"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_cnet_frame_ingress_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {"config": ["full", "full-asan", "cnet", "ci-core"]},
+        "test": {"timeout": 30},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_scxml_cnet_event_io", "salts"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_cnet_domain_fence_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {"config": ["full", "full-asan", "cnet", "ci-core"]},
+        "test": {"timeout": 40},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_scxml_cnet_event_io", "salts"],
+          "includeDirs": ["$root/src", "$root/include"]
+        },
+        "variants": [
+          {
+            "when": {"config": ["full", "full-asan", "component"]},
+            "private": {
+              "deps": ["turbo_scxml_component"],
+              "defines": {"SCXML_CNET_TEST_COMPONENT": "1"}
+            }
+          },
+          {
+            "when": {"config": ["full", "full-asan"]},
+            "private": {
+              "deps": ["turbo_scxml_host"],
+              "defines": {"SCXML_CNET_TEST_HOST": "1"}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": ["scxml_cnet_request_generation_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {"config": ["full", "full-asan", "cnet", "ci-core"]},
+        "test": {"timeout": 40},
+        "private": {
+          "deps": [
+            "turbo_scxml", "tinytest", "turbo_scxml_cnet_event_io", "native_io", "salts",
+            "cmeta_provider"
+          ],
+          "includeDirs": ["$root/src", "$root/include"]
+        },
+        "variants": [
+          {
+            "when": {"config": ["full", "full-asan", "component"]},
+            "private": {
+              "deps": ["turbo_scxml_component"],
+              "defines": {"SCXML_CNET_TEST_COMPONENT": "1"}
+            }
+          },
+          {
+            "when": {"os": "windows"},
+            "private": {"libs": ["ws2_32"]}
+          }
+        ]
+      }
+    },
+    {
+      "files": ["scxml_w3c_conformance_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "salts", "cmeta_cstl"],
+          "defines": {"SCXML_W3C_FIXTURE_DIR": "\"$root/tests/w3c\""},
+          "includeDirs": ["$root/src", "$root/include"]
+        },
+        "variants": [
+          {
+            "when": {
+              "config": [
+                "event-io", "chttp", "quickjs-event-io", "quickjs-chttp", "base-event-io",
+                "base-chttp", "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan"
+              ]
+            },
+            "private": {
+              "deps": ["turbo_scxml_chttp_event_io"],
+              "defines": {"TURBOSCXML_TEST_CHTTP_EVENT_IO": "1"}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": ["scxml_expr_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "cmeta_cmeta"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_sequence_test.c", "scxml_foreach_test.c", "scxml_managed_foreach_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "cmeta_cstl"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["ccxml_program_test.c", "ccxml_send_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_ccxml"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["ccxml_session_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_ccxml", "turbo_voicexml_dialog_manager"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["ccxml_cmeta_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_ccxml", "cmeta_cstl"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["scxml_quickjs_test.c"],
+      "target": {
+        "kind": "executable",
+        "test": {"timeout": 30},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "cmeta_cstl"],
+          "defines": {"SCXML_W3C_FIXTURE_DIR": "\"$root/tests/w3c\""},
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["ccxml_quickjs_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+            "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+            "full-asan"
+          ]
+        },
+        "test": {"timeout": 30},
+        "private": {
+          "deps": [
+            "turbo_scxml", "tinytest", "turbo_ccxml_quickjs", "turbo_voicexml_dialog_manager",
+            "turbo_voicexml_quickjs", "turbo_voicexml_script_resource"
+          ],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_quickjs_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+            "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+            "full-asan"
+          ]
+        },
+        "test": {},
+        "private": {
+          "deps": [
+            "turbo_voicexml_quickjs", "turbo_voicexml_script_resource",
+            "turbo_voicexml_dialog_manager", "tinytest"
+          ],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_quickjs_fia_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": ["quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "full", "full-asan"]
+        },
+        "test": {"timeout": 30},
+        "private": {
+          "deps": [
+            "turbo_voicexml_quickjs_fia", "turbo_voicexml_cmeta", "turbo_quickjs_sandbox",
+            "data_bind", "tinytest"
+          ],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["quickjs_sandbox_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+            "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+            "full-asan"
+          ]
+        },
+        "test": {},
+        "private": {
+          "deps": ["turbo_quickjs_sandbox", "tinytest"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["quickjs_cmeta_bridge_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+            "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+            "full-asan"
+          ]
+        },
+        "test": {},
+        "private": {
+          "deps": ["turbo_quickjs_cmeta_bridge", "turbo_quickjs_sandbox", "cmeta_cmeta", "tinytest"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": ["voicexml_chttp_resource_test.c"],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "resource", "chttp", "quickjs-resource", "quickjs-chttp", "base-resource", "base-chttp",
+            "base-quickjs-resource", "base-quickjs-chttp", "full", "full-asan"
+          ]
+        },
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_voicexml_chttp_resource"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    },
+    {
+      "files": [
+        "scxml_chttp_codec_test.c", "scxml_chttp_lifecycle_test.c", "scxml_chttp_egress_test.c",
+        "scxml_chttp_ingress_test.c"
+      ],
+      "target": {
+        "kind": "executable",
+        "when": {
+          "config": [
+            "event-io", "chttp", "quickjs-event-io", "quickjs-chttp", "base-event-io", "base-chttp",
+            "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan"
+          ]
+        },
+        "test": {},
+        "private": {
+          "deps": ["turbo_scxml", "tinytest", "turbo_scxml_chttp_event_io"],
+          "includeDirs": ["$root/src", "$root/include"]
+        }
+      }
+    }
+  ]
+}

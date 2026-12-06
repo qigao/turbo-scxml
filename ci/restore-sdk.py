@@ -9,7 +9,7 @@ import sys
 import tarfile
 
 ROOT = Path.cwd()
-LOCK = json.loads((ROOT / "cmake/ci/sdk-lock.json").read_text(encoding="utf-8"))
+LOCK = json.loads((ROOT / "ci/sdk-lock.json").read_text(encoding="utf-8"))
 profile = sys.argv[1]
 triplet = sys.argv[2]
 selected = LOCK["profiles"][profile]
@@ -29,7 +29,7 @@ deps = ROOT / "build/dependencies"
 deps.mkdir(parents=True, exist_ok=True)
 env = {"VCPKG_CACHE_VERSION": LOCK["cache"], "VCPKG_TARGET_TRIPLET": triplet}
 version_keys = {"salts-base": "SALTS_BASE_VERSION", "cmeta": "CMETA_VERSION",
-                "salts-utils": "SALTS_UTILS_VERSION", "salts-cnet": "SALTS_CORE_VERSION",
+                "salts-utils": "SALTS_UTILS_VERSION", "salts-cnet": "SALTS_CNET_VERSION",
                 "chttp": "CHTTP_VERSION"}
 
 def acquire(asset):
@@ -80,7 +80,18 @@ run("resolve-release", descriptor, "--output-lock", cache_lock)
 cache_root = deps / ("vcpkg-" + triplet)
 run("locked", cache_lock, "--destination", cache_root, "--payload", "vcpkg_installed")
 env["VCPKG_INSTALLED_DIR"] = json.loads((cache_root / "receipt.json").read_text(encoding="utf-8"))["root"]
-env["SALTS_CNET_ROOT"] = env["SALTSCORE_ROOT"]
+host = os.environ["RUNNER_OS"].lower() + "-" + os.environ["RUNNER_ARCH"].lower()
+slate = LOCK["slate"]
+cli = slate["hosts"][host]
+cli_root = deps / "slate"
+cli_root.mkdir()
+subprocess.run(["tar", "xf", str(acquire(cli)), "-C", str(cli_root)], check=True)
+cli_bin = cli_root / f"slate-{slate['version']}-{host}" / "bin"
+subprocess.run([str(cli_bin / ("slate.exe" if os.name == "nt" else "slate")), "--version"], check=True)
+with Path(os.environ["GITHUB_PATH"]).open("a", encoding="utf-8") as output:
+    output.write(f"{cli_bin.as_posix()}\n")
+if profile.startswith("android-"):
+    env["ANDROID_NDK_TOOLCHAIN_DIR"] = os.environ["ANDROID_NDK_LATEST_HOME"] + "/toolchains/llvm/prebuilt/linux-x86_64"
 
 # Native Windows toolchains come from the cache's published compiler contract.
 if profile.startswith("windows-llvm-mingw-"):

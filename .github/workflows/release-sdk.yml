@@ -44,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           PRODUCER_RUN: ${{ inputs.producer_run }}
-        run: python cmake/ci/release-sdk.py prepare stage/verified "$VERSION" "$PRODUCER_RUN"
+        run: python ci/release-sdk.py prepare stage/verified "$VERSION" "$PRODUCER_RUN"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-native-release
@@ -78,4 +78,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: python cmake/ci/release-sdk.py publish stage/verified "$VERSION"
+        run: python ci/release-sdk.py publish stage/verified "$VERSION"
