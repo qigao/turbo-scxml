@@ -394,6 +394,18 @@ SDKs, not standalone runtime bundles. They require the matching external SDK
 family. A release bundle is assembled only after the entire CI matrix passes;
 the manifest and SHA256SUMS bind its seven archives to the producer run.
 
+### Migration from 0.1.1 to 0.1.2
+
+Build with Slate 0.1.26 and replace downstream CMake package imports with the
+installed Slate target metadata. The SaltsUtils SDK provides the QuickJS
+binding. See [SDK consumption](#sdk-consumption) and the
+[upstream version table](#upstream-dependency-versions).
+
+Rebuild CCXML and VoiceXML callers against the new headers. The layout of
+`ccxml_event` now includes the dialog ID, typed result and error reason.
+Copy any result data you retain after synchronous dispatch. SCXML callers
+continue to use `scxml_compile_cmeta_v4` and `scxml_session_init_cmeta_v5`.
+
 ### Migration from 0.1.0 to 0.1.1
 
 0.1.1 is a pre-1.0 SDK revision with deliberate source/ABI breaks, not an
@@ -416,9 +428,8 @@ The consolidation is tracked in [#320](https://github.com/qigao/turbo-scxml/issu
 and was qualified on main at
 [`f02fe87e`](https://github.com/qigao/turbo-scxml/commit/f02fe87e29df4b209f9849fbfd72980c0f5ea163)
 by [Native SDK CI #793](https://github.com/qigao/turbo-scxml/actions/runs/46280178642).
-This is source qualification before the version bump, not a claim that the
-0.1.1 package has already been produced or published. A new successful main
-producer is mandatory for release.
+The published [0.1.1 SDK](https://github.com/qigao/turbo-scxml/releases/tag/v0.1.1)
+identifies its release producer and source commit.
 
 ### Publishing an SDK release
 
@@ -433,10 +444,9 @@ overwritten; any failed draft upload requires explicit maintainer cleanup.
 No release is triggered by pull requests or ordinary pushes.
 
 ```sh
-gh workflow run release-sdk.yml --ref main -f version=0.1.1 -f producer_run="$PRODUCER_RUN" -f publish=false
+gh workflow run release-sdk.yml --ref main -f version=0.1.2 -f producer_run="$PRODUCER_RUN" -f publish=false
 ```
 
-Set `PRODUCER_RUN` to the successful **main push** Native SDK CI run
-ID that built exactly 0.1.1. After verification and explicit publication
-approval, invoke the same workflow with `publish=true`. Never reuse a
-0.1.0 producer for a new version.
+Set `PRODUCER_RUN` to the successful **main push** Native SDK CI run ID
+for the version being released. After verification and explicit publication
+approval, invoke the same workflow with `publish=true` and the same run ID.

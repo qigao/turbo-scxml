@@ -1,5 +1,5 @@
 {
-  "version": "0.1.1",
+  "version": "0.1.2",
   "include": ["slates/Platforms.json", "slates/Profiles.json"],
   "env": [
     "CHTTP_ROOT", "SALTS_CNET_ROOT", "SALTS_UTILS_ROOT", "CMETA_ROOT", "SALTS_BASE_ROOT",
