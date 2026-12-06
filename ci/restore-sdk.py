@@ -112,7 +112,7 @@ if profile.startswith("windows-llvm-mingw-"):
 with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
     for key, value in env.items():
         output.write(f"{key}={str(value).replace(chr(92), '/')}\n")
-# Native tests need the DLL/shared-library search roots of the complete SDK set.
+# Windows also needs the compiler runtime on PATH. POSIX executables use Slate's staged libraries.
 roots = [env[p["root"]] for p in LOCK["packages"]]
 if profile.startswith("windows-"):
     with Path(os.environ["GITHUB_PATH"]).open("a", encoding="utf-8") as output:
@@ -121,7 +121,3 @@ if profile.startswith("windows-"):
         output.write(f"{env['VCPKG_INSTALLED_DIR']}/{triplet}/bin\n")
         output.write(f"{env['LLVM_MINGW_ROOT']}/bin\n")
         output.write(f"{env['LLVM_MINGW_ROOT']}/{env['LLVM_MINGW_TARGET']}/bin\n")
-elif not profile.startswith("android-"):
-    variable = "DYLD_LIBRARY_PATH" if profile.startswith("macos-") else "LD_LIBRARY_PATH"
-    with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
-        output.write(f"{variable}={os.pathsep.join([root + '/lib' for root in roots] + [env['VCPKG_INSTALLED_DIR'] + '/' + triplet + '/lib'])}\n")
