@@ -2963,8 +2963,8 @@ static bool run_w3c_invoke_cancellation_fixture(
         require_exit_logs = true;
         logger = tlog_create(&log_config);
         if (logger == NULL) goto cleanup;
-        sink = sink_callback_create(
-            w3c_capture_invoke_cancellation_log, &cancellation_log);
+        sink = sink_custom_create(&(sink_custom_opts_t){
+            .write = w3c_capture_invoke_cancellation_log, .user_data = &cancellation_log});
         if (sink == NULL || tlog_add_sink(logger, sink) != 0) goto cleanup;
         sink = NULL;
         tlog_set_default(logger);

@@ -88,10 +88,6 @@ jobs:
       CI_ANDROID_ABI: ${{ matrix.android-abi }}
       CI_SANITIZER: ${{ matrix.sanitizer }}
       CI_TESTS: ${{ matrix.tests && 'ON' || 'OFF' }}
-      CMAKE_BUILD_PARALLEL_LEVEL: 3
-      CCACHE_DIR: ${{ github.workspace }}/build/ccache
-      CCACHE_BASEDIR: ${{ github.workspace }}
-      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v4
         with:
@@ -108,40 +104,36 @@ jobs:
       - name: Restore pinned SDKs, shared cache and Windows compiler
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python cmake/ci/restore-sdk.py "$CI_PROFILE" "$CI_TRIPLET"
+        run: python ci/restore-sdk.py "$CI_PROFILE" "$CI_TRIPLET"
       - name: Linux build prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build pkg-config libpipewire-0.3-dev libx11-dev libxext-dev
-      - uses: qigao/vcpkg-cache/.github/actions/setup-ccache@v0.1.9
-      - uses: actions/cache@v4
-        with:
-          path: build/ccache
-          key: scxml-ccache-${{ matrix.profile }}-${{ matrix.sanitizer }}-${{ hashFiles('cmake/ci/sdk-lock.json') }}-${{ github.sha }}
-          restore-keys: scxml-ccache-${{ matrix.profile }}-${{ matrix.sanitizer }}-${{ hashFiles('cmake/ci/sdk-lock.json') }}-
-      - name: Configure full language and transport graph
-        run: bash cmake/ci/configure-native.sh build/native
-      - name: Build native graph
-        run: cmake --build build/native -- -k 0
+          sudo apt-get install -y --no-install-recommends llvm ninja-build pkg-config libpipewire-0.3-dev libx11-dev libxext-dev
+      - name: Set up llvm-ar for Apple Clang
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew install llvm
+          mkdir -p "$RUNNER_TEMP/slate-tools"
+          ln -s "$(brew --prefix llvm)/bin/llvm-ar" "$RUNNER_TEMP/slate-tools/llvm-ar"
+          echo "$RUNNER_TEMP/slate-tools" >> "$GITHUB_PATH"
+      - name: Build full language and transport graph
+        run: bash ci/slate-native.sh build native
       - name: Execute repository regression and W3C tests
         if: matrix.tests
-        run: ctest --test-dir build/native --output-on-failure --no-tests=error --output-junit ctest.xml
-      - name: Configure and test core without QuickJS, ACE Component or HTTP
+        run: bash ci/slate-native.sh test native | tee build/native/tests.log
+      - name: Build and test core with Host and CNet
         if: matrix.core-profile
         run: |
-          bash cmake/ci/configure-native.sh build/core \
-            -DTURBOSCXML_ENABLE_QUICKJS=OFF \
-            -DTURBOSCXML_ENABLE_COMPONENT=OFF \
-            -DTURBOSCXML_ENABLE_CHTTP_RESOURCE=OFF \
-            -DTURBOSCXML_ENABLE_CHTTP_EVENT_IO=OFF
-          cmake --build build/core
-          ctest --test-dir build/core --output-on-failure --no-tests=error --output-junit ctest.xml
+          bash ci/slate-native.sh build core
+          bash ci/slate-native.sh test core | tee build/core/tests.log
       - name: Stage Release SDK
         if: matrix.sanitizer == 'none'
         run: |
-          cmake --install build/native --prefix "stage/sdk/$CI_PROFILE"
-          python cmake/ci/package-sdk.py package build/native "stage/sdk/$CI_PROFILE" stage/packages "$CI_PROFILE"
+          bash ci/slate-native.sh install native
+          python ci/package-sdk.py package "stage/sdk/$CI_PROFILE" stage/packages "$CI_PROFILE"
       - uses: actions/upload-artifact@v4
         if: matrix.sanitizer == 'none'
         with:
@@ -153,10 +145,8 @@ jobs:
         with:
           name: scxml-${{ matrix.profile }}-${{ matrix.sanitizer }}-diagnostics
           path: |
-            build/native/Testing/Temporary
-            build/native/ctest.xml
-            build/core/Testing/Temporary
-            build/core/ctest.xml
+            build/native/tests.log
+            build/core/tests.log
             build/dependencies/*/sdk-restore-receipt.json
           if-no-files-found: warn
   result:
@@ -180,11 +170,11 @@ jobs:
           merge-multiple: true
           path: stage/release
       - name: Assemble qualified release bundle
-        run: python cmake/ci/package-sdk.py assemble stage/release
+        run: python ci/package-sdk.py assemble stage/release
       - name: Verify final release manifest and archive contents
         run: |
           version=$(python -c 'import json; print(json.load(open("stage/release/release-manifest.json"))["version"])')
-          python cmake/ci/release-sdk.py verify stage/release cmake/ci/sdk-lock.json "$version"
+          python ci/release-sdk.py verify stage/release ci/sdk-lock.json "$version"
       - uses: actions/upload-artifact@v4
         with:
           name: turbo-scxml-release-bundle-${{ github.sha }}-${{ github.run_attempt }}

@@ -1,0 +1,60 @@
+{
+  "targets": {
+    "voicexml_base_fuzz_smoke": {
+      "kind": "executable",
+      "when": {"config": ["full-asan"]},
+      "sources": {"files": ["voicexml_base_fuzz_smoke.c", "voicexml_fuzz_common.c"]},
+      "test": {
+        "labels": ["voicexml-fuzz"],
+        "environment": ["VOICEXML_FUZZ_TRACE=1"],
+        "timeout": 30
+      },
+      "private": {
+        "deps": ["turbo_voicexml"],
+        "defines": {"VOICEXML_FUZZ_CORPUS_DIR": "\"$root/tests/fuzz/corpus/base\""}
+      }
+    },
+    "voicexml_resource_fuzz_smoke": {
+      "kind": "executable",
+      "when": {"config": ["full-asan"]},
+      "sources": {"files": ["voicexml_resource_fuzz_smoke.c", "voicexml_fuzz_common.c"]},
+      "test": {
+        "labels": ["voicexml-fuzz"],
+        "environment": ["VOICEXML_FUZZ_TRACE=1"],
+        "timeout": 30
+      },
+      "private": {
+        "deps": ["turbo_voicexml_document_store", "turbo_voicexml_submit_resource"],
+        "defines": {"VOICEXML_RESOURCE_FUZZ_CORPUS_DIR": "\"$root/tests/fuzz/corpus/resource\""}
+      }
+    },
+    "voicexml_cmeta_fuzz_smoke": {
+      "kind": "executable",
+      "when": {"config": ["full-asan"]},
+      "sources": {"files": ["voicexml_cmeta_fuzz_smoke.c", "voicexml_fuzz_common.c"]},
+      "test": {
+        "labels": ["voicexml-fuzz"],
+        "environment": ["VOICEXML_FUZZ_TRACE=1"],
+        "timeout": 30
+      },
+      "private": {
+        "deps": ["turbo_voicexml_cmeta"],
+        "defines": {"VOICEXML_CMETA_FUZZ_CORPUS_DIR": "\"$root/tests/fuzz/corpus/cmeta\""}
+      }
+    },
+    "voicexml_quickjs_fuzz_smoke": {
+      "kind": "executable",
+      "when": {"config": ["full-asan"]},
+      "sources": {"files": ["voicexml_quickjs_fuzz_smoke.c", "voicexml_fuzz_common.c"]},
+      "test": {
+        "labels": ["voicexml-fuzz"],
+        "environment": ["VOICEXML_FUZZ_TRACE=1"],
+        "timeout": 30
+      },
+      "private": {
+        "deps": ["turbo_voicexml_quickjs"],
+        "defines": {"VOICEXML_QUICKJS_FUZZ_CORPUS_DIR": "\"$root/tests/fuzz/corpus/quickjs\""}
+      }
+    }
+  }
+}

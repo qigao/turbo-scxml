@@ -1,6 +1,6 @@
 /build/
-/stage/
-/CMakeUserPresets.json
+/out/
+/.env
 /.worktrees/
 /vcpkg_installed/
 /.codegraph/
@@ -8,3 +8,4 @@
 /.vscode/
 *.user
 *.suo
+/stage/

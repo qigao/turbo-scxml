@@ -131,20 +131,20 @@ TurboSCXML does not own:
 
 ## Public components
 
-| CMake target | Responsibility |
+| Slate target | Responsibility |
 | --- | --- |
-| `TurboSCXML::SCXML` | SCXML compiler/session/runtime facade over CFlow Statechart, including CMeta provider bridges |
-| `TurboSCXML::Component` | ACE ServiceHost-scoped Provider composition, SCXML DataBind resources and VoiceXML document/script/data adapters |
-| `TurboSCXML::Host` | provider-neutral bounded session routing |
-| `TurboSCXML::CNetEventIO` | owner-driven CNet Event I/O |
-| `TurboSCXML::CCXML` | CCXML layer |
-| `TurboSCXML::VoiceXML` | bounded VoiceXML core profile |
-| `TurboSCXML::VoiceXMLDialogManager` | bounded CCXML dialogprepare/start/terminate bridge over the VoiceXML core |
-| `TurboSCXML::VoiceXMLDocumentStore` | bounded URI resolution + immutable VoiceXML document/program cache |
-| `TurboSCXML::VoiceXMLCHttpResource` | optional CHTTP-backed VoiceXML document provider bridge |
-| `TurboSCXML::VoiceXMLCMeta` | optional CMeta-backed VoiceXML data-model profile |
-| `TurboSCXML::CHttpResource` | optional host-authorized HTTP resource adapter |
-| `TurboSCXML::CHttpEventIO` | optional BasicHTTP Event I/O processor |
+| `turbo_scxml` | SCXML compiler/session/runtime facade over CFlow Statechart, including CMeta provider bridges |
+| `turbo_scxml_component` | ACE ServiceHost-scoped Provider composition, SCXML DataBind resources and VoiceXML document/script/data adapters |
+| `turbo_scxml_host` | provider-neutral bounded session routing |
+| `turbo_scxml_cnet_event_io` | owner-driven CNet Event I/O |
+| `turbo_ccxml` | CCXML layer |
+| `turbo_voicexml` | bounded VoiceXML core profile |
+| `turbo_voicexml_dialog_manager` | bounded CCXML dialogprepare/start/terminate bridge over the VoiceXML core |
+| `turbo_voicexml_document_store` | bounded URI resolution + immutable VoiceXML document/program cache |
+| `turbo_voicexml_chttp_resource` | optional CHTTP-backed VoiceXML document provider bridge |
+| `turbo_voicexml_cmeta` | optional CMeta-backed VoiceXML data-model profile |
+| `turbo_scxml_chttp_resource` | optional host-authorized HTTP resource adapter |
+| `turbo_scxml_chttp_event_io` | optional BasicHTTP Event I/O processor |
 
 The public C API is available through:
 
@@ -173,80 +173,77 @@ The model is intentionally bounded and caller-driven:
 
 ## Build
 
-CMake 3.25+ for presets, Ninja, Python 3.12 for SDK restoration and a matching
-Clang toolchain are required. Windows uses LLVM-MinGW; Android uses NDK API 26.
-Use the exact published SDK family pinned in [sdk-lock.json](cmake/ci/sdk-lock.json).
-CI restores the shared vcpkg-cache archive; it never builds ports or uses NuGet.
+Use Slate 0.1.26, Ninja and SDKs for the target compiler and architecture.
+Set their roots in the process environment or copy `.env.example` to `.env`.
+Use a separate build directory for each SDK, compiler and preset combination.
 
-| SDK | Release | Environment root |
+### Upstream dependency versions
+
+| Package | Version | Installed root |
 | --- | --- | --- |
-| SaltsBase | 0.1.11 | `SALTS_BASE_ROOT` |
-| CMeta | 0.1.11 | `CMETA_ROOT` |
-| SaltsUtils | 0.1.10 | `SALTS_UTILS_ROOT` |
-| SaltsCNet | 0.1.23 | `SALTS_CNET_ROOT` |
-| CHttp | 0.1.7 | `CHTTP_ROOT` |
-| vcpkg-cache | 0.1.9 | `VCPKG_INSTALLED_DIR` |
+| SaltsBase | 0.1.17 | `SALTS_BASE_ROOT` |
+| CMeta | 0.1.16 | `CMETA_ROOT` |
+| SaltsUtils | 0.1.17 | `SALTS_UTILS_ROOT` |
+| SaltsCNet | 0.1.30 | `SALTS_CNET_ROOT` |
+| CHttp | 0.2.5 | `CHTTP_ROOT` |
+| vcpkg-cache | 0.1.9 | `VCPKG_INSTALLED_DIR` (MSVC uses `VCPKG_INSTALLED_DIR_MSVC`) |
 
-Set the roots to extracted, architecture-matched SDK directories, and set
-`VCPKG_TARGET_TRIPLET` to the matching preinstalled cache triplet in the lock.
-Set the matching runtime DLL/shared-library paths before running native tests.
-Windows additionally sets `LLVM_MINGW_ROOT` and `LLVM_MINGW_TARGET`
-(`x86_64-w64-mingw32` or `aarch64-w64-mingw32`).
-Android sets `ANDROID_NDK_LATEST_HOME` to the selected NDK directory.
+[The release lock](ci/sdk-lock.json) records upstream producer commits, archive digests
+and the host Slate executables. CI uses Python 3.12 and the release-matched
+vcpkg-cache checkout to restore these inputs. Select MSVC roots in a VS developer
+shell or LLVM-MinGW roots with `LLVM_MINGW_ROOT`. Android uses NDK API 26 and
+`ANDROID_NDK_TOOLCHAIN_DIR`.
 
-The same checked-in presets drive local development and CI:
-
-| Preset | Toolchain / configuration |
+| Preset | Features |
 | --- | --- |
-| `native-release`, `native-debug` | Linux/macOS Clang |
-| `windows-release`, `windows-debug` | Windows LLVM-MinGW |
-| `android-x64`, `android-arm64` | Android cross-build, no host CTest |
+| `base` | SCXML, CCXML and the VoiceXML core and resource owners |
+| `release` | Base plus VoiceXML CMeta and subdialog ownership |
+| `quickjs`, `resource`, `event-io`, `chttp` | Release plus the selected script or HTTP adapters |
+| `component`, `host`, `cnet` | Static ACE Component, Host routing, or Host with CNet Event I/O |
+| `full` | All public language and transport targets |
+| `ci-core` | VoiceXML CMeta, Host and CNet |
+| `full-asan` | Full graph and deterministic fuzz suites with Linux Clang ASan+UBSan |
 
-For example, Linux/macOS Release:
+[Profiles.json](slates/Profiles.json) also defines combinations such as
+`quickjs-chttp` and `base-quickjs-resource`. Build, test and stage all public
+targets on Windows LLVM-MinGW with:
 
 ```sh
-cmake --fresh --preset native-release
-cmake --build --preset native-release
-ctest --preset native-release
+slate build --preset full --compiler llvm-mingw --build-dir build/mingw-full --tests
+slate test --preset full --compiler llvm-mingw --build-dir build/mingw-full
+slate install --preset full --compiler llvm-mingw --build-dir build/mingw-full --components runtime,dev --prefix stage/full
 ```
 
-For Windows use `windows-release` in the same three commands. Android uses
-configure and build only. Optional features can be disabled explicitly with
-`-DTURBOSCXML_ENABLE_...=OFF`; the full presets enable all public features.
+For native Linux x64 select `--platform linux-x64 --compiler clang`. For Android
+ARM64 select `--platform android-arm64 --compiler clang` on the build and install
+commands. Native CI runs the W3C corpus and module tests. Android CI cross-builds
+and checks the load alignment of packaged shared libraries.
 
-The [Native SDK CI](.github/workflows/native-sdk-ci.yml) qualifies Linux and
-Windows x64/ARM64, macOS ARM64, Android x64/ARM64 and Linux ASan+UBSan,
-plus a reduced Linux core build. Android validation is cross-build only.
-Native executable tests include the W3C corpus and static ACE lifecycle tests;
-no installer or consumer test graph is used. The released SDK lock contains
-only the seven ordinary platform profiles. TSan is an owner-repository
-source qualification activity, not a required published dependency or a
-downstream release gate. ASan+UBSan instruments TurboSCXML, not the ordinary
-prebuilt dependencies. File reproducible defects in the responsible GitHub
-repository with exact dependency versions and CI evidence.
+### SDK consumption
 
-## CMake consumption
+Set `TURBOSCXML_ROOT` to the installed prefix. Import the desired package
+alongside the matching upstream packages in the downstream `slate.json`:
 
-```cmake
-find_package(TurboSCXML CONFIG REQUIRED
-  PATHS "${TURBOSCXML_ROOT_PATH}"
-  NO_DEFAULT_PATH)
-
-target_link_libraries(app PRIVATE TurboSCXML::SCXML)
+```json
+{
+  "env": ["TURBOSCXML_ROOT"],
+  "libraries": ["${envPath:TURBOSCXML_ROOT}/share/slate/turbo_scxml/pkg.json"]
+}
 ```
 
-The package is intended to fail fast when its configured dependency profile is missing. It should not silently search a different profile or revive legacy package ownership.
+Add `"deps": ["turbo_scxml"]` to the consuming target's `public` or `private`
+section. Each installed `pkg.json` declares its upstream dependency versions.
 
 ## Optional QuickJS profile
 
-`TURBOSCXML_ENABLE_QUICKJS` enables the bounded QuickJS-NG profiles, using the
-existing vcpkg `quickjs-ng` dependency:
+The `quickjs` and `full` presets enable the bounded QuickJS-NG profiles. They import
+`salts_quickjs_binding`, the Slate export of `Salts::QuickJS` from SaltsUtils.
 
 | Profile | Public entry |
 | --- | --- |
-| SCXML datamodel | `TurboSCXML::SCXML`, `<scxml/scxml.h>` |
-| CCXML conditions and dynamic strings | `TurboSCXML::CCXMLQuickJS`, `<ccxml/quickjs.h>` |
-| VoiceXML datamodel | `TurboSCXML::VoiceXMLQuickJS`, `<voicexml/quickjs.h>` |
+| SCXML datamodel | `turbo_scxml`, `<scxml/scxml.h>` |
+| CCXML conditions and dynamic strings | `turbo_ccxml_quickjs`, `<ccxml/quickjs.h>` |
+| VoiceXML datamodel | `turbo_voicexml_quickjs`, `<voicexml/quickjs.h>` |
 
 CCXML imports the current CMeta state and `event$` into a fresh context for each
 evaluation. Conditions use JavaScript truth conversion; dynamic destinations
@@ -309,12 +306,12 @@ The feature is optional and does not redefine the core CFlow Statechart ownershi
 
 Two optional adapters exist:
 
-- `TurboSCXML::CHttpResource` — host-authorized synchronous resource access.
-- `TurboSCXML::CHttpEventIO` — bounded BasicHTTP Event I/O.
+- `turbo_scxml_chttp_resource` — host-authorized synchronous resource access.
+- `turbo_scxml_chttp_event_io` — bounded BasicHTTP Event I/O.
 
 They are adapter layers only. HTTP ownership belongs to the standalone CHTTP package.
 
-`TurboSCXML::CHttpResource` publicly depends on `CHttp::Client`. `TurboSCXML::CHttpEventIO` publicly depends on both `CHttp::Client` and `CHttp::App`. The old `Salts::CHTTP` ownership assumption is not used.
+`turbo_scxml_chttp_resource` publicly depends on `chttp_client`. `turbo_scxml_chttp_event_io` publicly depends on `chttp_client`, `chttp_app` and `chttp_server`. The old `Salts::CHTTP` ownership assumption is not used.
 
 ## VoiceXML core profile
 
@@ -322,7 +319,7 @@ TurboSCXML also exports:
 
 ```text
 <voicexml/voicexml.h>
-TurboSCXML::VoiceXML
+turbo_voicexml
 ```
 
 The current VoiceXML core is an intentionally bounded, non-media profile. It does not claim full VoiceXML 2.0/2.1 conformance.
@@ -335,11 +332,11 @@ A successful compile owns an immutable representation independent of the source 
 
 ## VoiceXML CMeta profile
 
-When `TURBOSCXML_ENABLE_VOICEXML_CMETA` is enabled, the package also exports:
+The `release` and `full` presets also export the VoiceXML CMeta package.
 
 ```text
 <voicexml/cmeta.h>
-TurboSCXML::VoiceXMLCMeta
+turbo_voicexml_cmeta
 ```
 
 This profile integrates VoiceXML data-model behavior with CMeta while preserving the same explicit program/session ownership rules.
@@ -373,7 +370,7 @@ plan-building fallbacks remain.
 
 ## ACE provider qualification
 
-`TurboSCXML::Component` uses `CMeta::ACE` for ServiceHost generation and scope
+`turbo_scxml_component` uses `cmeta_ace` for ServiceHost generation and scope
 ownership. Configurator builds the static Provider graph with exact
 reflected native ABI. Session adapters borrow scoped providers and must
 settle before their generation can drain.
@@ -392,7 +389,7 @@ See [split SDK CI](docs/specs/split-sdk-ci.md) and
 
 The native CI stages the seven Release SDKs only after the platform's build and
 applicable native tests pass. Each archive includes headers, static libraries,
-CMake package exports, notices, the SDK lock and producer provenance. These are
+Slate package metadata, notices, the SDK lock and producer provenance. These are
 SDKs, not standalone runtime bundles. They require the matching external SDK
 family. A release bundle is assembled only after the entire CI matrix passes;
 the manifest and SHA256SUMS bind its seven archives to the producer run.
@@ -405,7 +402,7 @@ matching static SDK family and its included dependency lock.
 
 - Use current CMeta/ACE static Providers and scoped ServiceHost ownership;
   the former TurboSCXML Plugin/DSO graph is gone.
-- Use `scxml_compile_cmeta_v4` and `scxml_session_init_cmeta_v5` with
+- Use `scxml_compile_cmeta_v4` and `scxml_session_init_cmeta_v5`. Replace V1–V4 session options with `scxml_cmeta_session_options_v5` and use
   the exact current option/descriptor shapes and concrete reflection lifecycle.
 - Use `vxml_session_submit_v4`, `vxml_session_navigation_request` and
   `vxml_dialog_manager_init_v4`. Migrate old submit/navigation projections

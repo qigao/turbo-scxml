@@ -1,0 +1,398 @@
+{
+  "schema": 1,
+  "cache": "0.1.9",
+  "packages": [
+    {
+      "repo": "salts-base",
+      "version": "0.1.17",
+      "root": "SALTS_BASE_ROOT",
+      "pkg": "SaltsBase",
+      "producer": "47030941571",
+      "manifest": {
+        "name": "salts-base-0.1.17-manifest.json",
+        "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-manifest.json",
+        "sha256": "c2c47f24c5bc9d92d57d78b8ad03f3d63d1050f07ec1ef2c8e733a831466bc86",
+        "size": 7933
+      },
+      "source": "f5645fe2c062ca175c140d9e39bf1bb67059e4e0",
+      "release_id": 467237632
+    },
+    {
+      "repo": "cmeta",
+      "version": "0.1.16",
+      "root": "CMETA_ROOT",
+      "pkg": "CMeta",
+      "producer": "47534496710",
+      "manifest": {
+        "name": "cmeta-0.1.16-manifest.json",
+        "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-manifest.json",
+        "sha256": "97884552e090839fa76f6d3227caa75c33dda072fa1a8f3c8f4aff2effa39c1e",
+        "size": 14562
+      },
+      "source": "69181dbaa9dea924d2c00aae60700585a5b955c4",
+      "release_id": 470419906
+    },
+    {
+      "repo": "salts-utils",
+      "version": "0.1.17",
+      "root": "SALTS_UTILS_ROOT",
+      "pkg": "SaltsUtils",
+      "producer": "47536056590",
+      "manifest": {
+        "name": "salts-utils-0.1.17-manifest.json",
+        "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-manifest.json",
+        "sha256": "5d0b6ae820e267e369f66c6f2469f68e1b71722206fafa2e85a4c11f8254a2f4",
+        "size": 18353
+      },
+      "source": "1235b30d740ef23e1279524cbed941d4efba948d",
+      "release_id": 470436744
+    },
+    {
+      "repo": "salts-cnet",
+      "version": "0.1.30",
+      "root": "SALTS_CNET_ROOT",
+      "pkg": "SaltsCNet",
+      "producer": "47295731414",
+      "manifest": {
+        "name": "salts-cnet-0.1.30-manifest.json",
+        "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-manifest.json",
+        "sha256": "79679d0d3aafe063add0174877be720b54ea03e503a80b1a4a5d2ac47d5647c9",
+        "size": 7746
+      },
+      "source": "cf6df184bd16fc3dc4d77322b26f8010c55d5e98",
+      "release_id": 468875945
+    },
+    {
+      "repo": "chttp",
+      "version": "0.2.5",
+      "root": "CHTTP_ROOT",
+      "pkg": "Chttp",
+      "producer": "47538014171",
+      "manifest": {
+        "name": "chttp-0.2.5-manifest.json",
+        "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-manifest.json",
+        "sha256": "c0c88d9e064dccc11b3c8bb4da91a5095d4875793cab7a0fdc340d35fd76e8e6",
+        "size": 26327
+      },
+      "source": "243a1138514a25c1707b85381d90ead5da479e80",
+      "release_id": 470448520
+    }
+  ],
+  "profiles": {
+    "linux-clang-x64": {
+      "triplet": "x64-linux",
+      "assets": {
+        "salts-base": {
+          "name": "salts-base-0.1.17-linux-clang-x64.tar",
+          "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-linux-clang-x64.tar",
+          "sha256": "423f31875b71daa7285ac18de85d9543dee1aa23961436bc96cafe31208fe437",
+          "size": 7117824,
+          "profile": "linux-clang-x64"
+        },
+        "cmeta": {
+          "name": "cmeta-0.1.16-linux-clang-x64.tar",
+          "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-linux-clang-x64.tar",
+          "sha256": "182a118aa214af77a7eef6216e98d8ab3855896699dd6a7e91226341854c9973",
+          "size": 2606080,
+          "profile": "linux-clang-x64"
+        },
+        "salts-utils": {
+          "name": "salts-utils-0.1.17-linux-clang-x64.tar",
+          "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-linux-clang-x64.tar",
+          "sha256": "58f9f366f70e5620192f7d160fb61270baaae360951b0e01920d0cb2662507d6",
+          "size": 8323584,
+          "profile": "linux-clang-x64"
+        },
+        "salts-cnet": {
+          "name": "salts-cnet-0.1.30-linux-x64.tar",
+          "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-linux-x64.tar",
+          "sha256": "de03a4f83511c66bde69684e206d3face372805b625edaec5351f2e3187bcb9a",
+          "size": 3538432,
+          "profile": "linux-x64"
+        },
+        "chttp": {
+          "name": "chttp-0.2.5-linux-clang-x64.tar",
+          "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-linux-clang-x64.tar",
+          "sha256": "b813817b70b98d87c56020982149b6c6a8db254fccafd852ef42076f5cf9b3cd",
+          "size": 2754560,
+          "profile": "linux-clang-x64"
+        }
+      }
+    },
+    "linux-clang-arm64": {
+      "triplet": "arm64-linux",
+      "assets": {
+        "salts-base": {
+          "name": "salts-base-0.1.17-linux-clang-arm64.tar",
+          "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-linux-clang-arm64.tar",
+          "sha256": "515d51d53cf9379e0b630a5e2889c881bf70c73b894a3dbd6793cbb7b20589ed",
+          "size": 6661120,
+          "profile": "linux-clang-arm64"
+        },
+        "cmeta": {
+          "name": "cmeta-0.1.16-linux-clang-arm64.tar",
+          "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-linux-clang-arm64.tar",
+          "sha256": "a5003e865652284fa4135e51b72a382e748a53cf89e0e603d705638e74cb18df",
+          "size": 2576896,
+          "profile": "linux-clang-arm64"
+        },
+        "salts-utils": {
+          "name": "salts-utils-0.1.17-linux-clang-arm64.tar",
+          "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-linux-clang-arm64.tar",
+          "sha256": "1aca1b809934a674413fad6f8a7f3a6718da2eb2812436694fbf74f099fa2f43",
+          "size": 7868928,
+          "profile": "linux-clang-arm64"
+        },
+        "salts-cnet": {
+          "name": "salts-cnet-0.1.30-linux-arm64.tar",
+          "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-linux-arm64.tar",
+          "sha256": "79331e487fb24d59ceed454d41958257201cefa7a27221260c4dee8e8fe30fb4",
+          "size": 3543552,
+          "profile": "linux-arm64"
+        },
+        "chttp": {
+          "name": "chttp-0.2.5-linux-clang-arm64.tar",
+          "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-linux-clang-arm64.tar",
+          "sha256": "905ed73d5b69f03bbed5916c42843fc188d029c5385cd1f584c427978632ae92",
+          "size": 2816000,
+          "profile": "linux-clang-arm64"
+        }
+      }
+    },
+    "macos-clang-arm64": {
+      "triplet": "arm64-osx",
+      "assets": {
+        "salts-base": {
+          "name": "salts-base-0.1.17-macos-clang-arm64.tar",
+          "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-macos-clang-arm64.tar",
+          "sha256": "dc1f0b11091c665907f1c92fe00f04473e5fce5f2e1b9196c289c2d777839cae",
+          "size": 5587456,
+          "profile": "macos-clang-arm64"
+        },
+        "cmeta": {
+          "name": "cmeta-0.1.16-macos-clang-arm64.tar",
+          "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-macos-clang-arm64.tar",
+          "sha256": "b6ebb43cd60b505c32b009bd91bf856440b34e42b02f8c9f636cee651919cd79",
+          "size": 2309632,
+          "profile": "macos-clang-arm64"
+        },
+        "salts-utils": {
+          "name": "salts-utils-0.1.17-macos-clang-arm64.tar",
+          "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-macos-clang-arm64.tar",
+          "sha256": "ffcb0d505df4626787885fd5e41ec1c3478404e7a85bce86f259b40866f34014",
+          "size": 6938112,
+          "profile": "macos-clang-arm64"
+        },
+        "salts-cnet": {
+          "name": "salts-cnet-0.1.30-macos-arm64.tar",
+          "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-macos-arm64.tar",
+          "sha256": "e17487c1fe8dfe808219aa6244f4c4c615c732195540e6d6afd6159b0fd06b97",
+          "size": 2982912,
+          "profile": "macos-arm64"
+        },
+        "chttp": {
+          "name": "chttp-0.2.5-macos-clang-arm64.tar",
+          "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-macos-clang-arm64.tar",
+          "sha256": "204a3f33e4425bccef366910ee93f824ccc795781dac6f81a99570fff0d18c22",
+          "size": 2243584,
+          "profile": "macos-clang-arm64"
+        }
+      }
+    },
+    "windows-llvm-mingw-x64": {
+      "triplet": "qigao-x64-windows-llvm-mingw",
+      "assets": {
+        "salts-base": {
+          "name": "salts-base-0.1.17-windows-llvm-mingw-x64.tar",
+          "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-windows-llvm-mingw-x64.tar",
+          "sha256": "3ae8f64c08afc8367fc4da9b3da2d688796857264fe688387b5bf6ffcffc1d37",
+          "size": 13479936,
+          "profile": "windows-llvm-mingw-x64"
+        },
+        "cmeta": {
+          "name": "cmeta-0.1.16-windows-llvm-mingw-x64.tar",
+          "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-windows-llvm-mingw-x64.tar",
+          "sha256": "41574a074b88f55d605ea55bbc3c4647a9c73bd145607d06ed9634486a74f66b",
+          "size": 2380288,
+          "profile": "windows-llvm-mingw-x64"
+        },
+        "salts-utils": {
+          "name": "salts-utils-0.1.17-windows-llvm-mingw-x64.tar",
+          "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-windows-llvm-mingw-x64.tar",
+          "sha256": "2edf6b9e7cc785697183f9d8b102a318c0d5342bea483ca58fd94cbc271e03f7",
+          "size": 11928576,
+          "profile": "windows-llvm-mingw-x64"
+        },
+        "salts-cnet": {
+          "name": "salts-cnet-0.1.30-windows-x64.tar",
+          "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-windows-x64.tar",
+          "sha256": "fd18532fd6566b80451cb4660aeede78cd02fb73b81c7d74bf419b9ba3be0f19",
+          "size": 5723648,
+          "profile": "windows-x64"
+        },
+        "chttp": {
+          "name": "chttp-0.2.5-windows-llvm-mingw-x64.tar",
+          "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-windows-llvm-mingw-x64.tar",
+          "sha256": "84779280541937203e2148cfb4cdca0d474e6e5fab3c270712faf525e8f2fa62",
+          "size": 2792960,
+          "profile": "windows-llvm-mingw-x64"
+        }
+      }
+    },
+    "windows-llvm-mingw-arm64": {
+      "triplet": "qigao-arm64-windows-llvm-mingw",
+      "assets": {
+        "salts-base": {
+          "name": "salts-base-0.1.17-windows-llvm-mingw-arm64.tar",
+          "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-windows-llvm-mingw-arm64.tar",
+          "sha256": "8a60deb8898206829012c591abc5df15cac22979c5de39801871bf22d14a761e",
+          "size": 13601280,
+          "profile": "windows-llvm-mingw-arm64"
+        },
+        "cmeta": {
+          "name": "cmeta-0.1.16-windows-llvm-mingw-arm64.tar",
+          "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-windows-llvm-mingw-arm64.tar",
+          "sha256": "240f9e2cc8b3f7c093f1c325c1d0c37f515218ea9a223b04fcc1106efdd2466f",
+          "size": 2319872,
+          "profile": "windows-llvm-mingw-arm64"
+        },
+        "salts-utils": {
+          "name": "salts-utils-0.1.17-windows-llvm-mingw-arm64.tar",
+          "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-windows-llvm-mingw-arm64.tar",
+          "sha256": "441550095ca358f8d2aa85d603648532e58707662ffad4b4cb9133565ecc953e",
+          "size": 12528640,
+          "profile": "windows-llvm-mingw-arm64"
+        },
+        "salts-cnet": {
+          "name": "salts-cnet-0.1.30-windows-arm64.tar",
+          "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-windows-arm64.tar",
+          "sha256": "5b86aa97da44468f7e021c8202ed3e0a3a76dd2ac0821f0003541f1168c688b1",
+          "size": 6942720,
+          "profile": "windows-arm64"
+        },
+        "chttp": {
+          "name": "chttp-0.2.5-windows-llvm-mingw-arm64.tar",
+          "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-windows-llvm-mingw-arm64.tar",
+          "sha256": "6adc1bfb26e2d597c79a97d0895539de8a3c734f96a179e4189f3776a9317089",
+          "size": 2628608,
+          "profile": "windows-llvm-mingw-arm64"
+        }
+      }
+    },
+    "android-x64": {
+      "triplet": "x64-android",
+      "assets": {
+        "salts-base": {
+          "name": "salts-base-0.1.17-android-x64.tar",
+          "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-android-x64.tar",
+          "sha256": "bd360cafcb972518cd38554a1886298f48ea4030969d78c89d4c9f217553b4bf",
+          "size": 13710336,
+          "profile": "android-x64"
+        },
+        "cmeta": {
+          "name": "cmeta-0.1.16-android-x64.tar",
+          "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-android-x64.tar",
+          "sha256": "46c10f5ff9bfc71a0a88a30ea5aa79462478622c5bbb95733a0ec8301989b113",
+          "size": 2604544,
+          "profile": "android-x64"
+        },
+        "salts-utils": {
+          "name": "salts-utils-0.1.17-android-x64.tar",
+          "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-android-x64.tar",
+          "sha256": "dfbfd09841830a627a56f0c41cdb7550e1a47b8011cabea1be4bc55869073b12",
+          "size": 26412032,
+          "profile": "android-x64"
+        },
+        "salts-cnet": {
+          "name": "salts-cnet-0.1.30-android-x64.tar",
+          "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-android-x64.tar",
+          "sha256": "d36275235811a8a439d403d54141df2bdd713dce81927412e1d98a14bc2760ff",
+          "size": 9507328,
+          "profile": "android-x64"
+        },
+        "chttp": {
+          "name": "chttp-0.2.5-android-x64.tar",
+          "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-android-x64.tar",
+          "sha256": "a08eb46be7893f620791dab032a46ad25ec7ed0f7f2e13fd6c5e4fc2b607149c",
+          "size": 4669440,
+          "profile": "android-x64"
+        }
+      }
+    },
+    "android-arm64": {
+      "triplet": "arm64-android",
+      "assets": {
+        "salts-base": {
+          "name": "salts-base-0.1.17-android-arm64.tar",
+          "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-android-arm64.tar",
+          "sha256": "2722d53e30c536b02fb4519481e584120423e4db19602442752729134401a658",
+          "size": 13723136,
+          "profile": "android-arm64"
+        },
+        "cmeta": {
+          "name": "cmeta-0.1.16-android-arm64.tar",
+          "url": "https://github.com/qigao/cmeta/releases/download/v0.1.16/cmeta-0.1.16-android-arm64.tar",
+          "sha256": "be39844aea7d701a91f3b4d6ea76e9be2e51f958ef0a968d9cbd1a0d604465ec",
+          "size": 2585600,
+          "profile": "android-arm64"
+        },
+        "salts-utils": {
+          "name": "salts-utils-0.1.17-android-arm64.tar",
+          "url": "https://github.com/qigao/salts-utils/releases/download/v0.1.17/salts-utils-0.1.17-android-arm64.tar",
+          "sha256": "5e78aebbba84b1105a2e5786eda1c32fec8a8c43f89445fb6e71241e534b66f7",
+          "size": 26756096,
+          "profile": "android-arm64"
+        },
+        "salts-cnet": {
+          "name": "salts-cnet-0.1.30-android-arm64.tar",
+          "url": "https://github.com/qigao/salts-cnet/releases/download/v0.1.30/salts-cnet-0.1.30-android-arm64.tar",
+          "sha256": "35877d092cbb35a66147d97f844aeaf1af0c0a9ddf3d310c2f98909c637c56e4",
+          "size": 9736192,
+          "profile": "android-arm64"
+        },
+        "chttp": {
+          "name": "chttp-0.2.5-android-arm64.tar",
+          "url": "https://github.com/qigao/chttp/releases/download/v0.2.5/chttp-0.2.5-android-arm64.tar",
+          "sha256": "bb12ccd2a873c8fe373299c41b2cf9072323767b22e9f45031865b5ddd609793",
+          "size": 4925440,
+          "profile": "android-arm64"
+        }
+      }
+    }
+  },
+  "slate": {
+    "version": "0.1.26",
+    "hosts": {
+      "linux-arm64": {
+        "name": "slate-0.1.26-linux-arm64.tar.gz",
+        "url": "https://github.com/qigao/slates-build/releases/download/v0.1.26/slate-0.1.26-linux-arm64.tar.gz",
+        "sha256": "d4d7d429bdbf5b3b34e4ed26f6605d6964ff8b6c31e219e03cc322de6aafdeed",
+        "size": 1395040
+      },
+      "linux-x64": {
+        "name": "slate-0.1.26-linux-x64.tar.gz",
+        "url": "https://github.com/qigao/slates-build/releases/download/v0.1.26/slate-0.1.26-linux-x64.tar.gz",
+        "sha256": "74e4c441c6104326c2f494ec550beb4b17129304015d5bd6b40802e9648fbc63",
+        "size": 1424760
+      },
+      "macos-arm64": {
+        "name": "slate-0.1.26-macos-arm64.tar.gz",
+        "url": "https://github.com/qigao/slates-build/releases/download/v0.1.26/slate-0.1.26-macos-arm64.tar.gz",
+        "sha256": "411cfde04f67ff7bc71a77d4b4b071eb9227ec20c12ac3c296474d33c54bedd9",
+        "size": 1297083
+      },
+      "windows-arm64": {
+        "name": "slate-0.1.26-windows-arm64.zip",
+        "url": "https://github.com/qigao/slates-build/releases/download/v0.1.26/slate-0.1.26-windows-arm64.zip",
+        "sha256": "16194131bfd2a5131520681671f82ebdb2d5646f1c1d2455bb2d51663d35acdc",
+        "size": 2647591
+      },
+      "windows-x64": {
+        "name": "slate-0.1.26-windows-x64.zip",
+        "url": "https://github.com/qigao/slates-build/releases/download/v0.1.26/slate-0.1.26-windows-x64.zip",
+        "sha256": "d61732a1d8441aadb64c5cdd0e2f0230c6803f7a9caf2ec772dcbfbc2c9311ce",
+        "size": 2278754
+      }
+    }
+  }
+}

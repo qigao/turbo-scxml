@@ -1,0 +1,130 @@
+{
+  "targets": {
+    "voicexml_api_test": {
+      "kind": "executable",
+      "sources": {"files": ["test_voicexml_api.c"]},
+      "test": {},
+      "private": {
+        "deps": ["turbo_voicexml", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "voicexml_cmeta_api_test": {
+      "kind": "executable",
+      "when": {
+        "config": [
+          "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+          "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+          "ci-core"
+        ]
+      },
+      "sources": {"files": ["test_voicexml_cmeta_api.c"]},
+      "test": {},
+      "private": {
+        "deps": ["turbo_voicexml_cmeta", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "voicexml_cmeta_scope_test": {
+      "kind": "executable",
+      "when": {
+        "config": [
+          "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+          "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+          "ci-core"
+        ]
+      },
+      "sources": {"files": ["test_voicexml_cmeta_scope.c"]},
+      "test": {},
+      "private": {
+        "deps": ["turbo_scxml_cmeta_runtime", "cmeta_cmeta", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "voicexml_cmeta_expr_test": {
+      "kind": "executable",
+      "when": {
+        "config": [
+          "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+          "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+          "ci-core"
+        ]
+      },
+      "sources": {"files": ["test_voicexml_cmeta_expr.c", "$root/src/voicexml_allocator.c"]},
+      "test": {},
+      "private": {
+        "defines": {"TURBOSCXML_VOICEXML_TESTING": "1"},
+        "deps": ["turbo_voicexml_cmeta", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "voicexml_cmeta_program_test": {
+      "kind": "executable",
+      "when": {
+        "config": [
+          "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+          "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+          "ci-core"
+        ]
+      },
+      "sources": {"files": ["test_voicexml_cmeta_program.c", "$root/src/voicexml_allocator.c"]},
+      "test": {},
+      "private": {
+        "defines": {"TURBOSCXML_VOICEXML_TESTING": "1"},
+        "deps": ["turbo_voicexml_cmeta", "data_bind", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "voicexml_cmeta_session_test": {
+      "kind": "executable",
+      "when": {
+        "config": [
+          "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+          "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+          "ci-core"
+        ]
+      },
+      "sources": {"files": ["test_voicexml_cmeta_session.c", "$root/src/voicexml_allocator.c"]},
+      "test": {},
+      "private": {
+        "defines": {"TURBOSCXML_VOICEXML_TESTING": "1"},
+        "deps": ["turbo_voicexml_cmeta", "data_bind", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      },
+      "variants": [
+        {
+          "when": {"driver": "msvc"},
+          "private": {"linkFlags": ["/STACK:2097152"]}
+        }
+      ]
+    },
+    "voicexml_program_test": {
+      "kind": "executable",
+      "sources": {"files": ["test_voicexml_program.c"]},
+      "test": {},
+      "private": {
+        "deps": ["turbo_voicexml", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "voicexml_session_test": {
+      "kind": "executable",
+      "sources": {"files": ["test_voicexml_session.c"]},
+      "test": {},
+      "private": {
+        "deps": ["turbo_voicexml", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    },
+    "voicexml_allocator_test": {
+      "kind": "executable",
+      "sources": {"files": ["test_voicexml_allocator.c", "$root/src/voicexml_allocator.c"]},
+      "test": {},
+      "private": {
+        "defines": {"TURBOSCXML_VOICEXML_TESTING": "1"},
+        "deps": ["turbo_voicexml", "tinytest"],
+        "includeDirs": ["$root/src", "$root/include"]
+      }
+    }
+  }
+}

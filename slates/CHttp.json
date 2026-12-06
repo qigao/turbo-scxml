@@ -1,0 +1,53 @@
+{
+  "targets": {
+    "chttp_client": {
+      "provider": {"path": "${envPath:CHTTP_ROOT}/share/slate/chttp_client/pkg.json"},
+      "when": {
+        "config": [
+          "resource", "event-io", "chttp", "quickjs-resource", "quickjs-event-io", "quickjs-chttp",
+          "base-resource", "base-event-io", "base-chttp", "base-quickjs-resource",
+          "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan"
+        ]
+      }
+    },
+    "chttp_app": {
+      "provider": {"path": "${envPath:CHTTP_ROOT}/share/slate/chttp_app/pkg.json"},
+      "when": {
+        "config": [
+          "resource", "event-io", "chttp", "quickjs-resource", "quickjs-event-io", "quickjs-chttp",
+          "base-resource", "base-event-io", "base-chttp", "base-quickjs-resource",
+          "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan"
+        ]
+      }
+    },
+    "salts_crypto": {
+      "provider": {"path": "${envPath:SALTS_CNET_ROOT}/share/slate/salts_crypto/pkg.json"},
+      "when": {
+        "config": [
+          "resource", "event-io", "chttp", "quickjs-resource", "quickjs-event-io", "quickjs-chttp",
+          "base-resource", "base-event-io", "base-chttp", "base-quickjs-resource",
+          "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan", "cnet", "ci-core"
+        ]
+      }
+    },
+    "cnet": {
+      "provider": {"path": "${envPath:SALTS_CNET_ROOT}/share/slate/cnet/pkg.json"},
+      "when": {
+        "config": [
+          "resource", "event-io", "chttp", "quickjs-resource", "quickjs-event-io", "quickjs-chttp",
+          "base-resource", "base-event-io", "base-chttp", "base-quickjs-resource",
+          "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan", "cnet", "ci-core"
+        ]
+      }
+    },
+    "chttp_server": {
+      "provider": {"path": "${envPath:CHTTP_ROOT}/share/slate/chttp_server/pkg.json"},
+      "when": {
+        "config": [
+          "event-io", "chttp", "quickjs-event-io", "quickjs-chttp", "base-event-io", "base-chttp",
+          "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan"
+        ]
+      }
+    }
+  }
+}

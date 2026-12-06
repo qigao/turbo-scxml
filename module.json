@@ -1,0 +1,632 @@
+{
+  "include": ["tests/module.json", "slates/QuickJS.json", "slates/CHttp.json"],
+  "targets": {
+    "turbo_scxml_cmeta_runtime": {
+      "kind": "static",
+      "sources": {"files": ["src/cmeta_scope.c", "src/cmeta_location.c"]},
+      "install": {"packageDeps": true},
+      "private": {"deps": ["cmeta_cmeta"], "includeDirs": ["$root/include"]}
+    },
+    "turbo_scxml": {
+      "kind": "static",
+      "sources": {
+        "files": [
+          "src/scxml_ast.c", "src/scxml_analyze.c", "src/scxml_runtime.c", "src/scxml_emit.c",
+          "src/scxml_program.c", "src/scxml_session.c", "src/scxml_expr.c", "src/scxml_assign.c",
+          "src/scxml_location.c", "src/scxml_sequence.c", "src/scxml_scope.c",
+          "src/scxml_foreach.c", "src/scxml_xml_decode.c", "src/scxml_quickjs.c",
+          "src/scxml_provider.c"
+        ]
+      },
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_scxml", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "scxml_scxml",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/scxml.h"],
+          "outputs": ["$builddir/headers/turbo_scxml/scxml/scxml.h"]
+        },
+        {
+          "name": "scxml_provider",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/provider.h"],
+          "outputs": ["$builddir/headers/turbo_scxml/scxml/provider.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_scxml"],
+        "deps": ["cmeta_cflow", "cmeta_cmeta", "cserde", "xml_parser", "data_bind"],
+        "defines": {"TURBOSCXML_HAS_QUICKJS": "0"}
+      },
+      "private": {
+        "deps": ["salts", "query_vm", "turbo_scxml_cmeta_runtime", "turbo_quickjs_cmeta_bridge"],
+        "includeDirs": ["$root/include"]
+      },
+      "variants": [
+        {
+          "when": {
+            "config": [
+              "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+              "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+              "full-asan"
+            ]
+          },
+          "private": {"deps": ["turbo_quickjs_sandbox"]},
+          "public": {
+            "defines": {"TURBOSCXML_HAS_QUICKJS": "1"}
+          }
+        }
+      ]
+    },
+    "turbo_quickjs_sandbox": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+          "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+          "full-asan"
+        ]
+      },
+      "sources": {"files": ["src/quickjs_sandbox.c"]},
+      "install": {"packageDeps": true},
+      "public": {
+        "deps": ["salts_quickjs_binding"],
+        "defines": {"TURBOSCXML_HAS_QUICKJS": "1"}
+      },
+      "private": {"deps": ["salts"], "includeDirs": ["$root/include"]}
+    },
+    "turbo_quickjs_cmeta_bridge": {
+      "kind": "static",
+      "sources": {"files": ["src/quickjs_cmeta_bridge.c"]},
+      "install": {"packageDeps": true},
+      "private": {
+        "deps": ["turbo_scxml_cmeta_runtime", "cmeta_cmeta"],
+        "includeDirs": ["$root/include"]
+      },
+      "variants": [
+        {
+          "when": {
+            "config": [
+              "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+              "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+              "full-asan"
+            ]
+          },
+          "private": {"deps": ["turbo_quickjs_sandbox"]},
+          "public": {
+            "defines": {"TURBOSCXML_HAS_QUICKJS": "1"}
+          }
+        }
+      ],
+      "public": {
+        "defines": {"TURBOSCXML_HAS_QUICKJS": "0"}
+      }
+    },
+    "turbo_scxml_component": {
+      "kind": "static",
+      "when": {"config": ["full", "full-asan", "component"]},
+      "sources": {"files": ["src/scxml_component.c", "src/voicexml_component_resource.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_scxml_component", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "scxml_component",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/component.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_component/scxml/component.h"]
+        },
+        {
+          "name": "voicexml_component_resource",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/component_resource.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_component/voicexml/component_resource.h"]
+        },
+        {
+          "name": "voicexml_provider",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/provider.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_component/voicexml/provider.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_scxml_component"],
+        "deps": ["turbo_scxml", "cmeta_ace", "turbo_voicexml_dialog_manager", "turbo_voicexml_script_resource"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_scxml_host": {
+      "kind": "static",
+      "when": {"config": ["full", "full-asan", "host", "cnet", "ci-core"]},
+      "sources": {"files": ["src/scxml_host_router.c", "src/scxml_host_event_io.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_scxml_host", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "scxml_host_router",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/host_router.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_host/scxml/host_router.h"]
+        },
+        {
+          "name": "scxml_host_event_io",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/host_event_io.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_host/scxml/host_event_io.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_scxml_host"],
+        "deps": ["turbo_scxml"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_scxml_cnet_event_io": {
+      "kind": "static",
+      "when": {"config": ["full", "full-asan", "cnet", "ci-core"]},
+      "sources": {
+        "files": [
+          "src/scxml_cnet_ingress.c", "src/scxml_cnet_egress.c", "src/scxml_cnet_frame_ingress.c",
+          "src/scxml_cnet_domain_fence.c"
+        ]
+      },
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_scxml_cnet_event_io", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "scxml_cnet_egress",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/cnet_egress.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_cnet_event_io/scxml/cnet_egress.h"]
+        },
+        {
+          "name": "scxml_cnet_ingress",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/cnet_ingress.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_cnet_event_io/scxml/cnet_ingress.h"]
+        },
+        {
+          "name": "scxml_cnet_frame_ingress",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/cnet_frame_ingress.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_cnet_event_io/scxml/cnet_frame_ingress.h"]
+        },
+        {
+          "name": "scxml_cnet_domain_fence",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/cnet_domain_fence.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_cnet_event_io/scxml/cnet_domain_fence.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_scxml_cnet_event_io"],
+        "deps": ["turbo_scxml_host", "cnet"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_ccxml": {
+      "kind": "static",
+      "sources": {"files": ["src/ccxml_cmeta.c", "src/ccxml_program.c", "src/ccxml_session.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_ccxml", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "ccxml_ccxml",
+          "builtin": "copy_if_different",
+          "inputs": ["include/ccxml/ccxml.h"],
+          "outputs": ["$builddir/headers/turbo_ccxml/ccxml/ccxml.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_ccxml"],
+        "deps": ["turbo_scxml", "turbo_voicexml"]
+      },
+      "private": {"deps": ["xml_parser"], "includeDirs": ["$root/include"]}
+    },
+    "turbo_ccxml_quickjs": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+          "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+          "full-asan"
+        ]
+      },
+      "sources": {"files": ["src/ccxml_quickjs.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_ccxml_quickjs", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "ccxml_quickjs",
+          "builtin": "copy_if_different",
+          "inputs": ["include/ccxml/quickjs.h"],
+          "outputs": ["$builddir/headers/turbo_ccxml_quickjs/ccxml/quickjs.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_ccxml_quickjs"],
+        "deps": ["turbo_ccxml"]
+      },
+      "private": {
+        "deps": ["turbo_quickjs_sandbox", "turbo_quickjs_cmeta_bridge"],
+        "includeDirs": ["$root/include"]
+      }
+    },
+    "turbo_voicexml": {
+      "kind": "static",
+      "sources": {
+        "files": ["src/voicexml_allocator.c", "src/voicexml_program.c", "src/voicexml_session.c"]
+      },
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_voicexml", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_voicexml",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/voicexml.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml/voicexml/voicexml.h"]
+        },
+        {
+          "name": "voicexml_data_resource",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/data_resource.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml/voicexml/data_resource.h"]
+        },
+        {
+          "name": "voicexml_resource",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/resource.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml/voicexml/resource.h"]
+        }
+      ],
+      "public": {"includeDirs": ["$builddir/headers/turbo_voicexml"], "deps": ["xml_parser"]},
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_voicexml_document_store": {
+      "kind": "static",
+      "sources": {"files": ["src/voicexml_document_store.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {
+            "from": "$builddir/headers/turbo_voicexml_document_store",
+            "to": "include"
+          }
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_document_store",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/document_store.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_document_store/voicexml/document_store.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_document_store"],
+        "deps": ["turbo_voicexml"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_voicexml_script_resource": {
+      "kind": "static",
+      "sources": {"files": ["src/voicexml_script_resource.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {
+            "from": "$builddir/headers/turbo_voicexml_script_resource",
+            "to": "include"
+          }
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_script_resource",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/script_resource.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_script_resource/voicexml/script_resource.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_script_resource"],
+        "deps": ["turbo_voicexml_document_store"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_voicexml_quickjs": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "base-quickjs",
+          "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp", "full",
+          "full-asan"
+        ]
+      },
+      "sources": {"files": ["src/voicexml_quickjs.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_voicexml_quickjs", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_quickjs",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/quickjs.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_quickjs/voicexml/quickjs.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_quickjs"],
+        "deps": ["turbo_voicexml", "cmeta_cmeta", "turbo_voicexml_script_resource"]
+      },
+      "private": {
+        "deps": ["turbo_quickjs_sandbox", "turbo_quickjs_cmeta_bridge"],
+        "includeDirs": ["$root/include"]
+      }
+    },
+    "turbo_voicexml_submit_resource": {
+      "kind": "static",
+      "sources": {"files": ["src/voicexml_submit_resource.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {
+            "from": "$builddir/headers/turbo_voicexml_submit_resource",
+            "to": "include"
+          }
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_submit_resource",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/submit_resource.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_submit_resource/voicexml/submit_resource.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_submit_resource"],
+        "deps": ["turbo_voicexml_document_store"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_voicexml_dialog_manager": {
+      "kind": "static",
+      "sources": {"files": ["src/voicexml_dialog_manager.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {
+            "from": "$builddir/headers/turbo_voicexml_dialog_manager",
+            "to": "include"
+          }
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_dialog_manager",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/dialog_manager.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_dialog_manager/voicexml/dialog_manager.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_dialog_manager"],
+        "deps": [
+          "turbo_voicexml", "turbo_ccxml", "turbo_voicexml_document_store",
+          "turbo_voicexml_submit_resource"
+        ]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_voicexml_cmeta": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+          "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+          "ci-core"
+        ]
+      },
+      "sources": {
+        "files": ["src/voicexml_cmeta_expr.c", "src/voicexml_cmeta_program.c", "src/voicexml_cmeta_session.c"]
+      },
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_voicexml_cmeta", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_cmeta",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/cmeta.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_cmeta/voicexml/cmeta.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_cmeta"],
+        "deps": ["turbo_voicexml", "cmeta_cmeta"]
+      },
+      "private": {
+        "deps": ["data_bind", "query_vm", "turbo_scxml_cmeta_runtime"],
+        "includeDirs": ["$root/include"]
+      }
+    },
+    "turbo_voicexml_quickjs_fia": {
+      "kind": "static",
+      "when": {
+        "config": ["quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "full", "full-asan"]
+      },
+      "sources": {"files": ["src/voicexml_quickjs_fia.c"]},
+      "private": {
+        "deps": [
+          "turbo_voicexml_cmeta", "turbo_quickjs_sandbox", "turbo_quickjs_cmeta_bridge",
+          "turbo_voicexml_script_resource", "data_bind"
+        ],
+        "includeDirs": ["$root/include"]
+      },
+      "testOnly": true
+    },
+    "turbo_voicexml_subdialog_owner": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "release", "debug", "resource", "event-io", "chttp", "quickjs", "quickjs-resource",
+          "quickjs-event-io", "quickjs-chttp", "full", "full-asan", "host", "component", "cnet",
+          "ci-core"
+        ]
+      },
+      "sources": {"files": ["src/voicexml_subdialog_owner.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {
+            "from": "$builddir/headers/turbo_voicexml_subdialog_owner",
+            "to": "include"
+          }
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_subdialog_owner",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/subdialog_owner.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_subdialog_owner/voicexml/subdialog_owner.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_subdialog_owner"],
+        "deps": ["turbo_voicexml_cmeta", "turbo_voicexml_document_store"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_scxml_chttp_resource": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "resource", "chttp", "quickjs-resource", "quickjs-chttp", "base-resource", "base-chttp",
+          "base-quickjs-resource", "base-quickjs-chttp", "full", "full-asan"
+        ]
+      },
+      "sources": {"files": ["src/scxml_chttp_resource.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_scxml_chttp_resource", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "scxml_chttp_resource",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/chttp_resource.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_chttp_resource/scxml/chttp_resource.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_scxml_chttp_resource"],
+        "deps": ["turbo_scxml", "chttp_client"]
+      },
+      "private": {"deps": ["salts"], "includeDirs": ["$root/include"]}
+    },
+    "turbo_voicexml_chttp_resource": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "resource", "chttp", "quickjs-resource", "quickjs-chttp", "base-resource", "base-chttp",
+          "base-quickjs-resource", "base-quickjs-chttp", "full", "full-asan"
+        ]
+      },
+      "sources": {"files": ["src/voicexml_chttp_resource.c"]},
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {
+            "from": "$builddir/headers/turbo_voicexml_chttp_resource",
+            "to": "include"
+          }
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "voicexml_chttp_resource",
+          "builtin": "copy_if_different",
+          "inputs": ["include/voicexml/chttp_resource.h"],
+          "outputs": ["$builddir/headers/turbo_voicexml_chttp_resource/voicexml/chttp_resource.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_voicexml_chttp_resource"],
+        "deps": ["turbo_scxml_chttp_resource", "turbo_voicexml"]
+      },
+      "private": {"includeDirs": ["$root/include"]}
+    },
+    "turbo_scxml_chttp_event_io": {
+      "kind": "static",
+      "when": {
+        "config": [
+          "event-io", "chttp", "quickjs-event-io", "quickjs-chttp", "base-event-io", "base-chttp",
+          "base-quickjs-event-io", "base-quickjs-chttp", "full", "full-asan"
+        ]
+      },
+      "sources": {
+        "files": [
+          "src/chttp_event_io_app.c", "src/chttp_event_io_codec.c", "src/chttp_event_io_egress.c",
+          "src/chttp_event_io_ingress.c", "src/chttp_event_io.c"
+        ]
+      },
+      "install": {
+        "packageDeps": true,
+        "headers": [
+          {"from": "$builddir/headers/turbo_scxml_chttp_event_io", "to": "include"}
+        ]
+      },
+      "preTasks": [
+        {
+          "name": "scxml_chttp_event_io",
+          "builtin": "copy_if_different",
+          "inputs": ["include/scxml/chttp_event_io.h"],
+          "outputs": ["$builddir/headers/turbo_scxml_chttp_event_io/scxml/chttp_event_io.h"]
+        }
+      ],
+      "public": {
+        "includeDirs": ["$builddir/headers/turbo_scxml_chttp_event_io"],
+        "deps": ["turbo_scxml", "chttp_client", "chttp_app", "chttp_server"]
+      },
+      "private": {"deps": ["salts"], "includeDirs": ["$root/include"]}
+    }
+  }
+}

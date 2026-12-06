@@ -1,0 +1,42 @@
+{
+  "presets": {
+    "resource": {"inherits": "release", "config": "resource"},
+    "event-io": {"inherits": "release", "config": "event-io"},
+    "chttp": {"inherits": "release", "config": "chttp"},
+    "quickjs": {"inherits": "release", "config": "quickjs"},
+    "quickjs-resource": {"inherits": "release", "config": "quickjs-resource"},
+    "quickjs-event-io": {"inherits": "release", "config": "quickjs-event-io"},
+    "quickjs-chttp": {"inherits": "release", "config": "quickjs-chttp"},
+    "base": {"inherits": "release", "config": "base"},
+    "base-resource": {"inherits": "release", "config": "base-resource"},
+    "base-event-io": {"inherits": "release", "config": "base-event-io"},
+    "base-chttp": {"inherits": "release", "config": "base-chttp"},
+    "base-quickjs": {"inherits": "release", "config": "base-quickjs"},
+    "base-quickjs-resource": {"inherits": "release", "config": "base-quickjs-resource"},
+    "base-quickjs-event-io": {"inherits": "release", "config": "base-quickjs-event-io"},
+    "base-quickjs-chttp": {"inherits": "release", "config": "base-quickjs-chttp"},
+    "full": {
+      "inherits": "release",
+      "config": "full",
+      "compilePoolDepth": 3,
+      "linkPoolDepth": 2
+    },
+    "full-asan": {
+      "inherits": "debug",
+      "config": "full-asan",
+      "options": {"sanitizers": "address,undefined"},
+      "flags": ["-fno-omit-frame-pointer"],
+      "compilePoolDepth": 3,
+      "linkPoolDepth": 2
+    },
+    "host": {"inherits": "release", "config": "host"},
+    "component": {"inherits": "release", "config": "component"},
+    "cnet": {"inherits": "release", "config": "cnet"},
+    "ci-core": {
+      "inherits": "release",
+      "config": "ci-core",
+      "compilePoolDepth": 3,
+      "linkPoolDepth": 2
+    }
+  }
+}

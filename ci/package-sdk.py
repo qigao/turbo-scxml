@@ -7,13 +7,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
+import subprocess
 import shutil
 import sys
 import tarfile
 
 ROOT = Path.cwd()
-LOCK_PATH = ROOT / "cmake/ci/sdk-lock.json"
+LOCK_PATH = ROOT / "ci/sdk-lock.json"
 LOCK = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
 PROFILES = LOCK["profiles"]
 
@@ -36,11 +36,17 @@ def producer():
     }
 
 
-def package(build, sdk, output, profile):
+def package(sdk, output, profile):
     selected = PROFILES[profile]
-    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    version = re.search(r"^CMAKE_PROJECT_VERSION:STATIC=(\d+\.\d+\.\d+)$",
-                        cache, re.MULTILINE).group(1)
+    version = json.loads((ROOT / "slate.json").read_text(encoding="utf-8"))["version"]
+    if profile.startswith("android-"):
+        readelf = Path(os.environ["ANDROID_NDK_TOOLCHAIN_DIR"]) / "bin/llvm-readelf"
+        for library in sdk.rglob("*.so"):
+            headers = subprocess.check_output([readelf, "-lW", library], text=True)
+            loads = [int(line.split()[-1], 16) for line in headers.splitlines()
+                     if line.lstrip().startswith("LOAD ")]
+            if not loads or min(loads) < 16384:
+                raise ValueError(f"{library}: ELF LOAD alignment below 16 KiB")
     for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(ROOT / name, sdk / name)
     shutil.copyfile(LOCK_PATH, sdk / "sdk-lock.json")
@@ -49,7 +55,7 @@ def package(build, sdk, output, profile):
         "version": version,
         "profile": profile,
         "triplet": selected["triplet"],
-        "qualification": "cross-build" if profile.startswith("android-") else "native-ctest",
+        "qualification": "cross-build" if profile.startswith("android-") else "native-slate-test",
         "producer": producer(),
         "sdk_lock_sha256": digest(LOCK_PATH),
         "cache": LOCK["cache"],
@@ -104,8 +110,8 @@ def assemble(output):
 if __name__ == "__main__":
     action, *args = sys.argv[1:]
     if action == "package":
-        build, sdk, output, profile = args
-        package(Path(build), Path(sdk), Path(output), profile)
+        sdk, output, profile = args
+        package(Path(sdk), Path(output), profile)
     elif action == "assemble":
         output, = args
         assemble(Path(output))
