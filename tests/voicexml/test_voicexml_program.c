@@ -31,7 +31,7 @@ static void check_empty_failure(
 
 static void check_empty_failure_at(
     const char *source, vxml_status expected,
-    salts_xml_location expected_location) {
+    xml_location expected_location) {
     vxml_program program = {(void *)(uintptr_t)1u};
     vxml_diagnostic diagnostic = {0};
 
@@ -448,19 +448,19 @@ spec("VoiceXML program compiler") {
                 "  <form xmlns='urn:foreign'><block/></form>\n"
                 "</vxml>",
                 VXML_UNSUPPORTED_FEATURE,
-                (salts_xml_location){59u, 2u, 3u});
+                (xml_location){59u, 2u, 3u});
             check_empty_failure_at(
                 "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>\n"
                 "  <form x:id='main' xmlns:x='urn:f'><block/></form>\n"
                 "</vxml>",
                 VXML_UNSUPPORTED_FEATURE,
-                (salts_xml_location){65u, 2u, 9u});
+                (xml_location){65u, 2u, 9u});
             check_empty_failure_at(
                 "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>\n"
                 "  <form><block>text</block></form>\n"
                 "</vxml>",
                 VXML_INVALID_STRUCTURE,
-                (salts_xml_location){72u, 2u, 16u});
+                (xml_location){72u, 2u, 16u});
         }
     }
 

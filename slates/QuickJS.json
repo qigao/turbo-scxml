@@ -1,0 +1,13 @@
+{
+  "targets": {
+    "salts_quickjs_binding": {
+      "provider": { "path": "${envPath:SALTS_UTILS_ROOT}/share/slate/salts_quickjs_binding/pkg.json" },
+      "when": {
+        "config": [
+          "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp",
+          "base-quickjs", "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp"
+        ]
+      }
+    }
+  }
+}

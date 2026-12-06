@@ -2,11 +2,12 @@
 #include <scxml/scxml.h>
 #if defined(TURBOSCXML_TEST_CHTTP_EVENT_IO)
 #include <scxml/chttp_event_io.h>
+#include <chttp_app/application.h>
 #endif
 #include <cflow/statechart_instance.h>
-#include <salts_cmeta_data.h>
+#include <cmeta/core_data.h>
 #include <cstl/typed.h>
-#include <tlog.h>
+#include <core/tlog.h>
 
 #include "tinytest.h"
 
@@ -16,10 +17,10 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(TURBOSCXML_TEST_CHTTP_EVENT_IO)
-#include <salts/clock.h>
-#include <salts/error_codes.h>
+#include <core/clock.h>
+#include <core/error_codes.h>
 #endif
-#include <salts/thread.h>
+#include <threads/threads.h>
 
 #define W3C_FIXTURE_PATH_CAPACITY 512u
 #define W3C_MANIFEST_ROW_CAPACITY 256u
@@ -337,22 +338,11 @@ static const cmeta_type_desc w3c_cmeta_state_type = {
     .kind = CMETA_T_OBJECT,
     .traits = &w3c_cmeta_state_traits,
     .identity = &w3c_cmeta_state_identity};
-static const cmeta_data_buffer_shape w3c_owned_string_shape = {
-    .ownership = CMETA_DATA_BUFFER_OWNED};
-static const cmeta_data_desc w3c_owned_string_desc = {
-    .struct_size = sizeof(cmeta_data_desc),
-    .abi_version = CMETA_DATA_DESC_ABI_VERSION,
-    .stable_id = "test.scxml.w3c.owned-string",
-    .display_name = "W3C owned string",
-    .kind = CMETA_DATA_STRING,
-    .storage_type = &salts_tstr_cmeta_type,
-    .shape = &w3c_owned_string_shape,
-    .buffer_ops = &salts_tstr_cmeta_buffer_ops};
 static const cmeta_data_field_desc w3c_cmeta_state_fields[] = {
     {"test.scxml.w3c.state.invoke-id", "invoke_id",
-     offsetof(w3c_cmeta_state, invoke_id), &w3c_owned_string_desc},
+     offsetof(w3c_cmeta_state, invoke_id), CMETA_TSTR_DATA_REF},
     {"test.scxml.w3c.state.send-id", "send_id",
-     offsetof(w3c_cmeta_state, send_id), &w3c_owned_string_desc},
+     offsetof(w3c_cmeta_state, send_id), CMETA_TSTR_DATA_REF},
     {"test.scxml.w3c.state.sequence", "sequence",
      offsetof(w3c_cmeta_state, sequence), &cmeta_data_int},
     {"test.scxml.w3c.state.result", "result",
@@ -1380,7 +1370,7 @@ static scxml_adapter_status w3c_capture_cmeta_send(
 static void w3c_block_executor(void *user) {
     w3c_executor_blocker *blocker = (w3c_executor_blocker *)user;
     atomic_store(&blocker->entered, true);
-    while (!atomic_load(&blocker->release)) salts_thread_yield();
+    while (!atomic_load(&blocker->release)) sync_thread_yield();
 }
 
 static bool w3c_admit_external_event(
@@ -1501,22 +1491,25 @@ static scxml_adapter_status w3c_capture_invoke_completion_cancel(
 }
 
 static void w3c_capture_invoke_cancellation_log(
-    const salts_log_entry_t *entry, void *user_data) {
+    const log_entry_t *entry, void *user_data) {
+    static const char component[] = "cflow.scxml";
     w3c_invoke_cancellation_log *capture =
         (w3c_invoke_cancellation_log *)user_data;
     size_t message_size;
-    if (entry == NULL || capture == NULL || entry->component == NULL ||
-        strcmp(entry->component, "cflow.scxml") != 0)
+    if (entry == NULL || capture == NULL ||
+        entry->component.data == NULL ||
+        entry->component.len != sizeof(component) - 1u ||
+        memcmp(entry->component.data, component, sizeof(component) - 1u) != 0)
         return;
     if (capture->count >= W3C_CANCELLATION_LOG_CAPACITY) {
         if (capture->count != SIZE_MAX) ++capture->count;
         return;
     }
-    message_size = entry->message_len;
+    message_size = entry->message.len;
     if (message_size >= W3C_CANCELLATION_LOG_MESSAGE_CAPACITY)
         message_size = W3C_CANCELLATION_LOG_MESSAGE_CAPACITY - 1u;
-    if (message_size != 0u)
-        memcpy(capture->messages[capture->count], entry->message,
+    if (message_size != 0u && entry->message.data != NULL)
+        memcpy(capture->messages[capture->count], entry->message.data,
                message_size);
     capture->messages[capture->count][message_size] = '\0';
     ++capture->count;
@@ -2425,7 +2418,7 @@ static bool run_w3c_copy_fixture(const char *fixture_name) {
             &receiver_executor, w3c_block_executor, &blocker) !=
         CFLOW_ADMISSION_ACCEPTED)
         goto cleanup;
-    while (!atomic_load(&blocker.entered)) salts_thread_yield();
+    while (!atomic_load(&blocker.entered)) sync_thread_yield();
     metadata.data = (scxml_content_view){
         .kind = SCXML_CONTENT_CMETA,
         .schema = &w3c_copy_payload_desc,
@@ -2931,7 +2924,7 @@ static bool run_w3c_invoke_cancellation_fixture(
     uint64_t expected_returned_rejected = 0u;
     tlog_t *previous_logger = tlog_peek_default();
     tlog_t *logger = NULL;
-    salts_log_sink_t *sink = NULL;
+    log_sink_t *sink = NULL;
     bool require_exit_logs = false;
     bool parent_executor_initialized = false;
     bool child_executor_initialized = false;
@@ -2963,8 +2956,8 @@ static bool run_w3c_invoke_cancellation_fixture(
         require_exit_logs = true;
         logger = tlog_create(&log_config);
         if (logger == NULL) goto cleanup;
-        sink = salts_sink_callback_create(
-            w3c_capture_invoke_cancellation_log, &cancellation_log);
+        sink = sink_custom_create(&(sink_custom_opts_t){
+            .write = w3c_capture_invoke_cancellation_log, .user_data = &cancellation_log});
         if (sink == NULL || tlog_add_sink(logger, sink) != 0) goto cleanup;
         sink = NULL;
         tlog_set_default(logger);
@@ -3134,7 +3127,7 @@ cleanup:
         cflow_executor_destroy(&child_executor);
     if (logger != NULL) tlog_flush(logger);
     tlog_set_default(previous_logger);
-    if (sink != NULL) salts_sink_destroy(sink);
+    if (sink != NULL) sink_destroy(sink);
     if (logger != NULL) tlog_destroy(logger);
     scxml_program_destroy(&parent_program);
     scxml_program_destroy(&child_program);
@@ -3751,8 +3744,8 @@ static bool run_w3c_cmeta_fixture_with_schema(
             ? options->environment_overrides : NULL,
         .environment_override_count = options != NULL
             ? options->environment_override_count : 0u};
-    const scxml_cmeta_session_options_v3 resource_data = {
-        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V3,
+    const scxml_cmeta_session_options_v4 resource_data = {
+        .abi_version = SCXML_CMETA_SESSION_OPTIONS_ABI_V4,
         .struct_size = sizeof(resource_data),
         .initial_state = initial_state,
         .environment_overrides = options != NULL
@@ -3762,9 +3755,10 @@ static bool run_w3c_cmeta_fixture_with_schema(
         .data_resources = options != NULL ? options->data_resources : NULL,
         .data_resource_user = options != NULL
             ? options->data_resource_user : NULL,
-        .cbind_scratch_bytes = 256u,
+        .data_bind_workspace_bytes = 16384u,
         .max_data_depth = 8u,
-        .max_data_container_items = 16u,
+        .max_data_items = 64u,
+        .max_data_owned_bytes = 4096u,
         .max_data_buffer_bytes = 1024u};
     scxml_cmeta_compile_options_v1 compile_options =
         scxml_cmeta_default_compile_options(root);
@@ -3814,7 +3808,7 @@ static bool run_w3c_cmeta_fixture_with_schema(
     {
         cflow_statechart_instance_status init_status;
         if (options != NULL && options->data_resources != NULL)
-            init_status = scxml_session_init_cmeta_v3(
+            init_status = scxml_session_init_cmeta_v4(
                 &session, &config, &resource_data);
         else if (options != NULL &&
                  options->environment_override_count != 0u)
@@ -3849,7 +3843,7 @@ static bool run_w3c_cmeta_fixture_with_schema(
                 &executor, w3c_block_executor, &blocker) !=
             CFLOW_ADMISSION_ACCEPTED)
             goto cleanup;
-        while (!atomic_load(&blocker.entered)) salts_thread_yield();
+        while (!atomic_load(&blocker.entered)) sync_thread_yield();
     }
     if (options != NULL && options->external_event != NULL) {
         if (!w3c_admit_external_event(
@@ -5288,6 +5282,7 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
         .abi_version = SCXML_CHTTP_ABI_V1,
         .struct_size = sizeof(processor_config),
         .server = w3c_chttp_server_config(),
+        .ingress_workers = chttp_application_config_default().workers,
         .client = w3c_chttp_client_config(),
         .advertised_authority = "127.0.0.1",
         .base_path = "/w3c",
@@ -5361,7 +5356,7 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
     if (strcmp(fixture_name, "test513.scxml") == 0)
         probe.manual_status = w3c_chttp_post(
             &probe, "_scxmleventname=test&key1=value1");
-    deadline = salts_monotonic_ms() + UINT64_C(3000);
+    deadline = monotonic_ms() + UINT64_C(3000);
     do {
         if (!cflow_executor_wait_idle(&probe.executor)) goto cleanup;
         if (probe.downstream_ready > probe.downstream_delivered) {
@@ -5378,8 +5373,8 @@ static bool run_w3c_chttp_fixture(const char *fixture_name) {
         if (session_stats.done && probe.result.commits == 1u &&
             (!expects_egress || processor_stats.egress_completed == 1u))
             break;
-        salts_sleep_ms(1u);
-    } while (salts_monotonic_ms() < deadline);
+        sleep_ms(1u);
+    } while (monotonic_ms() < deadline);
     if (!session_stats.done || probe.result.commits != 1u ||
         session_stats.errored ||
         !cflow_executor_wait_idle(&probe.executor))
@@ -5391,12 +5386,12 @@ cleanup:
         chttp_client_destroy(&probe.client, 1000u) != SALTS_OK)
         cleaned = false;
     if (session_initialized) {
-        deadline = salts_monotonic_ms() + UINT64_C(2000);
+        deadline = monotonic_ms() + UINT64_C(2000);
         do {
             status = (int)scxml_session_destroy(&probe.session);
             if (status == CFLOW_STATECHART_INSTANCE_OK) break;
-            salts_sleep_ms(1u);
-        } while (salts_monotonic_ms() < deadline);
+            sleep_ms(1u);
+        } while (monotonic_ms() < deadline);
         if (status != CFLOW_STATECHART_INSTANCE_OK) cleaned = false;
     } else if (probe.binding.impl != NULL) {
         scxml_chttp_binding_event_io_adapter(&probe.binding)->close(

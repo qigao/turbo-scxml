@@ -1,4 +1,6 @@
 /build/
+/out/
+/.env
 /.worktrees/
 /vcpkg_installed/
 /.codegraph/

@@ -689,7 +689,7 @@ The fixed storage cost is bounded by
 Event slot and row metadata.
 
 Format parsing remains outside the SCXML runtime. An embedding application may
-use CBind/CSerde to convert JSON, XML, YAML, or another format into the compiled
+use SaltsUtils DataBind with a CSerde reader to convert JSON, XML, YAML, or another format into the compiled
 root CMeta object, then admit that object through the metadata API. This keeps codecs
 and their errors out of transition selection. Invalid envelopes, unsupported
 content, schema mismatches, bare/unknown `_event` paths, and every write to an
@@ -709,7 +709,7 @@ processor type and an empty target, then admits the committed Events back into
 the source session in order; observing `internal` before `event1` proves that
 both traverse the external queue rather than the internal queue.
 This evidence does not make the core library alone a standalone network
-service. When `TURBOSCXML_ENABLE_CHTTP_EVENT_IO=ON`, the optional CHTTP module
+service. With a Slate event I/O preset such as `event-io`, the optional CHTTP module
 does provide a bounded BasicHTTP Event I/O Processor and the same strict
 conformance executable adds these real loopback witnesses:
 

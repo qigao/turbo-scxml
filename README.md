@@ -5,79 +5,114 @@ TurboSCXML 将 W3C SCXML 文档编译为 Salts CFlow Statechart，并提供有�
 ## 模块边界
 
 - 本仓库拥有 SCXML 文档编译、SCXML session、适配器契约、测试 fixtures 与 W3C conformance corpus。
-- Salts 继续拥有 CFlow、CMeta、QueryVM、XmlParser、Core、CSTL 与 TinyTest。
-- 依赖方向固定为 `TurboSCXML -> installed Salts`；Salts 不依赖 TurboSCXML。
+- SaltsBase 提供 XML 解析、QueryVM、CSerde 和 TinyTest。CMeta 提供 CFlow、反射和 CSTL。SaltsUtils 提供 DataBind 和 QuickJS。
 - HTTP、认证、持久化和服务部署不属于解释器核心；可选
-  `TurboSCXML::CHttpResource` 负责受宿主授权的同步资源读取，
-  `TurboSCXML::CHttpEventIO` 提供有界 BasicHTTP Event I/O。
+  `turbo_scxml_chttp_resource` 负责受宿主授权的同步资源读取，
+  `turbo_scxml_chttp_event_io` 提供有界 BasicHTTP Event I/O。
 
-公开 C API 继续通过 `<scxml/scxml.h>` 提供，函数与类型保持 `scxml_*` 命名。CMake 消费目标为 `TurboSCXML::SCXML`。
+公开 C API 通过 `<scxml/scxml.h>` 提供，函数与类型使用 `scxml_*` 命名。
 
 ## 构建
 
-构建要求：
-
-- CMake 3.20 或更新版本
-- Ninja
-- Windows 使用 Visual Studio 2022 开发者命令环境
-- `PROJECT_ROOT` 指向包含 `external/pkgs` 的工程根
-- `VCPKG_ROOT` 指向 vcpkg checkout
-- 对应 profile 的 Salts 已安装到 `$PROJECT_ROOT/external/pkgs/salts/<profile>`
-
-Windows Release：
+使用 Slate 0.1.26、Ninja、Python 3.9+ 和目标平台的 C11/C++17 工具链。复制
+`.env.example` 中的相关字段到本地 `.env`。Slate 优先使用进程环境中的同名值。
+运行 `slate --version` 核对 CLI。在 Windows 工作区使用本地发布包时，可在当前 PowerShell 会话中选择该版本
 
 ```powershell
-cmake --fresh --preset win-release-user
-cmake --build --preset win-release-user
-ctest --preset win-release-user
-cmake --build --preset install-win-release-user
+$slateBin = Resolve-Path build/dependencies/slate-cli-0.1.26/slate-0.1.26-windows-x64/bin
+$env:Path = "$slateBin;$env:Path"
 ```
 
-Linux Release：
+### Upstream dependency versions
 
-```bash
-cmake --fresh --preset linux-release-user
-cmake --build --preset linux-release-user
-ctest --preset linux-release-user
-cmake --build --preset install-linux-release-user
+| 发布包 | 安装根目录 | 使用范围 |
+| --- | --- | --- |
+| SaltsBase | `SALTS_BASE_ROOT` | 基础库、解析器和测试框架 |
+| CMeta | `CMETA_ROOT` | 反射、CFlow 和 CSTL |
+| SaltsUtils | `SALTS_UTILS_ROOT` | `data_bind` 以及 QuickJS 配置中的 `salts_quickjs_binding` |
+| SaltsCNet、CHttp | `SALTS_CNET_ROOT`、`CHTTP_ROOT` | HTTP 资源与事件 I/O 配置 |
+
+具体版本见 [.env.example](.env.example)。从各仓库同版本 GitHub Release 选择与目标 OS、架构、编译器和配置匹配的 SDK。按发布清单核对生产者 CI、归档长度和 SHA-256，解包到独立目录。Slate 读取各安装前缀下的 `share/slate/<包名>/pkg.json`，在生成构建图时检查精确的依赖版本。QuickJS 引擎和绑定均由 SaltsUtils 发布包提供。
+
+第三方库使用 vcpkg-cache 0.1.9。选择 [dependencies](dependencies) 中的目标平台描述，用同版本 vcpkg-cache 的 `resolve-release` 生成锁，再用 `locked` 恢复。`VCPKG_INSTALLED_DIR_MSVC` 或 `VCPKG_INSTALLED_DIR` 指向恢复得到的 `vcpkg_installed`。
+
+发布资产恢复工具读取 `GH_TOKEN` 或 `GITHUB_TOKEN`。例如，在已设置凭据、`VCPKG_CACHE_VERSION` 和 `VCPKG_CACHE_REPOSITORY_ROOT` 的 PowerShell 中，恢复 Windows x64 MSVC 的发布缓存可以运行
+
+```powershell
+$restore = Join-Path $env:VCPKG_CACHE_REPOSITORY_ROOT scripts/restore-native-dependency.py
+$lock = 'build/dependencies/vcpkg-x64-windows-0.1.9.lock.json'
+New-Item -ItemType Directory -Force build/dependencies | Out-Null
+python $restore resolve-release dependencies/x64-windows.lock.json --output-lock $lock
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+python $restore locked $lock --destination build/dependencies/vcpkg-x64-windows-0.1.9 --payload vcpkg_installed
 ```
 
-安装位置由版本化 `CMakeUserPresets.json` 管理：Debug 为 `$PKG_ROOT/turboscxml/debug`，Release 为 `$PKG_ROOT/turboscxml/release`。
+Windows x64 示例默认使用 LLVM-MinGW。在这个配置下可以直接运行 `slate build --tests` 和 `slate test`。使用 MSVC 时，将所需 SDK 根目录设为 `windows-msvc-x64` 归档的解包目录，然后运行
 
-启用任一可选 CHTTP 适配器时，匹配 profile 的 Salts SDK 必须包含
-`Salts::CHTTP`。仓库提供独立的 `win-dev-chttp-user` 与
-`win-release-chttp-user` configure/build/test preset；该 feature 默认关闭，
-不会改变 `TurboSCXML::SCXML` 的依赖闭包。
+```powershell
+slate doctor --preset release-msvc
+slate build --preset release-msvc --tests
+slate test --preset release-msvc
+slate install --preset release-msvc --components runtime,dev --prefix build/stage
+```
+
+Linux x64 GCC：
+
+```sh
+slate build --preset release --platform linux-x64 --compiler gcc --tests
+slate test --preset release --platform linux-x64 --compiler gcc
+```
+
+Windows LLVM-MinGW 也可显式指定 `--preset release-mingw`。
+其余架构和工具链见 [Platforms.json](slates/Platforms.json)。交叉编译时在 build 和
+install 中传入相同的 `--platform` 和 `--compiler`。部署时一并提供所选 SDK 清单声明的运行时库。
+
+| Release preset | 启用的可选功能 |
+| --- | --- |
+| `release` | VoiceXML CMeta |
+| `base` | 仅基础库 |
+| `quickjs` | VoiceXML CMeta 和 QuickJS |
+| `resource` / `event-io` | VoiceXML CMeta 和相应的 CHTTP 适配器 |
+| `chttp` | VoiceXML CMeta 和两个 CHTTP 适配器 |
+
+[Profiles.json](slates/Profiles.json) 列出完整组合，例如 `base-quickjs-event-io`。
+QuickJS 的头文件与引擎库随 SaltsUtils SDK 安装。在 MSVC 开发者环境中可运行
+`slate test --preset quickjs-chttp --compiler msvc`。常规调试和地址消毒器分别使用
+`debug` 和 `asan`，需要配套配置与工具链构建的 SDK。
+
+### 从完整 Salts SDK 迁移调用方
+
+- SCXML、CCXML 和 VoiceXML 的 XML 限制、诊断位置分别使用 SaltsBase 的 `xml_limits`、`xml_location`。显式声明旧 `salts_xml_*` 类型或调用解析函数的代码改用相应的 `xml_*` 名称，例如 `xml_default_limits()`。
+- `scxml_session_init_cmeta_v3` 保留结构布局和旧字段拼写。`data_bind_workspace_bytes` 和 `max_data_items` 是对应的新字段名。DataBind 对整个描述符和值图计数，V3 将总拥有字节上限按 `max_data_items * max_data_buffer_bytes` 推导并检查溢出。要独立限制字符串和字节串的总量，使用 `scxml_session_init_cmeta_v4` 和 `max_data_owned_bytes`。
+- HTTP 事件处理器使用 CHttp App。重新编译使用 `scxml_chttp_processor_config_v1` 的调用方，按 `sizeof(config)` 设置 `struct_size`。包含 `<chttp_app/application.h>` 后，用 `chttp_application_config_default().workers` 初始化 `ingress_workers`，并保持 `workers == 1`。这名工作线程负责共享解码缓冲区。HTTP 客户端在 `scxml_chttp_processor_start` 中初始化，由该函数返回初始化错误。
 
 ## 下游消费
 
-下游必须显式提供两个同 profile 的安装根，并只从 TurboSCXML 根查找：
+安装后的每个库都有独立的 `share/slate/<目标名>/pkg.json`。例如，消费 SCXML
+的项目在 `slate.json` 中声明：
 
-```cmake
-if(NOT DEFINED ENV{TURBOSCXML_ROOT}
-   OR NOT IS_DIRECTORY "$ENV{TURBOSCXML_ROOT}")
-  message(FATAL_ERROR "TURBOSCXML_ROOT must name the TurboSCXML install prefix")
-endif()
-file(TO_CMAKE_PATH "$ENV{TURBOSCXML_ROOT}" TURBOSCXML_ROOT_PATH)
-find_package(TurboSCXML CONFIG REQUIRED
-  PATHS "${TURBOSCXML_ROOT_PATH}" NO_DEFAULT_PATH)
-target_link_libraries(app PRIVATE TurboSCXML::SCXML)
+```json
+{
+  "env": ["TURBOSCXML_ROOT"],
+  "libraries": ["${envPath:TURBOSCXML_ROOT}/share/slate/turbo_scxml/pkg.json"]
+}
 ```
 
-`TurboSCXMLConfig.cmake` 会从 `SALTS_ROOT` 精确解析 Salts；缺少变量、目录或 package config 时直接失败，不回退到系统路径。
+在应用目标的 `private.deps` 中加入 `turbo_scxml`。VoiceXML 应用可单独导入
+`turbo_voicexml/pkg.json`。发布单个组件可在 install 命令中指定
+`--target turbo_voicexml`，并按导出包中的 `public.deps`、`private.deps` 和 `dependencyVersions` 导入使用到的上游包。
+
+消费启用了 QuickJS 的 SCXML 静态库时，在 `libraries` 中另行导入
+`SALTS_UTILS_ROOT/share/slate/salts_quickjs_binding/pkg.json`、
+`CMETA_ROOT/share/slate/cmeta_cmeta/pkg.json` 和
+`SALTS_BASE_ROOT/share/slate/salts/pkg.json`。Slate 会核对各包导出的精确依赖版本。
 
 ## VoiceXML 非媒体 Core MVP
 
-安装包导出 `<voicexml/voicexml.h>` 和 `TurboSCXML::VoiceXML`。这是
-VoiceXML 2.0/2.1 的孵化、非媒体 profile，不表示完整 VoiceXML conformance：
+安装包导出 `<voicexml/voicexml.h>` 和 `turbo_voicexml`。这是
+VoiceXML 2.0/2.1 的孵化、非媒体 profile，不表示完整 VoiceXML conformance。
 
-```cmake
-find_package(TurboSCXML CONFIG REQUIRED COMPONENTS VoiceXML
-  PATHS "${TURBOSCXML_ROOT_PATH}" NO_DEFAULT_PATH)
-target_link_libraries(app PRIVATE TurboSCXML::VoiceXML)
-```
-
-该 target 的唯一公开依赖是 `Salts::XmlParser`；VoiceXML core 不依赖 CFlow、
+该 target 的唯一公开依赖是 `xml_parser`；VoiceXML core 不依赖 CFlow、
 CCXML、CMeta、QuickJS、CHTTP 或 XPath。精确接纳的文档语法为：
 
 ```text
@@ -107,30 +142,15 @@ block    := <block/> | <block></block> | <block><exit/></block>
 传给一个空目标并立即把源 handle 清零；任何 handle 被重新用于 compile/init 前，
 必须先销毁它当前拥有的对象。
 
-默认 XML 限制来自 `salts_xml_default_limits()`；此外 `max_forms = 64`、
+默认 XML 限制来自 `xml_default_limits()`；此外 `max_forms = 64`、
 `max_blocks = 1024`、`max_actions = 4096`、`max_name_bytes = 256 * 1024`。
 每个限制都必须大于零；编译失败时输出 program 保持为空。
 
 ### Typed CMeta datamodel profile
 
-默认启用的 `TURBOSCXML_ENABLE_VOICEXML_CMETA` 会额外安装
-`<voicexml/cmeta.h>` 与 `TurboSCXML::VoiceXMLCMeta`：
-
-```cmake
-find_package(TurboSCXML CONFIG REQUIRED COMPONENTS VoiceXMLCMeta
-  PATHS "${TURBOSCXML_ROOT_PATH}" NO_DEFAULT_PATH)
-target_link_libraries(app PRIVATE TurboSCXML::VoiceXMLCMeta)
-```
-
-显式 `COMPONENTS VoiceXMLCMeta` 的外部闭包仅增加 `Salts::CMeta` 与 private
-`Salts::QueryVM`；它仍通过 `TurboSCXML::VoiceXML` 使用 `Salts::XmlParser`，不会
-链接 `TurboSCXML::SCXML`，也不要求 Salts CFlow/CSerde/CBind、QuickJS、网络或
-媒体 target/package。无 component 的 `find_package(TurboSCXML)` 则刻意采用
-package-wide 语义，会解析该
-安装中全部基础与 enabled optional product 的 SCXML/CHTTP/QuickJS 依赖，不能用作
-CMeta isolation 请求。关闭该选项的 base-only 安装中，required `VoiceXMLCMeta`
-请求会明确失败，`OPTIONAL_COMPONENTS VoiceXMLCMeta` 则令
-`TurboSCXML_VoiceXMLCMeta_FOUND` 为 false 且不创建该 target。
+默认的 `release` preset 安装 `<voicexml/cmeta.h>` 与 `turbo_voicexml_cmeta`。
+该组件公开依赖 VoiceXML 和 Salts CMeta，内部使用 QueryVM 与共享的 CMeta 运行库。
+仅使用非媒体 VoiceXML 的应用可直接导入 `turbo_voicexml`。
 
 只有 `vxml_compile_cmeta` 接纳显式 `datamodel="cmeta"`；普通
 `vxml_compile` 会拒绝它。接纳的 data/executable 语法为：
@@ -232,14 +252,8 @@ typed profile 的完整契约见
 
 ## 可选 CHTTP 资源适配器
 
-启用 `TURBOSCXML_ENABLE_CHTTP_RESOURCE` 后会额外安装
-`<scxml/chttp_resource.h>` 和 `TurboSCXML::CHttpResource`：
-
-```cmake
-find_package(TurboSCXML CONFIG REQUIRED COMPONENTS CHttpResource
-  PATHS "${TURBOSCXML_ROOT_PATH}" NO_DEFAULT_PATH)
-target_link_libraries(app PRIVATE TurboSCXML::CHttpResource)
-```
+选择 `resource` 或 `chttp` preset 后会额外安装
+`<scxml/chttp_resource.h>` 和 `turbo_scxml_chttp_resource`。
 
 适配器借用一个 single-owner `chttp_client`。宿主 resolver 必须把逻辑 URI
 映射为经过授权的 `connection_uri`、`authority`、origin-form `target` 和精确
@@ -254,19 +268,13 @@ target_link_libraries(app PRIVATE TurboSCXML::CHttpResource)
 `timeout_ms` 约束 HTTP 结果等待；CHTTP 为保证 client 可安全复用，可能在
 deadline 后继续完成取消与 drain，因此它不是整个 `open()` 的墙钟硬上限。
 
-完整 C/C++ 安装消费入口位于 `tests/install_consumer/`；传输策略与释放语义
+C/C++ 公开接口测试源码位于 `tests/install_consumer/`；传输策略与释放语义
 的可执行例子位于 `tests/scxml_chttp_resource_test.c`。
 
 ## 可选 BasicHTTP Event I/O Processor
 
-启用 `TURBOSCXML_ENABLE_CHTTP_EVENT_IO` 后会额外安装
-`<scxml/chttp_event_io.h>` 和 `TurboSCXML::CHttpEventIO`：
-
-```cmake
-find_package(TurboSCXML CONFIG REQUIRED COMPONENTS CHttpEventIO
-  PATHS "${TURBOSCXML_ROOT_PATH}" NO_DEFAULT_PATH)
-target_link_libraries(app PRIVATE TurboSCXML::CHttpEventIO)
-```
+选择 `event-io` 或 `chttp` preset 后会额外安装
+`<scxml/chttp_event_io.h>` 和 `turbo_scxml_chttp_event_io`。
 
 该组件实现 SCXML 1.0 可选 BasicHTTP Event I/O Processor：每个 binding
 发布独立 `_ioprocessors.basichttp.location`，以真实 HTTP POST 接收入站
@@ -284,7 +292,7 @@ router、默认拒绝的目标 resolver、正数网络 deadline、固定容量�
 
 ## CCXML Core MVP
 
-安装包同时导出 `<ccxml/ccxml.h>` 与 `TurboSCXML::CCXML`。该组件是构建在
+安装包同时导出 `<ccxml/ccxml.h>` 与 `turbo_ccxml`。该组件是构建在
 TurboSCXML 公共 adapter/effect 契约上的 CCXML 1.0 孵化实现，不表示完整
 CCXML conformance。当前垂直切片支持一个 `<eventprocessor>`、按文档顺序的
 大小写不敏感 `<transition event="...">` glob 匹配（`*` 匹配任意长度子串，
@@ -416,12 +424,6 @@ datamodel owner 会复制 descriptor 指针数组，但 descriptor 对象本身�
 必须存活到所有关联 session 销毁。managed copy 的内部堆分配无法由 byte limit 计量，
 因此在 admission 阶段拒绝。嵌套 foreach 尚不支持，而且 foreach 要求直接使用内置
 `ccxml_cmeta_datamodel_adapter()`。
-
-```cmake
-find_package(TurboSCXML CONFIG REQUIRED COMPONENTS SCXML CCXML
-  PATHS "${TURBOSCXML_ROOT_PATH}" NO_DEFAULT_PATH)
-target_link_libraries(app PRIVATE TurboSCXML::CCXML)
-```
 
 ```c
 #include <ccxml/ccxml.h>

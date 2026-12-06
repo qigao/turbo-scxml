@@ -1,0 +1,38 @@
+{
+  "targets": {
+    "voicexml_package_isolation_msvc": {
+      "kind": "header_only",
+      "testOnly": true,
+      "when": {
+        "os": "windows",
+        "arch": "x64",
+        "config": ["release", "base"],
+        "driver": "msvc"
+      },
+      "test": {
+        "name": "voicexml_package_isolation_test",
+        "tool": "python",
+        "args": ["$moduledir/check_isolation.py", "$root", "$builddir", "release-msvc"],
+        "labels": ["package", "voicexml"],
+        "timeout": 1800
+      }
+    },
+    "voicexml_package_isolation_mingw": {
+      "kind": "header_only",
+      "testOnly": true,
+      "when": {
+        "os": "windows",
+        "arch": "x64",
+        "config": ["release", "base"],
+        "driver": "llvm-mingw"
+      },
+      "test": {
+        "name": "voicexml_package_isolation_test",
+        "tool": "python",
+        "args": ["$moduledir/check_isolation.py", "$root", "$builddir", "release-mingw"],
+        "labels": ["package", "voicexml"],
+        "timeout": 1800
+      }
+    }
+  }
+}

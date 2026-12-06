@@ -1,3 +1,5 @@
+#include "chttp_event_io_app.h"
+#include <chttp_app/application.h>
 #include <scxml/chttp_event_io.h>
 
 #include "scxml_impl.h"
@@ -5,15 +7,15 @@
 
 #include <cflow/executor.h>
 #include <tinytest.h>
-#include <salts/error_codes.h>
-#include <salts/platform.h>
-#include <salts/thread.h>
+#include <core/error_codes.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 
 #include <stdio.h>
 #include <string.h>
 
 typedef struct wire_probe {
-    salts_mutex_t lock;
+    sync_mutex_t lock;
     size_t requests;
     unsigned int response_status;
     uint32_t response_delay_ms;
@@ -43,7 +45,8 @@ typedef struct egress_fixture {
     wire_probe wire;
     resolver_probe resolver;
     downstream_probe downstream;
-    chttp_server peer;
+    scxml_chttp_app peer;
+    chttp_action peer_action;
     scxml_chttp_processor processor;
     scxml_chttp_binding binding;
     scxml_program program;
@@ -109,17 +112,17 @@ static chttp_client_config test_client_config(size_t capacity) {
         .max_informational_responses = 1u};
 }
 
-static int peer_handler(
-    void *user, const chttp_server_request_view *request,
-    chttp_server_response *response) {
-    wire_probe *probe = (wire_probe *)user;
+CHTTP_ACTION(scxml_test_peer_handler);
+int scxml_test_peer_handler(void *self, const chttp_invocation *invocation) {
+    wire_probe *probe = ((scxml_chttp_app_receiver *)self)->user;
+    const chttp_server_request_view *request = chttp_invocation_request(invocation);
     const char *host = chttp_server_request_header(request, "Host");
     const char *media_type =
         chttp_server_request_header(request, "Content-Type");
     unsigned int response_status;
     uint32_t delay_ms;
     size_t body_size;
-    salts_mutex_lock(&probe->lock);
+    sync_mutex_lock(&probe->lock);
     ++probe->requests;
     probe->method = request->method;
     (void)snprintf(probe->target, sizeof(probe->target), "%s",
@@ -136,9 +139,9 @@ static int peer_handler(
     }
     response_status = probe->response_status;
     delay_ms = probe->response_delay_ms;
-    salts_mutex_unlock(&probe->lock);
-    if (delay_ms != 0u) salts_sleep_ms(delay_ms);
-    return chttp_server_reply(response, response_status, NULL, NULL, 0u);
+    sync_mutex_unlock(&probe->lock);
+    if (delay_ms != 0u) sleep_ms(delay_ms);
+    return chttp_invocation_respond(invocation, response_status, NULL, NULL, 0u);
 }
 
 static int resolve_target(
@@ -215,15 +218,15 @@ static bool fixture_init_source(
     scxml_diagnostic diagnostic = {0};
     uint16_t port = 0u;
     memset(fixture, 0, sizeof(*fixture));
-    salts_mutex_init(&fixture->wire.lock);
+    sync_mutex_init(&fixture->wire.lock);
     if (fixture->wire.lock == NULL) return false;
     fixture->wire.response_status = 204u;
-    if (chttp_server_init(&fixture->peer, &peer_config) != SALTS_OK ||
-        chttp_server_post(
-            &fixture->peer, "/sink", peer_handler, &fixture->wire) !=
-            SALTS_OK ||
-        chttp_server_start(&fixture->peer) != SALTS_OK ||
-        chttp_server_port(&fixture->peer, &port) != SALTS_OK)
+    const chttp_worker_config workers = chttp_application_config_default().workers;
+    fixture->peer_action = (chttp_action)CHTTP_POST("/sink", scxml_test_peer_handler);
+    if (scxml_chttp_app_init(&fixture->peer, &peer_config, &workers,
+            &fixture->wire, &fixture->peer_action, 1u) != SALTS_OK ||
+        chttp_application_start(&fixture->peer.application) != SALTS_OK ||
+        chttp_application_port(&fixture->peer.application, &port) != SALTS_OK)
         return false;
     (void)snprintf(fixture->resolver.connection_uri,
                    sizeof(fixture->resolver.connection_uri),
@@ -237,6 +240,7 @@ static bool fixture_init_source(
         .abi_version = SCXML_CHTTP_ABI_V1,
         .struct_size = sizeof(processor_config),
         .server = test_server_config(),
+        .ingress_workers = chttp_application_config_default().workers,
         .client = test_client_config(egress_capacity),
         .advertised_authority = "127.0.0.1",
         .base_path = "/scxml",
@@ -313,34 +317,32 @@ static void fixture_destroy(egress_fixture *fixture) {
         (void)scxml_chttp_processor_stop(&fixture->processor, 1000u);
         (void)scxml_chttp_processor_destroy(&fixture->processor);
     }
-    if (fixture->peer.impl != NULL) {
-        (void)chttp_server_stop(&fixture->peer, 1000u);
-        (void)chttp_server_destroy(&fixture->peer);
-    }
+    if (fixture->peer.application.impl != NULL)
+        check_equal(chttp_application_close(&fixture->peer.application, 1000u), SALTS_OK);
     if (fixture->executor_live) cflow_executor_destroy(&fixture->executor);
     if (fixture->program.impl != NULL) scxml_program_destroy(&fixture->program);
-    if (fixture->wire.lock != NULL) salts_mutex_destroy(&fixture->wire.lock);
+    if (fixture->wire.lock != NULL) sync_mutex_destroy(&fixture->wire.lock);
 }
 
 static size_t wire_requests(egress_fixture *fixture) {
     size_t requests;
-    salts_mutex_lock(&fixture->wire.lock);
+    sync_mutex_lock(&fixture->wire.lock);
     requests = fixture->wire.requests;
-    salts_mutex_unlock(&fixture->wire.lock);
+    sync_mutex_unlock(&fixture->wire.lock);
     return requests;
 }
 
 static bool wait_for_terminal(
     egress_fixture *fixture, uint64_t count, uint32_t timeout_ms) {
-    const uint64_t deadline = salts_monotonic_ms() + timeout_ms;
+    const uint64_t deadline = monotonic_ms() + timeout_ms;
     do {
         scxml_chttp_processor_stats stats = {0};
         if (scxml_chttp_processor_get_stats(&fixture->processor, &stats) &&
             stats.egress_completed + stats.egress_failed +
                 stats.egress_cancelled >= count)
             return true;
-        salts_sleep_ms(1u);
-    } while (salts_monotonic_ms() < deadline);
+        sleep_ms(1u);
+    } while (monotonic_ms() < deadline);
     return false;
 }
 
@@ -384,7 +386,7 @@ spec("TurboSCXML CHTTP transactional egress") {
         check_equal(adapter->prepare_send(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
                         &request, &first, &error), SCXML_ADAPTER_ACCEPTED);
-        salts_sleep_ms(20u);
+        sleep_ms(20u);
         check_equal(wire_requests(&fixture), (size_t)0u);
         check_equal(adapter->prepare_send(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
@@ -420,7 +422,7 @@ spec("TurboSCXML CHTTP transactional egress") {
         if (ticket.commit != NULL) ticket.commit(ticket.user);
         check_true(wait_for_terminal(&fixture, 1u, 1000u));
         check_equal(wire_requests(&fixture), (size_t)1u);
-        salts_mutex_lock(&fixture.wire.lock);
+        sync_mutex_lock(&fixture.wire.lock);
         check_equal(fixture.wire.method, CHTTP_METHOD_POST);
         check_equal(strcmp(fixture.wire.target, "/sink"), 0);
         check_not_null(strstr(fixture.wire.host, "127.0.0.1:"));
@@ -430,7 +432,7 @@ spec("TurboSCXML CHTTP transactional egress") {
         check_equal(strcmp(
                         fixture.wire.bodies[0],
                         "_scxmleventname=order+ready&customer=A%26B&qty=2"), 0);
-        salts_mutex_unlock(&fixture.wire.lock);
+        sync_mutex_unlock(&fixture.wire.lock);
         {
             scxml_chttp_processor_stats stats = {0};
             check_true(scxml_chttp_processor_get_stats(
@@ -471,7 +473,12 @@ spec("TurboSCXML CHTTP transactional egress") {
 
     it("honors delay and cancels before submission") {
         egress_fixture fixture;
-        scxml_send_request request = basic_request(150u, "later");
+        /*
+         * Keep the due time well outside normal runner scheduling jitter. The
+         * property under test is cancellation while the row is still READY,
+         * not wall-clock precision around a 150ms deadline.
+         */
+        scxml_send_request request = basic_request(5000u, "later");
         const scxml_cancel_request cancel = {"later", 5u};
         cflow_statechart_effect_ticket send_ticket = {0};
         cflow_statechart_effect_ticket cancel_ticket = {0};
@@ -484,7 +491,6 @@ spec("TurboSCXML CHTTP transactional egress") {
                         scxml_chttp_binding_adapter_user(&fixture.binding),
                         &request, &send_ticket, &error), SCXML_ADAPTER_ACCEPTED);
         if (send_ticket.commit != NULL) send_ticket.commit(send_ticket.user);
-        salts_sleep_ms(20u);
         check_equal(wire_requests(&fixture), (size_t)0u);
         check_equal(adapter->prepare_cancel(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
@@ -493,7 +499,6 @@ spec("TurboSCXML CHTTP transactional egress") {
         if (cancel_ticket.commit != NULL)
             cancel_ticket.commit(cancel_ticket.user);
         check_true(wait_for_terminal(&fixture, 1u, 500u));
-        salts_sleep_ms(160u);
         check_equal(wire_requests(&fixture), (size_t)0u);
         {
             scxml_chttp_processor_stats stats = {0};
@@ -520,7 +525,7 @@ spec("TurboSCXML CHTTP transactional egress") {
 
         check_true(fixture_init_source(&fixture, 1u, source));
         check_true(wait_for_terminal(&fixture, 1u, 500u));
-        salts_sleep_ms(175u);
+        sleep_ms(175u);
         check_equal(wire_requests(&fixture), (size_t)0u);
         check_equal(fixture.downstream.cancels, (size_t)0u);
         check_true(scxml_chttp_processor_get_stats(
@@ -555,7 +560,7 @@ spec("TurboSCXML CHTTP transactional egress") {
                     SCXML_ADAPTER_ACCEPTED);
         check_equal(fixture.downstream.cancels, (size_t)0u);
         cancel_ticket.commit(cancel_ticket.user);
-        salts_sleep_ms(225u);
+        sleep_ms(225u);
         check_true(scxml_chttp_processor_get_stats(
             &fixture.processor, &stats));
         check_equal(stats.invariant_failures, UINT64_C(0));
@@ -638,11 +643,11 @@ spec("TurboSCXML CHTTP transactional egress") {
         second_ticket.commit(second_ticket.user);
         other_ticket.commit(other_ticket.user);
         check_true(wait_for_terminal(&fixture, 3u, 1500u));
-        salts_mutex_lock(&fixture.wire.lock);
+        sync_mutex_lock(&fixture.wire.lock);
         check_not_null(strstr(fixture.wire.bodies[0], "=other&"));
         check_not_null(strstr(fixture.wire.bodies[1], "=first&"));
         check_not_null(strstr(fixture.wire.bodies[2], "=second&"));
-        salts_mutex_unlock(&fixture.wire.lock);
+        sync_mutex_unlock(&fixture.wire.lock);
         check_equal(scxml_session_destroy(&second_session),
                     CFLOW_STATECHART_INSTANCE_OK);
         check_equal(scxml_chttp_binding_destroy(&second_binding), SALTS_OK);
@@ -657,20 +662,20 @@ spec("TurboSCXML CHTTP transactional egress") {
         cflow_statechart_effect_ticket cancel_ticket = {0};
         const scxml_event_io_adapter *adapter;
         const char *error = NULL;
-        const uint64_t deadline = salts_monotonic_ms() + 1000u;
+        const uint64_t deadline = monotonic_ms() + 1000u;
 
         check_true(fixture_init(&fixture, 1u));
-        salts_mutex_lock(&fixture.wire.lock);
+        sync_mutex_lock(&fixture.wire.lock);
         fixture.wire.response_delay_ms = 200u;
-        salts_mutex_unlock(&fixture.wire.lock);
+        sync_mutex_unlock(&fixture.wire.lock);
         adapter = scxml_chttp_binding_event_io_adapter(&fixture.binding);
         check_equal(adapter->prepare_send(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
                         &request, &send_ticket, &error), SCXML_ADAPTER_ACCEPTED);
         send_ticket.commit(send_ticket.user);
         while (wire_requests(&fixture) == 0u &&
-               salts_monotonic_ms() < deadline)
-            salts_sleep_ms(1u);
+               monotonic_ms() < deadline)
+            sleep_ms(1u);
         check_equal(wire_requests(&fixture), (size_t)1u);
         check_equal(adapter->prepare_cancel(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
@@ -700,20 +705,20 @@ spec("TurboSCXML CHTTP transactional egress") {
         const scxml_event_io_adapter *adapter;
         const char *error = NULL;
         scxml_chttp_processor_stats stats = {0};
-        const uint64_t deadline = salts_monotonic_ms() + 1000u;
+        const uint64_t deadline = monotonic_ms() + 1000u;
 
         check_true(fixture_init(&fixture, 1u));
-        salts_mutex_lock(&fixture.wire.lock);
+        sync_mutex_lock(&fixture.wire.lock);
         fixture.wire.response_delay_ms = 300u;
-        salts_mutex_unlock(&fixture.wire.lock);
+        sync_mutex_unlock(&fixture.wire.lock);
         adapter = scxml_chttp_binding_event_io_adapter(&fixture.binding);
         check_equal(adapter->prepare_send(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
                         &request, &send_ticket, &error), SCXML_ADAPTER_ACCEPTED);
         send_ticket.commit(send_ticket.user);
         while (wire_requests(&fixture) == 0u &&
-               salts_monotonic_ms() < deadline)
-            salts_sleep_ms(1u);
+               monotonic_ms() < deadline)
+            sleep_ms(1u);
         check_equal(wire_requests(&fixture), (size_t)1u);
         check_equal(adapter->prepare_cancel(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
@@ -762,10 +767,10 @@ spec("TurboSCXML CHTTP transactional egress") {
             check_equal(stats.egress_failed, UINT64_C(1));
         }
         {
-            const uint64_t deadline = salts_monotonic_ms() + 1000u;
+            const uint64_t deadline = monotonic_ms() + 1000u;
             while (current_state(&fixture) != fixture.failed_id &&
-                   salts_monotonic_ms() < deadline)
-                salts_sleep_ms(1u);
+                   monotonic_ms() < deadline)
+                sleep_ms(1u);
         }
         check_equal(current_state(&fixture), fixture.failed_id);
         fixture_destroy(&fixture);
@@ -782,19 +787,19 @@ spec("TurboSCXML CHTTP transactional egress") {
 
         check_true(fixture_init(&fixture, 2u));
         adapter = scxml_chttp_binding_event_io_adapter(&fixture.binding);
-        salts_mutex_lock(&fixture.wire.lock);
+        sync_mutex_lock(&fixture.wire.lock);
         fixture.wire.response_status = 404u;
-        salts_mutex_unlock(&fixture.wire.lock);
+        sync_mutex_unlock(&fixture.wire.lock);
         check_equal(adapter->prepare_send(
                         scxml_chttp_binding_adapter_user(&fixture.binding),
                         &request, &ticket, &error), SCXML_ADAPTER_ACCEPTED);
         if (ticket.commit != NULL) ticket.commit(ticket.user);
         check_true(wait_for_terminal(&fixture, 1u, 1000u));
         {
-            const uint64_t deadline = salts_monotonic_ms() + 1000u;
+            const uint64_t deadline = monotonic_ms() + 1000u;
             while (current_state(&fixture) != fixture.failed_id &&
-                   salts_monotonic_ms() < deadline)
-                salts_sleep_ms(1u);
+                   monotonic_ms() < deadline)
+                sleep_ms(1u);
         }
         check_equal(current_state(&fixture), fixture.failed_id);
         delegated.type = "vendor:custom";

@@ -1,11 +1,13 @@
+#include <chttp_app/application.h>
 #include <scxml/chttp_event_io.h>
 
 #include "chttp_event_io_internal.h"
 
 #include <cflow/executor.h>
 #include <tinytest.h>
-#include <salts/error_codes.h>
-#include <salts/platform.h>
+#include <core/error_codes.h>
+#include <core/clock.h>
+#include <threads/threads.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -101,6 +103,7 @@ static scxml_chttp_processor_config_v1 test_processor_config(void) {
         .abi_version = SCXML_CHTTP_ABI_V1,
         .struct_size = sizeof(scxml_chttp_processor_config_v1),
         .server = test_server_config(),
+        .ingress_workers = chttp_application_config_default().workers,
         .client = test_client_config(),
         .advertised_authority = "127.0.0.1",
         .base_path = "/scxml",
@@ -254,6 +257,10 @@ spec("TurboSCXML CHTTP processor and binding lifecycle") {
         config.server.route_capacity = 0u;
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
         config = test_processor_config();
+        config.ingress_workers.workers = 2u;
+        check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
+        check_null(processor.impl);
+        config = test_processor_config();
         config.server.max_route_param_count = 0u;
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_EINVAL);
         config = test_processor_config();
@@ -268,6 +275,23 @@ spec("TurboSCXML CHTTP processor and binding lifecycle") {
         config = test_processor_config();
         config.egress_capacity = SIZE_MAX;
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_ERANGE);
+        check_null(processor.impl);
+    }
+
+    it("returns owner initialization failure without publishing a running client") {
+        scxml_chttp_processor_config_v1 config = test_processor_config();
+        scxml_chttp_processor processor = {0};
+        scxml_chttp_processor_stats stats = {0};
+        config.client.request_capacity = 0u;
+        check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_OK);
+        const int start_status = scxml_chttp_processor_start(&processor);
+        const bool have_stats = scxml_chttp_processor_get_stats(&processor, &stats);
+        const int destroy_status = scxml_chttp_processor_destroy(&processor);
+        check_equal(start_status, SALTS_EINVAL);
+        check_true(have_stats);
+        check_equal(stats.running, 0);
+        check_equal(stats.invariant_failures, UINT64_C(0));
+        check_equal(destroy_status, SALTS_OK);
         check_null(processor.impl);
     }
 
@@ -452,10 +476,10 @@ spec("TurboSCXML CHTTP processor and binding lifecycle") {
         check_equal(scxml_chttp_processor_init(&processor, &config), SALTS_OK);
         check_equal(scxml_chttp_processor_start(&processor), SALTS_OK);
         scxml_chttp_test_delay_next_worker_exit(250u);
-        started_ms = salts_monotonic_ms();
+        started_ms = monotonic_ms();
         check_equal(scxml_chttp_processor_stop(&processor, 1u),
                     SALTS_ETIMEDOUT);
-        check(salts_monotonic_ms() - started_ms < 200u);
+        check(monotonic_ms() - started_ms < 200u);
         check_equal(scxml_chttp_processor_stop(&processor, 1000u), SALTS_OK);
         check_equal(scxml_chttp_processor_destroy(&processor), SALTS_OK);
     }

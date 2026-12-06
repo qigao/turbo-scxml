@@ -1,0 +1,97 @@
+{
+  "version": "0.1.0",
+  "include": ["slates/Platforms.json", "slates/Profiles.json"],
+  "env": [
+    "CHTTP_ROOT",
+    "SALTS_CNET_ROOT",
+    "SALTS_UTILS_ROOT",
+    "CMETA_ROOT",
+    "SALTS_BASE_ROOT",
+    "LLVM_MINGW_ROOT",
+    "VSDEVCMD_BAT",
+    "VCPKG_INSTALLED_DIR",
+    "VCPKG_INSTALLED_DIR_MSVC",
+    "ANDROID_NDK_TOOLCHAIN_DIR",
+    "MACOS_GCC",
+    "MACOS_GXX"
+  ],
+  "defaultPreset": "release",
+  "libraries": [
+    "${envPath:SALTS_BASE_ROOT}/share/slate/unicode/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/salts/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/asn1/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/simd/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/cserde/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/csv_parser/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/cyaml_json_adapter/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/datetime_parser/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/json_cserde_adapter/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/json_parser/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/native_io/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/query_vm/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/salts_parser_regex/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/tinytest/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/uri_parser/pkg.json",
+    "${envPath:SALTS_BASE_ROOT}/share/slate/xml_parser/pkg.json",
+    "${envPath:CMETA_ROOT}/share/slate/cmeta_cmeta/pkg.json",
+    "${envPath:CMETA_ROOT}/share/slate/cmeta_cflow/pkg.json",
+    "${envPath:CMETA_ROOT}/share/slate/cmeta_cstl/pkg.json",
+    "${envPath:CMETA_ROOT}/share/slate/cmeta_ace/pkg.json",
+    "${envPath:CMETA_ROOT}/share/slate/cmeta_plugin/pkg.json",
+    "${envPath:SALTS_UTILS_ROOT}/share/slate/data_bind/pkg.json",
+    "${envPath:SALTS_UTILS_ROOT}/share/slate/jinja/pkg.json"
+  ],
+  "modules": ["core"],
+  "tools": {
+    "python": {
+      "program": "python3",
+      "variants": [{ "when": { "os": "windows" }, "program": "python" }]
+    }
+  },
+  "presets": {
+    "release": {
+      "config": "release",
+      "cStd": "c11",
+      "cxxStd": "c++17",
+      "tests": false,
+      "options": {
+        "optimization": "speed"
+      },
+      "defines": {
+        "NDEBUG": null
+      }
+    },
+    "debug": {
+      "config": "debug",
+      "cStd": "c11",
+      "cxxStd": "c++17",
+      "options": {
+        "optimization": "none",
+        "debugInfo": "full"
+      }
+    },
+    "asan": {
+      "inherits": "debug",
+      "options": {
+        "sanitizers": "address"
+      }
+    },
+    "release-msvc": {
+      "inherits": "release",
+      "targetPlatform": "windows-x64",
+      "toolchain": "msvc-win64",
+      "vsDevCmd": "${envPath:VSDEVCMD_BAT}"
+    },
+    "debug-msvc": {
+      "inherits": "debug",
+      "targetPlatform": "windows-x64",
+      "toolchain": "msvc-win64",
+      "vsDevCmd": "${envPath:VSDEVCMD_BAT}"
+    },
+    "release-mingw": {
+      "inherits": "release",
+      "targetPlatform": "windows-x64",
+      "toolchain": "llvm-mingw-x64"
+    }
+  }
+}

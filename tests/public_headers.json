@@ -1,0 +1,207 @@
+{
+  "targets": {
+    "scxml_public_c": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/main.c"]
+      },
+      "private": {
+        "deps": ["turbo_scxml"]
+      },
+      "variants": [
+        {
+          "when": { "config": [
+            "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp",
+            "base-quickjs", "base-quickjs-resource", "base-quickjs-event-io", "base-quickjs-chttp"
+          ] },
+          "private": { "defines": { "TURBOSCXML_INSTALL_CONSUMER_EXPECT_QUICKJS": "1" } }
+        }
+      ],
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "ccxml_public_c": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/ccxml_main.c"]
+      },
+      "private": {
+        "deps": ["turbo_ccxml"]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "ccxml_public_cpp": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/ccxml_main.cpp"]
+      },
+      "private": {
+        "deps": ["turbo_ccxml"]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "voicexml_public_c": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/voicexml_main.c"]
+      },
+      "private": {
+        "deps": ["turbo_voicexml"]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "voicexml_public_cpp": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/voicexml_main.cpp"]
+      },
+      "private": {
+        "deps": ["turbo_voicexml"]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "voicexml_cmeta_public_c": {
+      "kind": "executable",
+      "sources": {
+        "files": [
+          "install_consumer/voicexml_cmeta_main.c",
+          "install_consumer/voicexml_cmeta_descriptor_root.c",
+          "install_consumer/voicexml_cmeta_descriptor_peer.c"
+        ]
+      },
+      "private": {
+        "deps": ["turbo_voicexml_cmeta"]
+      },
+      "when": {
+        "config": ["release", "resource", "event-io", "chttp", "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "debug"]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "voicexml_cmeta_public_cpp": {
+      "kind": "executable",
+      "sources": {
+        "files": [
+          "install_consumer/voicexml_cmeta_main.cpp",
+          "install_consumer/voicexml_cmeta_descriptor_root.c",
+          "install_consumer/voicexml_cmeta_descriptor_peer.c"
+        ]
+      },
+      "private": {
+        "deps": ["turbo_voicexml_cmeta"]
+      },
+      "when": {
+        "config": ["release", "resource", "event-io", "chttp", "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "debug"]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "chttp_public_c": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/chttp_main.c"]
+      },
+      "private": {
+        "deps": ["turbo_scxml_chttp_resource"]
+      },
+      "when": {
+        "config": [
+          "resource",
+          "chttp",
+          "quickjs-resource",
+          "quickjs-chttp",
+          "base-resource",
+          "base-chttp",
+          "base-quickjs-resource",
+          "base-quickjs-chttp"
+        ]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "chttp_public_cpp": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/chttp_main.cpp"]
+      },
+      "private": {
+        "deps": ["turbo_scxml_chttp_resource"]
+      },
+      "when": {
+        "config": [
+          "resource",
+          "chttp",
+          "quickjs-resource",
+          "quickjs-chttp",
+          "base-resource",
+          "base-chttp",
+          "base-quickjs-resource",
+          "base-quickjs-chttp"
+        ]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "event_io_public_c": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/event_io_main.c"]
+      },
+      "private": {
+        "deps": ["turbo_scxml_chttp_event_io"]
+      },
+      "when": {
+        "config": [
+          "event-io",
+          "chttp",
+          "quickjs-event-io",
+          "quickjs-chttp",
+          "base-event-io",
+          "base-chttp",
+          "base-quickjs-event-io",
+          "base-quickjs-chttp"
+        ]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    },
+    "event_io_public_cpp": {
+      "kind": "executable",
+      "sources": {
+        "files": ["install_consumer/event_io_main.cpp"]
+      },
+      "private": {
+        "deps": ["turbo_scxml_chttp_event_io"]
+      },
+      "when": {
+        "config": [
+          "event-io",
+          "chttp",
+          "quickjs-event-io",
+          "quickjs-chttp",
+          "base-event-io",
+          "base-chttp",
+          "base-quickjs-event-io",
+          "base-quickjs-chttp"
+        ]
+      },
+      "test": {
+        "labels": ["public-api"]
+      }
+    }
+  }
+}

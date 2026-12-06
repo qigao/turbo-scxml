@@ -1,7 +1,7 @@
 #include <scxml/scxml.h>
 #include <cflow/executor.h>
 #include <cflow/statechart_instance.h>
-#include <tlog.h>
+#include <core/tlog.h>
 
 #include "tinytest.h"
 
@@ -9,7 +9,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <salts/thread.h>
+#include <threads/threads.h>
 
 #define SCXML_LOG_CAPTURE_CAPACITY 4u
 #define SCXML_LOG_COMPONENT_CAPACITY 32u
@@ -17,7 +17,7 @@
 
 typedef struct scxml_log_capture {
     size_t count;
-    salts_log_level_t levels[SCXML_LOG_CAPTURE_CAPACITY];
+    log_level_t levels[SCXML_LOG_CAPTURE_CAPACITY];
     char components[SCXML_LOG_CAPTURE_CAPACITY]
                    [SCXML_LOG_COMPONENT_CAPACITY];
     char messages[SCXML_LOG_CAPTURE_CAPACITY][SCXML_LOG_MESSAGE_CAPACITY];
@@ -27,7 +27,7 @@ static scxml_status compile_status(
     const char *source, scxml_program *program,
     scxml_diagnostic *diagnostic);
 
-static void capture_scxml_log(const salts_log_entry_t *entry,
+static void capture_scxml_log(const log_entry_t *entry,
                               void *user_data) {
     scxml_log_capture *capture = (scxml_log_capture *)user_data;
     size_t index;
@@ -39,17 +39,17 @@ static void capture_scxml_log(const salts_log_entry_t *entry,
     }
     index = capture->count++;
     capture->levels[index] = entry->level;
-    component_size = entry->component != NULL ? strlen(entry->component) : 0u;
+    component_size = entry->component.len;
     if (component_size >= SCXML_LOG_COMPONENT_CAPACITY)
         component_size = SCXML_LOG_COMPONENT_CAPACITY - 1u;
-    if (component_size != 0u)
-        memcpy(capture->components[index], entry->component, component_size);
+    if (component_size != 0u && entry->component.data != NULL)
+        memcpy(capture->components[index], entry->component.data, component_size);
     capture->components[index][component_size] = '\0';
-    message_size = entry->message_len;
+    message_size = entry->message.len;
     if (message_size >= SCXML_LOG_MESSAGE_CAPACITY)
         message_size = SCXML_LOG_MESSAGE_CAPACITY - 1u;
-    if (message_size != 0u)
-        memcpy(capture->messages[index], entry->message, message_size);
+    if (message_size != 0u && entry->message.data != NULL)
+        memcpy(capture->messages[index], entry->message.data, message_size);
     capture->messages[index][message_size] = '\0';
 }
 
@@ -66,7 +66,7 @@ static bool run_log_program(const char *source, bool install_logger,
     cflow_statechart_instance_stats stats = {0};
     tlog_t *previous_logger = tlog_peek_default();
     tlog_t *logger = NULL;
-    salts_log_sink_t *sink = NULL;
+    log_sink_t *sink = NULL;
     bool executor_initialized = false;
     bool instance_initialized = false;
     bool succeeded = false;
@@ -81,7 +81,8 @@ static bool run_log_program(const char *source, bool install_logger,
             .min_level = SALTS_LOG_LEVEL_DEBUG, .buffer_size = 0u};
         logger = tlog_create(&log_config);
         if (logger == NULL) goto cleanup;
-        sink = salts_sink_callback_create(capture_scxml_log, capture);
+        sink = sink_custom_create(&(sink_custom_opts_t){
+            .write = capture_scxml_log, .user_data = capture});
         if (sink == NULL || tlog_add_sink(logger, sink) != 0) goto cleanup;
         sink = NULL;
         tlog_set_default(logger);
@@ -124,7 +125,7 @@ cleanup:
     if (executor_initialized) cflow_executor_destroy(&executor);
     if (logger != NULL) tlog_flush(logger);
     tlog_set_default(previous_logger);
-    if (sink != NULL) salts_sink_destroy(sink);
+    if (sink != NULL) sink_destroy(sink);
     if (logger != NULL) tlog_destroy(logger);
     scxml_program_destroy(&program);
     return succeeded;
@@ -458,7 +459,7 @@ typedef struct scxml_executor_blocker {
 static void scxml_block_executor(void *user) {
     scxml_executor_blocker *blocker = (scxml_executor_blocker *)user;
     atomic_store(&blocker->entered, true);
-    while (!atomic_load(&blocker->release)) salts_thread_yield();
+    while (!atomic_load(&blocker->release)) sync_thread_yield();
 }
 
 static const cflow_statechart_state *find_state(
@@ -2834,8 +2835,8 @@ suite("SCXML Core to native CFlow Statechart compiler") {
             .min_level = SALTS_LOG_LEVEL_DEBUG, .buffer_size = 0u};
         tlog_t *previous_logger = tlog_peek_default();
         tlog_t *logger = tlog_create(&log_config);
-        salts_log_sink_t *sink = salts_sink_callback_create(
-            capture_scxml_log, &capture);
+        log_sink_t *sink = sink_custom_create(&(sink_custom_opts_t){
+            .write = capture_scxml_log, .user_data = &capture});
         cflow_event_view tick = {0};
         cflow_event_view done = {0};
         cflow_event_view finish = {0};
@@ -2904,7 +2905,7 @@ suite("SCXML Core to native CFlow Statechart compiler") {
         cflow_executor_destroy(&executor);
         scxml_program_destroy(&program);
         tlog_set_default(previous_logger);
-        if (sink != NULL) salts_sink_destroy(sink);
+        if (sink != NULL) sink_destroy(sink);
         tlog_destroy(logger);
     }
 
@@ -2958,7 +2959,7 @@ suite("SCXML Core to native CFlow Statechart compiler") {
         check_equal(cflow_executor_try_post(
                         &executor, scxml_block_executor, &blocker),
                     CFLOW_ADMISSION_ACCEPTED);
-        while (!atomic_load(&blocker.entered)) salts_thread_yield();
+        while (!atomic_load(&blocker.entered)) sync_thread_yield();
         check_equal(scxml_session_try_send(&session, &leave),
                     CFLOW_MAILBOX_OK);
         check_equal(scxml_session_report_invoke_done(

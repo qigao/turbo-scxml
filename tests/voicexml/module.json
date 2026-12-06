@@ -1,0 +1,130 @@
+{
+  "targets": {
+    "voicexml_api_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_api.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml", "tinytest"]
+      },
+      "test": {}
+    },
+    "voicexml_program_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_program.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml", "tinytest"]
+      },
+      "test": {}
+    },
+    "voicexml_session_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_session.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml", "tinytest"]
+      },
+      "test": {}
+    },
+    "voicexml_allocator_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_allocator.c", "$root/core/src/voicexml_allocator.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml", "tinytest"],
+        "defines": {
+          "TURBOSCXML_VOICEXML_TESTING": "1"
+        }
+      },
+      "test": {}
+    },
+    "voicexml_cmeta_api_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_cmeta_api.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml_cmeta", "tinytest"]
+      },
+      "when": {
+        "config": ["release", "resource", "event-io", "chttp", "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "debug"]
+      },
+      "test": {}
+    },
+    "voicexml_cmeta_expr_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_cmeta_expr.c", "$root/core/src/voicexml_allocator.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml_cmeta", "tinytest"],
+        "defines": {
+          "TURBOSCXML_VOICEXML_TESTING": "1"
+        }
+      },
+      "when": {
+        "config": ["release", "resource", "event-io", "chttp", "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "debug"]
+      },
+      "test": {}
+    },
+    "voicexml_cmeta_scope_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_cmeta_scope.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_scxml_cmeta_runtime", "cmeta_cmeta", "tinytest"]
+      },
+      "when": {
+        "config": ["release", "resource", "event-io", "chttp", "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "debug"]
+      },
+      "test": {}
+    },
+    "voicexml_cmeta_program_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_cmeta_program.c", "$root/core/src/voicexml_allocator.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml_cmeta", "tinytest"],
+        "defines": {
+          "TURBOSCXML_VOICEXML_TESTING": "1"
+        }
+      },
+      "when": {
+        "config": ["release", "resource", "event-io", "chttp", "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "debug"]
+      },
+      "test": {}
+    },
+    "voicexml_cmeta_session_test": {
+      "kind": "executable",
+      "sources": {
+        "files": ["test_voicexml_cmeta_session.c", "$root/core/src/voicexml_allocator.c"]
+      },
+      "private": {
+        "includeDirs": ["$root/core/src"],
+        "deps": ["turbo_voicexml_cmeta", "tinytest"],
+        "defines": {
+          "TURBOSCXML_VOICEXML_TESTING": "1"
+        }
+      },
+      "when": {
+        "config": ["release", "resource", "event-io", "chttp", "quickjs", "quickjs-resource", "quickjs-event-io", "quickjs-chttp", "debug"]
+      },
+      "test": {}
+    }
+  }
+}
