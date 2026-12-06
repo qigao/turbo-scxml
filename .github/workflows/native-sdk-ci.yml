@@ -109,7 +109,16 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build pkg-config libpipewire-0.3-dev libx11-dev libxext-dev
+          sudo apt-get install -y --no-install-recommends llvm ninja-build pkg-config libpipewire-0.3-dev libx11-dev libxext-dev
+      - name: Set up llvm-ar for Apple Clang
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew install llvm
+          mkdir -p "$RUNNER_TEMP/slate-tools"
+          ln -s "$(brew --prefix llvm)/bin/llvm-ar" "$RUNNER_TEMP/slate-tools/llvm-ar"
+          echo "$RUNNER_TEMP/slate-tools" >> "$GITHUB_PATH"
       - name: Build full language and transport graph
         run: bash ci/slate-native.sh build native
       - name: Execute repository regression and W3C tests
