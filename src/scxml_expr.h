@@ -90,6 +90,8 @@ typedef struct scxml_expr_system_values {
     scxml_expr_string_view event_origin_type;
     scxml_expr_string_view event_invoke_id;
     scxml_expr_string_view event_data;
+    /** Only untyped text participates in JSON detection and space normalization. */
+    bool event_data_is_text;
     scxml_expr_string_view ccxml_connection_id;
     scxml_expr_string_view ccxml_conference_id;
     scxml_expr_string_view ccxml_dialog_id;

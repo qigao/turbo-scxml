@@ -613,6 +613,7 @@ typedef struct scxml_completion_data_slot {
     size_t data_size;
     const cmeta_data_desc *data_schema;
     bool data_object_live;
+    bool data_is_text;
     cmeta_data_field_desc *projection_fields;
     size_t projection_field_capacity;
     char *projection_stable_id;
@@ -635,6 +636,7 @@ typedef struct scxml_external_event_metadata_row {
     size_t data_size;
     const cmeta_data_desc *data_schema;
     bool data_object_live;
+    bool data_is_text;
     char name[SCXML_EVENT_METADATA_CAPACITY + 1u];
     char send_id[SCXML_EVENT_METADATA_CAPACITY + 1u];
     char origin[SCXML_EVENT_METADATA_CAPACITY + 1u];

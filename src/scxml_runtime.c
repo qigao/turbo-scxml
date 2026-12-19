@@ -3,6 +3,7 @@
 #include "scxml_program.h"
 #include "scxml_quickjs.h"
 #include "scxml_session.h"
+#include "scxml_xml_decode.h"
 
 #include <data_bind_csv_provider.h>
 #include <data_bind_format_provider.h>
@@ -1122,6 +1123,7 @@ static void completion_data_discard_payload(
         slot->data_object_live = false;
     }
     slot->data_schema = NULL;
+    slot->data_is_text = false;
     slot->data_size = 0u;
     slot->data[0] = '\0';
 }
@@ -1224,6 +1226,7 @@ void scxml_runtime_clear_current_event_metadata(scxml_session_impl *session) {
     session->system_values.event_origin_type = empty;
     session->system_values.event_invoke_id = empty;
     session->system_values.event_data = empty;
+    session->system_values.event_data_is_text = false;
 }
 
 static bool bind_completion_done_data(
@@ -1258,6 +1261,7 @@ static bool bind_completion_done_data(
         }
         session->system_values.event_data =
             (scxml_expr_string_view){slot->data, slot->data_size};
+        session->system_values.event_data_is_text = slot->data_is_text;
     }
     return true;
 }
@@ -1385,6 +1389,7 @@ static bool scxml_runtime_observe_event(
         SCXML_COPY_CURRENT(invoke_id);
         SCXML_COPY_CURRENT(data);
 #undef SCXML_COPY_CURRENT
+        session->system_values.event_data_is_text = row->data_is_text;
         row_data_live = row->data_object_live;
         if (!row_data_live) {
             memset(row, 0, sizeof(*row));
@@ -2012,6 +2017,20 @@ static bool materialize_send_id_location(
     return true;
 }
 
+/* The AST stores serialized XML. Decode plain inline text only after the
+ * original size has passed the metadata bound. Host text is already UTF-8. */
+static bool decode_inline_event_text(
+    const scxml_session_impl *session, bool is_text, char *data, size_t *size) {
+    if (!session->program->quickjs_profile || !is_text ||
+        memchr(data, '&', *size) == NULL)
+        return true;
+    if (scxml_xml_decode_attribute_entities(data, *size, data, *size, size) !=
+        SCXML_XML_DECODE_OK)
+        return false;
+    data[*size] = '\0';
+    return true;
+}
+
 static scxml_execute_outcome execute_send(
     const scxml_block *block,
     scxml_session_impl *session,
@@ -2160,8 +2179,11 @@ static scxml_execute_outcome execute_send(
             if (metadata_row == NULL)
                 return raise_block_execution_error(block, context, out_error);
             if (metadata.data.kind != SCXML_CONTENT_INVALID &&
-                !scxml_analyze_attach_event_content(
-                    session, metadata_row, &metadata.data)) {
+                (!scxml_analyze_attach_event_content(
+                     session, metadata_row, &metadata.data) ||
+                 !decode_inline_event_text(
+                     session, metadata_row->data_is_text, metadata_row->data,
+                     &metadata_row->data_size))) {
                 scxml_runtime_release_event_metadata(metadata_row);
                 return raise_block_execution_error(
                     block, context, out_error);
@@ -2888,9 +2910,16 @@ static scxml_execute_outcome materialize_done_data_inline(
             "SCXML inline donedata exceeds its admitted bound";
         return SCXML_EXECUTE_FATAL;
     }
-    operation->slot->data_size = scxml_analyze_copy_event_bytes(
-        operation->session, operation->descriptor->content.kind,
-        operation->slot->data, operation->descriptor->content.bytes, byte_count);
+    operation->slot->data_is_text =
+        operation->descriptor->content.kind == SCXML_CONTENT_TEXT_UTF8;
+    operation->slot->data_size = byte_count;
+    if (byte_count != 0u)
+        memcpy(operation->slot->data, operation->descriptor->content.bytes, byte_count);
+    operation->slot->data[byte_count] = '\0';
+    if (!decode_inline_event_text(
+            operation->session, operation->slot->data_is_text,
+            operation->slot->data, &operation->slot->data_size))
+        return fail_done_data_expression(operation);
     operation->slot->state = SCXML_COMPLETION_DATA_READY;
     return SCXML_EXECUTE_CONTINUE;
 }

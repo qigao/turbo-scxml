@@ -1081,17 +1081,123 @@ spec("SCXML optional QuickJS sandbox profile") {
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' datamodel='quickjs-sandbox'>"
             "<state id='message'><final id='text'><donedata><content>  left\t \n right   </content>"
             "</donedata></final><transition event='done.state.message' "
-            "cond='_event.data === &quot;left right&quot;' target='result'/></state>"
+            "cond='_event.data === &quot;left right&quot;' target='result'/>"
+            "<transition event='*' target='fail'/></state>"
             "<state id='result'><final id='number'><donedata><param name='marker' expr='13'/>"
             "</donedata></final><transition event='done.state.result' "
             "cond='_event.data.marker === 13 &amp;&amp; _event.data.value === undefined "
-            "&amp;&amp; marker === 8' target='pass'/></state><final id='pass'/></scxml>";
+            "&amp;&amp; marker === 8' target='pass'/><transition event='*' target='fail'/>"
+            "</state><final id='pass'/><state id='fail'/></scxml>";
         cflow_statechart_instance_status init_status = CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
         const cflow_statechart_instance_stats stats =
             quickjs_run_to_idle(source, (quickjs_test_state){9, 8}, &init_status);
         check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
         check_true(stats.done);
         check_false(stats.errored);
+    }
+
+    it("distinguishes JSON completion data, non-JSON text and typed event strings") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' datamodel='quickjs-sandbox'>"
+            "<state id='result'><final id='ready'><donedata><content>"
+            " [null,true,{\"text\":\"x  &amp;  y\"}] </content></donedata></final>"
+            "<transition event='done.state.result' cond='Array.isArray(_event.data) "
+            "&amp;&amp; _event.data[0] === null &amp;&amp; _event.data[1] === true "
+            "&amp;&amp; _event.data[2].text === &quot;x  &amp;  y&quot;' target='text'/>"
+            "<transition event='*' target='fail'/>"
+            "</state><state id='text'><onentry>"
+            "<send event='plain' target='#_internal'><content> {bad   json} </content></send>"
+            "</onentry><transition event='plain' cond='_event.data === &quot;{bad json}&quot;' target='typed'/>"
+            "<transition event='*' target='fail'/>"
+            "</state><state id='typed'><onentry><send event='str' target='#_internal'>"
+            "<content expr='&quot;[1,  2]&quot;'/></send></onentry>"
+            "<transition event='str' cond='_event.data === &quot;[1,  2]&quot;' target='pass'/>"
+            "<transition event='*' target='fail'/></state><final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status init_status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){0}, &init_status);
+        check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("keeps external JSON bytes through stabilization and clears text mode on reuse") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' datamodel='quickjs-sandbox'>"
+            "<state id='receive'><transition event='go' "
+            "cond='_event.data.label === &quot;A  &amp;amp; B&quot;' target='check'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='check'><transition cond='_event.data.n === 42' target='typed'/>"
+            "<transition target='fail'/></state>"
+            "<state id='typed'><transition event='go' cond='_event.data === &quot;[1]&quot;' "
+            "target='pass'/><transition event='*' target='fail'/></state>"
+            "<state id='fail'/><final id='pass'/></scxml>";
+        char payload[] = "{\"label\":\"A  &amp; B\",\"n\":42}";
+        scxml_event_metadata metadata = {
+            .abi_version = SCXML_EVENT_METADATA_ABI, .struct_size = sizeof(metadata),
+            .data = {.kind = SCXML_CONTENT_TEXT_UTF8, .bytes = payload,
+                     .byte_count = sizeof(payload) - 1u}};
+        const quickjs_test_state initial = {0};
+        const scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        const scxml_quickjs_session_options_v1 data = {
+            SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        scxml_program program = {0};
+        scxml_session session = {0};
+        cflow_executor executor = {0};
+        cflow_statechart_instance_stats stats = {0};
+        const scxml_session_config config = {
+            .program = &program, .executor = &executor, .external_event_capacity = 1u,
+            .internal_event_capacity = 4u, .completion_capacity = 2u, .microstep_limit = 32u,
+            .effect_capacity = 2u, .max_storage_bytes = 64u * 1024u};
+        check_equal(scxml_compile_quickjs(
+            &program, source, sizeof(source) - 1u, NULL, &options, NULL), SCXML_OK);
+        check_true(cflow_executor_serial_init(&executor));
+        check_equal(scxml_session_init_quickjs(&session, &config, &data),
+                    CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(scxml_session_try_send_named_with_metadata(
+            &session, "go", 2u, &metadata), CFLOW_MAILBOX_OK);
+        memset(payload, 0, sizeof(payload));
+        check_true(cflow_executor_wait_idle(&executor));
+        metadata.data = (scxml_content_view){
+            .kind = SCXML_CONTENT_SCALAR,
+            .scalar = {.kind = SCXML_PAYLOAD_VALUE_STRING, .data.string = {"[1]", 3u}}};
+        check_equal(scxml_session_try_send_named_with_metadata(
+            &session, "go", 2u, &metadata), CFLOW_MAILBOX_OK);
+        check_true(cflow_executor_wait_idle(&executor));
+        check_true(scxml_session_get_stats(&session, &stats));
+        check_true(stats.done);
+        check_false(stats.errored);
+        check_equal(scxml_session_destroy(&session), CFLOW_STATECHART_INSTANCE_OK);
+        cflow_executor_destroy(&executor);
+        scxml_program_destroy(&program);
+    }
+
+    it("raises execution errors for JSON beyond the remaining conversion budgets") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' datamodel='quickjs-sandbox'>"
+            "<state id='receive'><onentry><send target='#_internal' event='sample'>"
+            "<content>{\"items\":[\"long text\", 2]}</content></send></onentry>"
+            "<transition event='sample' cond='_event.data' target='fail'/>"
+            "<transition event='error.execution' target='pass'/></state>"
+            "<state id='fail'/><final id='pass'/></scxml>";
+        const quickjs_test_state initial = {0};
+        scxml_quickjs_compile_options_v1 options[4];
+        for (size_t i = 0; i < 4u; ++i)
+            options[i] = scxml_quickjs_default_compile_options(&quickjs_test_data);
+        options[0].max_properties = 4u;
+        options[1].max_array_items = 1u;
+        options[2].max_conversion_depth = 2u;
+        options[3].max_string_bytes = 6u;
+        for (size_t i = 0; i < 4u; ++i) {
+            cflow_statechart_instance_status init_status;
+            info("JSON limit case %zu", i);
+            const cflow_statechart_instance_stats stats = quickjs_run_to_idle_with_options(
+                source, &options[i], &initial, &init_status, NULL, 0u);
+            check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+            check_true(stats.done);
+            check_false(stats.errored);
+        }
     }
 
     it("rejects the unavailable external script in W3C assertion 301") {
@@ -1122,7 +1228,8 @@ spec("SCXML optional QuickJS sandbox profile") {
         static const char *const runnable[] = {
             "test278.scxml", "test302.scxml", "test303.scxml", "test304.scxml",
             "test444.scxml", "test448.scxml", "test449.scxml", "test451.scxml",
-            "test456.scxml", "test560.scxml", "test562.scxml", "test569.scxml"};
+            "test456.scxml", "test560.scxml", "test562.scxml", "test569.scxml",
+            "test578.scxml"};
         size_t index;
         for (index = 0u;
              index < sizeof(runnable) / sizeof(runnable[0]); ++index) {

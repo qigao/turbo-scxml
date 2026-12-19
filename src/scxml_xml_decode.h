@@ -12,10 +12,9 @@ typedef enum scxml_xml_decode_status {
 } scxml_xml_decode_status;
 
 /*
- * Decode entity references inside one attribute value already admitted by
- * Salts XmlParser. This helper is expression-source unescaping only: it does
- * not perform XML tokenization, structural parsing, namespace processing, or
- * document validation. A NULL output performs a measurement pass.
+ * Decode references in a single attribute or serialized text node already
+ * admitted by Salts XmlParser. Input and output may coincide because decoded
+ * references never grow. A NULL output performs a measurement pass.
  */
 scxml_xml_decode_status scxml_xml_decode_attribute_entities(
     const char *input, size_t input_size,

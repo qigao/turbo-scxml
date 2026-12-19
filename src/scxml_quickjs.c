@@ -1,5 +1,6 @@
 #include "scxml_quickjs.h"
 #include "quickjs_cmeta_bridge.h"
+#include "scxml_analyze.h"
 #include "scxml_program.h"
 #include "scxml_session.h"
 
@@ -803,6 +804,85 @@ static JSValue quickjs_in_state(
     return JS_FALSE;
 }
 
+/* Only visit freshly parsed JSON. It has no getters, cycles or inherited
+ * enumerable entries to charge. The input is bounded by event metadata. */
+static bool quickjs_json_fits(
+    quickjs_conversion *conversion, JSValueConst value, size_t depth) {
+    JSContext *context = conversion->context;
+    const scxml_quickjs_compile_options_v1 *limits = conversion->limits;
+    JSPropertyEnum *properties = NULL;
+    uint32_t count = 0u;
+    bool ok;
+    if (depth > limits->max_conversion_depth) return false;
+    if (JS_IsString(value)) {
+        size_t size;
+        const char *text = JS_ToCStringLen(context, &size, value);
+        if (text == NULL) return false;
+        JS_FreeCString(context, text);
+        return size <= limits->max_string_bytes;
+    }
+    if (!JS_IsObject(value)) return true;
+    if (JS_GetOwnPropertyNames(context, &properties, &count, value,
+                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0)
+        return false;
+    ok = !JS_IsArray(value) || count <= limits->max_array_items;
+    for (uint32_t i = 0u; ok && i < count; ++i) {
+        const JSAtom key = properties[i].atom;
+        if (!quickjs_property_budget(conversion)) {
+            ok = false;
+            break;
+        }
+        if (!JS_IsArray(value)) {
+            size_t size;
+            const char *name = JS_AtomToCStringLen(context, &size, key);
+            if (name == NULL) {
+                ok = false;
+                break;
+            }
+            JS_FreeCString(context, name);
+            if (size > limits->max_string_bytes) {
+                ok = false;
+                break;
+            }
+        }
+        JSValue child = JS_GetProperty(context, value, key);
+        ok = !JS_IsException(child) && quickjs_json_fits(conversion, child, depth + 1u);
+        JS_FreeValue(context, child);
+    }
+    JS_FreePropertyEnum(context, properties, count);
+    return ok;
+}
+
+static JSValue quickjs_event_text(
+    quickjs_conversion *conversion, scxml_expr_string_view text) {
+    JSContext *context = conversion->context;
+    char normalized[SCXML_EVENT_METADATA_CAPACITY + 1u];
+    if (text.data == NULL || text.size > SCXML_EVENT_METADATA_CAPACITY)
+        return JS_EXCEPTION;
+    /* The row or completion slot owns a terminated copy. Preserve spaces
+     * inside JSON strings by parsing before XML whitespace normalization. */
+    JSValue data = JS_ParseJSON(context, text.data, text.size, "<scxml-event>");
+    if (!JS_IsException(data)) {
+        if (quickjs_json_fits(conversion, data, 1u)) return data;
+        JS_FreeValue(context, data);
+        return JS_EXCEPTION;
+    }
+    /* B.2.8.1 classifies non-JSON text as a string. Heap, stack and other
+     * runtime errors must still fail the evaluation. */
+    JSValue exception = JS_GetException(context);
+    JSValue name = JS_IsError(exception)
+        ? JS_GetPropertyStr(context, exception, "name") : JS_UNDEFINED;
+    const char *kind = JS_IsString(name) ? JS_ToCString(context, name) : NULL;
+    const bool syntax_error = kind != NULL && strcmp(kind, "SyntaxError") == 0;
+    if (kind != NULL) JS_FreeCString(context, kind);
+    JS_FreeValue(context, name);
+    JS_FreeValue(context, exception);
+    if (!syntax_error) return JS_EXCEPTION;
+    const size_t size = scxml_analyze_normalize_text(normalized, text.data, text.size);
+    if (size > conversion->limits->max_string_bytes) return JS_EXCEPTION;
+    return JS_NewStringLen(context, normalized, size);
+}
+
 static bool quickjs_install_system_values(
     quickjs_conversion *conversion,
     const scxml_expr_system_values *values,
@@ -847,19 +927,19 @@ static bool quickjs_install_system_values(
                 context, event, "invokeid",
                 quickjs_system_string(context, values->event_invoke_id)) < 0)
             goto cleanup;
+        JSValue data;
         if (values->event_data_schema != NULL &&
             values->event_data_object != NULL) {
-            JSValue data = quickjs_import_value(
+            data = quickjs_import_value(
                 conversion, values->event_data_schema,
                 values->event_data_object, 1u);
-            if (JS_IsException(data) ||
-                quickjs_define_read_only(context, event, "data", data) < 0) {
-                if (JS_IsException(data)) JS_FreeValue(context, data);
-                goto cleanup;
-            }
-        } else if (quickjs_define_read_only(
-                       context, event, "data",
-                       quickjs_system_string(context, values->event_data)) < 0) {
+        } else if (values->event_data_is_text) {
+            data = quickjs_event_text(conversion, values->event_data);
+        } else {
+            data = quickjs_system_string(context, values->event_data);
+        }
+        if (JS_IsException(data) ||
+            quickjs_define_read_only(context, event, "data", data) < 0) {
             goto cleanup;
         }
     }

@@ -457,7 +457,9 @@ typedef struct scxml_send_request {
  * Owned external Event metadata copied atomically during admission. Scalar and
  * UTF-8 content is copied into the metadata bound. CMETA content must use the
  * session's compiled root schema, fit `SCXML_EVENT_DATA_CAPACITY`, and provide
- * copy/destroy traits.
+ * copy/destroy traits. In quickjs-sandbox, TEXT_UTF8 is interpreted as
+ * JSON or space-normalized text on import. Use a SCALAR string for
+ * literal text such as "[1]" that must keep its string type and spacing.
  */
 typedef struct scxml_event_metadata {
     uint32_t abi_version;

@@ -178,7 +178,8 @@ retained with current names and boundaries:
   Use a distinct processor name and explicit boolean guards for documents
   shared with the previous SDK. The QuickJS regression suite runs the
   [local W3C transformations](../../tests/w3c/README.md) for assertions
-  278, 444, 448, 449, 451, 456, 457, 459, 460, 560, 562 and 569. Tests 560 and 562 use
+  278, 444, 448, 449, 451, 456, 457, 459, 460, 560, 562, 569 and 578.
+  Tests 560, 562 and 578 use
   `#_internal` to exercise event conversion independently of transport.
   The standard `ecmascript` profile
   remains outside the admitted datamodels.
@@ -203,11 +204,21 @@ retained with current names and boundaries:
   still fail admission. To migrate, handle the event and keep arrays
   within both limits. Before rolling back, remove array-valued assignments
   and any reliance on runtime binding errors.
-- In the sandbox, plain UTF-8 event content and inline completion text
-  collapse XML whitespace to single spaces and trim both ends. The original
-  byte count must fit the metadata limit before normalization. XML, typed
-  scalar payloads and CMeta sessions keep their existing representation.
-  Documents that require literal whitespace should send a typed string.
+- Under [SCXML B.2.8.1](https://www.w3.org/TR/scxml/#ecma-datamodel),
+  named parameters are bound first. For plain UTF-8 event or completion
+  content the session admits the original byte count before decoding XML
+  references in inline text. Host text is already decoded. The session keeps
+  a terminated copy through eventless transitions. Each fresh QuickJS
+  context parses the copy as JSON before normalizing whitespace, preserving
+  spaces in keys and string values. Only a JSON syntax error selects the
+  space-normalized string interpretation. Heap and stack failures and
+  excessive nesting, string bytes, array length or cumulative property
+  count fail evaluation. Parsed objects live only in the working context.
+  Forwarding retains the text before whitespace normalization.
+  XML markup, typed scalar payloads and CMeta sessions keep their previous
+  representation. To pass literal text such as `[1]`, select a typed string.
+  Before rolling back, remove guards that depend on structured JSON data.
+  This does not add DOM conversion or external `data src` to SCXML.
 - Named internal parameters and completion data can select or reorder
   fields from the root layout. Only the selected fields are visible on
   `_event.data`. The shared bridge checks each field's offset and native
