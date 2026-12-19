@@ -1,6 +1,6 @@
-# VoiceXML static menu collect boundary
+# VoiceXML menu collect boundary
 
-This boundary implements bounded static VoiceXML `menu` / `choice`
+This boundary implements bounded VoiceXML `menu` / `choice`
 collection without creating a second recognizer runtime and without inventing
 an application-root field for the anonymous menu item.
 
@@ -232,10 +232,37 @@ The runtime checks the required capabilities before calling the provider:
 Approximate speech passes one normalized Program-owned phrase plus an explicit
 APPROXIMATE policy. The core does not generate subphrase expansions.
 
-The first explicit grammar profile accepts only external
-`application/srgs+xml` with literal `src`. An explicit grammar suppresses
-automatic generated speech for that choice. URI acquisition remains outside
-CMeta; no network dependency enters VoiceXML core.
+An explicit grammar selects external `application/srgs+xml` and suppresses
+automatic speech generation for that choice. Specify exactly one literal
+`src` or [VoiceXML 2.1](https://www.w3.org/TR/voicexml21/) `srcexpr`.
+The host resolves and fetches the URI.
+
+```xml
+<menu>
+  <noinput><reprompt/></noinput>
+  <error><exit/></error>
+  <choice event="route">
+    <grammar type="application/srgs+xml" srcexpr="grammarUri"/>
+  </choice>
+</menu>
+```
+
+Bind `grammarUri` as a string in the form/document scope. Set
+`max_menu_grammar_bytes` for the media type and each URI. Empty, oversized,
+non-string or NUL-containing dynamic values fail with `VXML_SEMANTIC_ERROR`.
+Preparation raises `error.semantic` after rollback, before provider admission.
+Menu-local handlers use the owning dialog scope before document handlers.
+`error` matches the error family just like `catch event="error"`.
+
+The immutable Program holds expressions and literal sources. Each Session
+reserves rows for the largest menu with dynamic grammars and one URI buffer
+per simultaneously active expression. A single scratch buffer would let
+later choices overwrite earlier results. Preview and discard roll back
+expression writes. Preparation evaluates in choice order and commit publishes
+the writes once. Queries during a reservation or active collection reuse the
+same sources. A retry evaluates fresh sources. Copy borrowed provider views
+before returning from `prepare_menu`. To roll back, supply literal URIs and
+move handlers back to the enclosing document before restoring the prior SDK.
 
 The choice array remains fixed stride. All providers use the exact current
 adapter and request layout, with speech-policy and grammar side tables.

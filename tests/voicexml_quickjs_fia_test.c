@@ -125,6 +125,7 @@ static vxml_cmeta_compile_options_v1 compile_options(void) {
         .max_scope_storage_bytes = 4096u, .max_conditional_depth = 8u,
         .max_fields = 4u, .max_grammar_bytes = 256u,
         .max_menus = 1u, .max_menu_choices = 2u, .max_menu_choice_bytes = 16u,
+        .max_menu_grammar_bytes = 64u,
         .max_event_handlers = 8u, .max_event_name_bytes = 64u,
         .max_prompts = 8u, .max_prompt_bytes = 1024u,
         .max_prompt_segments = 16u, .max_dynamic_mark_name_bytes = 64u};
@@ -216,7 +217,8 @@ static const vxml_cmeta_collect_adapter_v3 collect_adapter = {
     .prepare = prepare_collect, .cancel = cancel_collect};
 static const vxml_cmeta_collect_adapter_v3 menu_adapter = {
     .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V3, .struct_size = sizeof(menu_adapter),
-    .capabilities = VXML_CMETA_COLLECT_CAP_MENU_CHOICE | VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT,
+    .capabilities = VXML_CMETA_COLLECT_CAP_MENU_CHOICE | VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT |
+        VXML_CMETA_COLLECT_CAP_MENU_GRAMMAR_EXTERNAL,
     .prepare = prepare_collect, .cancel = cancel_collect, .prepare_menu = prepare_menu};
 
 static void quiesce_media(void *user, uint64_t generation) {
@@ -961,6 +963,53 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(prompt.discards, (size_t)1u);
         check_equal(committed(&session)->other, 5);
     }
+    it("rolls back menu grammar previews and commits one evaluation per admitted choice") {
+        attach_media(&options, &prompt, &collect);
+        options.collect = &menu_adapter;
+        check_equal(compile(VXML_BEGIN "<menu>"
+            "<choice event='go'><grammar type='application/srgs+xml' "
+            "srcexpr=\"(++other, 'one' + other)\"/></choice>"
+            "<choice event='end'><grammar type='application/srgs+xml' "
+            "srcexpr=\"(++other, 'two' + other)\"/></choice></menu>" VXML_END,
+            &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        vxml_cmeta_menu_collect_request_v3 request;
+        check_equal(vxml_session_cmeta_menu_collect_request_v3(&session, &request), VXML_OK);
+        check_equal(request.grammar_count, (size_t)2u);
+        check_equal(request.grammars[0].src.size, (size_t)4u);
+        check_equal(memcmp(request.grammars[0].src.data, "one6", 4u), 0);
+        check_equal(request.grammars[1].src.size, (size_t)4u);
+        check_equal(memcmp(request.grammars[1].src.data, "two7", 4u), 0);
+        check_equal(committed(&session)->other, 5);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_discard(&session), VXML_OK);
+        check_equal(committed(&session)->other, 5);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
+        check_equal(vxml_session_cmeta_menu_collect_request_v3(&session, &request), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_commit(&session), VXML_OK);
+        check_equal(vxml_session_cmeta_menu_collect_request_v3(&session, &request), VXML_OK);
+        check_equal(memcmp(request.grammars[1].src.data, "two7", 4u), 0);
+        check_equal(committed(&session)->other, 7);
+    }
+
+    it("discards earlier menu grammar writes when a later source fails") {
+        attach_media(&options, &prompt, &collect);
+        options.collect = &menu_adapter;
+        check_equal(compile(VXML_BEGIN "<menu><error><exit/></error>"
+            "<choice event='go'><grammar type='application/srgs+xml' "
+            "srcexpr=\"(++other, 'good')\"/></choice>"
+            "<choice event='end'><grammar type='application/srgs+xml' "
+            "srcexpr=\"(++other, 'x'.repeat(65))\"/></choice></menu>" VXML_END,
+            &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_SEMANTIC_ERROR);
+        check_equal(collect.prepares, (size_t)0u);
+        check_equal(committed(&session)->other, 5);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+    }
+
     it("previews menu timing without side effects and commits the played condition once") {
         attach_media(&options, &prompt, &collect);
         options.collect = &menu_adapter;

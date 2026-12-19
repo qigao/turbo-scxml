@@ -1029,6 +1029,34 @@ spec("VoiceXML CMeta program compiler") {
         check_null(program.impl);
     }
 
+    it("checks choice grammar version, source exclusivity and result type") {
+        static const struct {
+            const char *version;
+            const char *attributes;
+            vxml_status expected;
+        } cases[] = {
+            {"2.0", "srcexpr='&quot;one&quot;'", VXML_UNSUPPORTED_FEATURE},
+            {"2.1", "src='one' srcexpr='&quot;two&quot;'", VXML_INVALID_STRUCTURE},
+            {"2.1", "", VXML_INVALID_STRUCTURE},
+            {"2.1", "srcexpr='1'", VXML_SEMANTIC_ERROR}
+        };
+        const vxml_cmeta_compile_options_v1 options = menu_grammar_compile_options();
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            char source[320];
+            const int n = snprintf(source, sizeof(source),
+                "<vxml xmlns='http://www.w3.org/2001/vxml' version='%s' datamodel='cmeta'>"
+                "<menu><choice event='go'><grammar type='application/srgs+xml' %s/>"
+                "</choice></menu></vxml>", cases[i].version, cases[i].attributes);
+            check_true(n > 0 && (size_t)n < sizeof(source));
+            vxml_program program = {0};
+            vxml_diagnostic diagnostic = {0};
+            check_equal(vxml_compile_cmeta(source, (size_t)n, NULL,
+                &options, &program, &diagnostic), cases[i].expected);
+            check_equal(diagnostic.status, cases[i].expected);
+            check_null(program.impl);
+        }
+    }
+
     it("fails closed for invalid or deferred static menu syntax") {
         static const struct {
             const char *source;
@@ -3181,9 +3209,9 @@ spec("VoiceXML CMeta program compiler") {
             "<form><field name='value'><prompt><value expr='other'/></prompt>"
             "<grammar type='application/srgs+xml' src='digits'/></field></form>",
             "<form><object name='value' classid='urn:example:object'/></form>",
-            "<form><error><exit/></error><block><exit/></block></form>",
-            "<meta name='author' content='example'/><form><block><exit/></block></form>",
-            "<metadata><example xmlns='urn:example'/></metadata><form><block><exit/></block></form>"
+            "<form><error event='help'><exit/></error><block><exit/></block></form>",
+            "<meta http-equiv='Expires' content='0'/><form><block><exit/></block></form>",
+            "<metadata><exit/></metadata><form><block><exit/></block></form>"
         };
         vxml_cmeta_compile_options_v1 options = menu_compile_options();
         options.max_fields = 2u;

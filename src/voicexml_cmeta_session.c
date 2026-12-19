@@ -1554,6 +1554,8 @@ static void session_data_destroy(
     vxml_free(session->prompt_foreach_snapshot_allocation);
     vxml_free(session->prompt_media_projected_segments);
     vxml_free(session->collect_dynamic_grammar_uri);
+    vxml_free(session->collect_menu_grammars);
+    vxml_free(session->collect_menu_uris);
     vxml_free(session->collect_mailbox.recording_media_type);
     vxml_free(session->collect_utterance_result_media_type);
     vxml_free(session->field_recording_shadows);
@@ -5184,6 +5186,26 @@ vxml_status vxml_cmeta_session_init_profile(
                 program->max_grammar_bytes;
         }
     }
+    if (program->menu_projection_uris != 0u) {
+        size_t row_bytes, uri_bytes;
+        if (!checked_multiply(program->menu_projection_rows,
+                sizeof(*profile->collect_menu_grammars), &row_bytes) ||
+            !checked_multiply(program->menu_projection_uris,
+                program->max_menu_grammar_bytes, &uri_bytes)) {
+            status = VXML_LIMIT_EXCEEDED;
+            goto failure;
+        }
+        profile->collect_menu_grammars = vxml_malloc(row_bytes);
+        if (profile->collect_menu_grammars == NULL) {
+            status = VXML_ALLOCATION_FAILED;
+            goto failure;
+        }
+        profile->collect_menu_uris = vxml_malloc(uri_bytes);
+        if (profile->collect_menu_uris == NULL) {
+            status = VXML_ALLOCATION_FAILED;
+            goto failure;
+        }
+    }
 
     if (program->field_count != 0u ||
         program->initial_count != 0u ||
@@ -7848,6 +7870,28 @@ static void collect_abort_transaction(
     profile->collect_prompt_selection_owned = false;
 }
 
+static vxml_status collect_evaluate_grammar_uri(
+    vxml_cmeta_session_data *profile, const vxml_cmeta_program_data *program,
+    size_t expression, size_t form_scope, char *storage, size_t capacity,
+    vxml_cmeta_name_view *out_uri) {
+    const size_t scopes[2] = {form_scope, program->document_scope};
+    vxml_cmeta_value_view value = {0};
+    if (expression >= program->expression_count ||
+        form_scope >= program->scope_count || storage == NULL || capacity == 0u)
+        return VXML_INVALID_STRUCTURE;
+    const vxml_status status = evaluate_expression(
+        profile, program, profile->collect_media_transaction,
+        expression, scopes, 2u, &value);
+    if (status != VXML_OK || value.kind != VXML_CMETA_VALUE_STRING ||
+        value.data.string.data == NULL || value.data.string.size == 0u ||
+        value.data.string.size > capacity ||
+        memchr(value.data.string.data, '\0', value.data.string.size) != NULL)
+        return VXML_SEMANTIC_ERROR;
+    memcpy(storage, value.data.string.data, value.data.string.size);
+    *out_uri = (vxml_cmeta_name_view){storage, value.data.string.size};
+    return VXML_OK;
+}
+
 static vxml_status collect_materialize_grammar_uri(
     const vxml_session_impl *impl,
     size_t expression,
@@ -7857,10 +7901,6 @@ static vxml_status collect_materialize_grammar_uri(
     vxml_cmeta_name_view *out_uri) {
     const vxml_cmeta_program_data *program;
     vxml_cmeta_session_data *profile;
-    size_t scopes[2];
-    vxml_cmeta_value_view value = {0};
-    vxml_status status;
-
     if (out_uri == NULL) return VXML_INVALID_ARGUMENT;
     *out_uri = (vxml_cmeta_name_view){0};
     if (impl == NULL || impl->program == NULL ||
@@ -7879,11 +7919,7 @@ static vxml_status collect_materialize_grammar_uri(
         return VXML_OK;
     }
 
-    if (static_src != NULL || static_src_size != 0u ||
-        expression >= program->expression_count ||
-        form_scope >= program->scope_count ||
-        profile->collect_dynamic_grammar_uri == NULL ||
-        profile->collect_dynamic_grammar_uri_capacity == 0u)
+    if (static_src != NULL || static_src_size != 0u)
         return VXML_INVALID_STRUCTURE;
 
     if ((profile->collect_media_transaction || profile->collect_in_flight) &&
@@ -7892,32 +7928,13 @@ static vxml_status collect_materialize_grammar_uri(
             profile->collect_dynamic_grammar_uri_size};
         return VXML_OK;
     }
-    scopes[0] = form_scope;
-    scopes[1] = program->document_scope;
-    status = evaluate_expression(
-        profile, program, profile->collect_media_transaction,
-        expression, scopes, 2u, &value);
-    if (status != VXML_OK)
-        return VXML_SEMANTIC_ERROR;
-    if (value.kind != VXML_CMETA_VALUE_STRING ||
-        value.data.string.data == NULL ||
-        value.data.string.size == 0u ||
-        value.data.string.size >
-            profile->collect_dynamic_grammar_uri_capacity ||
-        memchr(
-            value.data.string.data, '\0',
-            value.data.string.size) != NULL)
-        return VXML_SEMANTIC_ERROR;
-
-    memcpy(
+    const vxml_status status = collect_evaluate_grammar_uri(
+        profile, program, expression, form_scope,
         profile->collect_dynamic_grammar_uri,
-        value.data.string.data,
-        value.data.string.size);
-    *out_uri = (vxml_cmeta_name_view){
-        profile->collect_dynamic_grammar_uri,
-        value.data.string.size};
+        profile->collect_dynamic_grammar_uri_capacity, out_uri);
+    if (status != VXML_OK) return status;
     if (profile->collect_media_transaction)
-        profile->collect_dynamic_grammar_uri_size = value.data.string.size;
+        profile->collect_dynamic_grammar_uri_size = out_uri->size;
     return VXML_OK;
 }
 
@@ -8027,6 +8044,45 @@ static vxml_status collect_prompt_timeout(
     return VXML_OK;
 }
 
+/* A prepared request pins all grammar sources together until settlement.
+ * Preview evaluations never publish a partially populated table. */
+static vxml_status collect_menu_grammars(
+    vxml_cmeta_session_data *profile, const vxml_cmeta_program_data *program,
+    const vxml_cmeta_menu_row *menu,
+    const vxml_cmeta_menu_grammar_ref_v1 **out_rows) {
+    const vxml_cmeta_menu_grammar_ref_v1 *rows = menu->grammar_count != 0u
+        ? &program->menu_grammars[menu->first_grammar] : NULL;
+    if (menu->dynamic_grammar_count == 0u) {
+        *out_rows = rows;
+        return VXML_OK;
+    }
+    if (menu->form >= program->form_count ||
+        menu->grammar_count > program->menu_projection_rows ||
+        menu->dynamic_grammar_count > program->menu_projection_uris ||
+        profile->collect_menu_uris == NULL || profile->collect_menu_grammars == NULL)
+        return VXML_INVALID_STRUCTURE;
+    if (!profile->collect_prepared && !profile->collect_in_flight) {
+        size_t used = 0u;
+        for (size_t i = 0; i < menu->grammar_count; ++i) {
+            vxml_cmeta_menu_grammar_ref_v1 *row = &profile->collect_menu_grammars[i];
+            *row = rows[i];
+            if (row->src.data != NULL) continue;
+            if (used >= menu->dynamic_grammar_count) return VXML_INVALID_STRUCTURE;
+            const size_t choice = menu->first_choice + row->choice_index;
+            const vxml_status status = collect_evaluate_grammar_uri(
+                profile, program, program->menu_choice_targets[choice].grammar_expression,
+                program->forms[menu->form].scope,
+                profile->collect_menu_uris + used * program->max_menu_grammar_bytes,
+                program->max_menu_grammar_bytes, &row->src);
+            if (status != VXML_OK) return status;
+            ++used;
+        }
+        if (used != menu->dynamic_grammar_count) return VXML_INVALID_STRUCTURE;
+    }
+    *out_rows = profile->collect_menu_grammars;
+    return VXML_OK;
+}
+
 static vxml_status menu_collect_request_v3_from_impl(
     const vxml_session_impl *impl,
     vxml_cmeta_menu_collect_request_v3 *out_request) {
@@ -8095,7 +8151,8 @@ static vxml_status menu_collect_request_v3_from_impl(
                 menu->first_grammar + grammar_offset];
         if (row->choice_index >= menu->choice_count ||
             row->media_type.data == NULL || row->media_type.size == 0u ||
-            row->src.data == NULL || row->src.size == 0u ||
+            (row->src.data == NULL) != (row->src.size == 0u) ||
+            (row->src.data == NULL && menu->dynamic_grammar_count == 0u) ||
             (grammar_offset != 0u &&
              program->menu_grammars[
                  menu->first_grammar + grammar_offset - 1u]
@@ -8162,6 +8219,10 @@ static vxml_status menu_collect_request_v3_from_impl(
     if (status != VXML_OK) return status;
     if (has_timeout)
         required_capabilities |= VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT;
+    const vxml_cmeta_menu_grammar_ref_v1 *grammars;
+    const vxml_status grammar_status = collect_menu_grammars(
+        impl->profile_data, program, menu, &grammars);
+    if (grammar_status != VXML_OK) return grammar_status;
     *out_request = (vxml_cmeta_menu_collect_request_v3){
         .abi_version = VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V3,
         .struct_size = sizeof(vxml_cmeta_menu_collect_request_v3),
@@ -8173,9 +8234,7 @@ static vxml_status menu_collect_request_v3_from_impl(
             ? &program->menu_speech_policies[menu->first_speech_policy]
             : NULL,
         .speech_policy_count = menu->speech_policy_count,
-        .grammars = menu->grammar_count != 0u
-            ? &program->menu_grammars[menu->first_grammar]
-            : NULL,
+        .grammars = grammars,
         .grammar_count = menu->grammar_count,
         .has_timeout = has_timeout,
         .timeout_us = timeout_us
@@ -8289,7 +8348,11 @@ vxml_status vxml_session_cmeta_menu_collect_request_v3(
         *out_request = (vxml_cmeta_menu_collect_request_v3){0};
     if (out_request == NULL) return VXML_INVALID_ARGUMENT;
     if (impl == NULL) return VXML_INVALID_CONTRACT;
-    return menu_collect_request_v3_from_impl(impl, out_request);
+    bool preview;
+    vxml_status status = collect_query_begin(impl, &preview);
+    if (status != VXML_OK) return status;
+    status = menu_collect_request_v3_from_impl(impl, out_request);
+    return collect_query_end(impl, preview, status);
 }
 
 vxml_status vxml_session_cmeta_initial_collect_request_v2(

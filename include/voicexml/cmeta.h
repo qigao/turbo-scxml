@@ -622,7 +622,8 @@ typedef struct vxml_cmeta_menu_speech_policy_v1 {
 
 /*
  * Fixed-stride external grammar side-table element. Do not tail-extend.
- * media_type/src borrow immutable Program-owned storage.
+ * media_type and literal src borrow the Program. A dynamic src borrows the
+ * Session's activation storage. Copy any views needed after prepare returns.
  */
 typedef struct vxml_cmeta_menu_grammar_ref_v1 {
     size_t choice_index;
@@ -631,7 +632,7 @@ typedef struct vxml_cmeta_menu_grammar_ref_v1 {
 } vxml_cmeta_menu_grammar_ref_v1;
 
 /* The provider applies the selected prompt's silence interval after playback.
- * An explicit zero still requires MENU_TIMEOUT. All tables borrow the Program. */
+ * An explicit zero still requires MENU_TIMEOUT. Tables are borrowed views. */
 typedef struct vxml_cmeta_menu_collect_request_v3 {
     uint32_t abi_version;
     size_t struct_size;
@@ -1097,9 +1098,11 @@ vxml_status vxml_session_cmeta_collect_request_v2(
 
 /**
  * Preview the running Session's active menu and selected input timeout without
- * committing condition effects. On success out_request borrows the Program's
- * tables. On error the output is cleared. A null output is INVALID_ARGUMENT,
- * an inactive menu is INVALID_STATE and condition errors propagate.
+ * committing condition or grammar expression effects. On success the views
+ * are borrowed until the next projection or Session progress. A prepared or
+ * active request reuses its admitted grammar sources. Errors clear the output.
+ * A null output is INVALID_ARGUMENT, an inactive menu is INVALID_STATE and
+ * an invalid dynamic grammar URI yields SEMANTIC_ERROR.
  */
 vxml_status vxml_session_cmeta_menu_collect_request_v3(
     const vxml_session *session,

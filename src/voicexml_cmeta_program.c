@@ -717,6 +717,12 @@ static bool cmeta_node_ignorable(xml_node node) {
          cmeta_text_whitespace(xml_node_value(node)));
 }
 
+static bool cmeta_event_handler_node(xml_node node) {
+    return cmeta_node_named(node, "catch") || cmeta_node_named(node, "error") ||
+        cmeta_node_named(node, "help") || cmeta_node_named(node, "noinput") ||
+        cmeta_node_named(node, "nomatch");
+}
+
 static bool cmeta_known_profile_element(xml_node node) {
     return cmeta_node_named(node, "vxml") || cmeta_node_named(node, "form") ||
         cmeta_node_named(node, "menu") || cmeta_node_named(node, "choice") ||
@@ -728,8 +734,7 @@ static bool cmeta_known_profile_element(xml_node node) {
         cmeta_node_named(node, "transfer") ||
         cmeta_node_named(node, "property") ||
         cmeta_node_named(node, "filled") || cmeta_node_named(node, "grammar") ||
-        cmeta_node_named(node, "catch") || cmeta_node_named(node, "help") ||
-        cmeta_node_named(node, "noinput") || cmeta_node_named(node, "nomatch") ||
+        cmeta_event_handler_node(node) ||
         cmeta_node_named(node, "throw") || cmeta_node_named(node, "rethrow") ||
         cmeta_node_named(node, "reprompt") ||
         cmeta_node_named(node, "audio") ||
@@ -1716,10 +1721,7 @@ static vxml_status cmeta_measure_catch(
     vxml_diagnostic *diagnostic) {
     static const char *const catch_allowed[] = {"event", "count"};
     static const char *const shorthand_allowed[] = {"count"};
-    const bool help = cmeta_node_named(node, "help");
-    const bool noinput = cmeta_node_named(node, "noinput");
-    const bool nomatch = cmeta_node_named(node, "nomatch");
-    const bool shorthand = help || noinput || nomatch;
+    const bool shorthand = !cmeta_node_named(node, "catch");
     const xml_attribute event = cmeta_attribute(node, "event");
     const xml_attribute count = cmeta_attribute(node, "count");
     unsigned parsed_count = 1u;
@@ -1736,11 +1738,7 @@ static vxml_status cmeta_measure_catch(
             "VoiceXML catch requires enabled Event limits");
 
     if (shorthand) {
-        const size_t event_size = help
-            ? sizeof("help") - 1u
-            : noinput
-                ? sizeof("noinput") - 1u
-                : sizeof("nomatch") - 1u;
+        const size_t event_size = xml_node_local_name(node).size;
         if (event_size > options->max_event_name_bytes ||
             measurement->name_bytes >
                 SIZE_MAX - (event_size + 1u) ||
@@ -2888,7 +2886,7 @@ static vxml_status cmeta_menu_choice_grammar(
     const vxml_cmeta_compile_options_v1 *options,
     xml_node *out_grammar,
     vxml_diagnostic *diagnostic) {
-    static const char *const allowed[] = {"type", "src"};
+    static const char *const allowed[] = {"type", "src", "srcexpr"};
     size_t child_index;
     size_t grammar_count = 0u;
     xml_node grammar = {0};
@@ -2932,18 +2930,19 @@ static vxml_status cmeta_menu_choice_grammar(
     {
         const xml_attribute type = cmeta_attribute(grammar, "type");
         const xml_attribute src = cmeta_attribute(grammar, "src");
+        const xml_attribute srcexpr = cmeta_attribute(grammar, "srcexpr");
         size_t type_size = 0u;
         size_t src_size = 0u;
         vxml_status status = cmeta_validate_attributes(
-            grammar, allowed, 2u, diagnostic);
+            grammar, allowed, 3u, diagnostic);
         if (status == VXML_OK)
             status = cmeta_validate_empty_element(grammar, diagnostic);
         if (status != VXML_OK) return status;
-        if (type.impl == NULL || src.impl == NULL)
+        if (type.impl == NULL || (src.impl == NULL) == (srcexpr.impl == NULL))
             return cmeta_program_fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
                 xml_node_location(grammar),
-                "explicit VoiceXML choice grammar requires type and src");
+                "VoiceXML choice grammar requires type and exactly one of src or srcexpr");
         if (!cmeta_decoded_equal(
                 xml_attribute_value(type),
                 "application/srgs+xml"))
@@ -2953,13 +2952,13 @@ static vxml_status cmeta_menu_choice_grammar(
                 "menu explicit grammar supports application/srgs+xml only");
         if (!cmeta_decode_entities(
                 xml_attribute_value(type), NULL, 0u, &type_size) ||
-            !cmeta_decode_entities(
-                xml_attribute_value(src), NULL, 0u, &src_size))
+            (src.impl != NULL && !cmeta_decode_entities(
+                xml_attribute_value(src), NULL, 0u, &src_size)))
             return cmeta_program_fail(
                 diagnostic, VXML_XML_ERROR,
                 xml_node_location(grammar),
                 "VoiceXML choice grammar attribute has an invalid XML reference");
-        if (type_size == 0u || src_size == 0u ||
+        if (type_size == 0u || (src.impl != NULL && src_size == 0u) ||
             type_size > options->max_menu_grammar_bytes ||
             src_size > options->max_menu_grammar_bytes)
             return cmeta_program_fail(
@@ -3198,6 +3197,12 @@ static vxml_status cmeta_measure_menu(
             if (status != VXML_OK) return status;
             continue;
         }
+        if (cmeta_event_handler_node(child)) {
+            status = cmeta_measure_catch(
+                child, options, measurement, limits, diagnostic);
+            if (status != VXML_OK) return status;
+            continue;
+        }
         if (!cmeta_node_named(child, "choice"))
             return cmeta_program_fail(
                 diagnostic,
@@ -3307,9 +3312,20 @@ static vxml_status cmeta_measure_menu(
             status = cmeta_measure_name(
                 type, measurement, limits, diagnostic);
             if (status != VXML_OK) goto done;
-            status = cmeta_measure_name(
-                src, measurement, limits, diagnostic);
-            if (status != VXML_OK) goto done;
+            if (src.impl != NULL) {
+                status = cmeta_measure_name(src, measurement, limits, diagnostic);
+                if (status != VXML_OK) goto done;
+            } else if (!measurement->version_21) {
+                status = cmeta_program_fail(
+                    diagnostic, VXML_UNSUPPORTED_FEATURE, xml_node_location(grammar),
+                    "VoiceXML choice grammar srcexpr requires version 2.1");
+                goto done;
+            } else if (!cmeta_measure_increment(&measurement->expression_count)) {
+                status = cmeta_program_fail(
+                    diagnostic, VXML_LIMIT_EXCEEDED, xml_node_location(grammar),
+                    "VoiceXML choice grammar expression count overflow");
+                goto done;
+            }
             if (!cmeta_measure_increment(
                     &measurement->menu_grammar_count)) {
                 status = cmeta_program_fail(
@@ -3491,10 +3507,7 @@ static vxml_status cmeta_measure_field(
             if (status != VXML_OK) return status;
             continue;
         }
-        if (cmeta_node_named(child, "catch") ||
-            cmeta_node_named(child, "help") ||
-            cmeta_node_named(child, "noinput") ||
-            cmeta_node_named(child, "nomatch")) {
+        if (cmeta_event_handler_node(child)) {
             status = cmeta_measure_catch(
                 child, options, measurement, limits, diagnostic);
             if (status != VXML_OK) return status;
@@ -3704,10 +3717,7 @@ static vxml_status cmeta_measure_initial(
             const xml_node child =
                 xml_node_child_at(initial, child_index);
             if (cmeta_node_ignorable(child)) continue;
-            if (cmeta_node_named(child, "catch") ||
-                cmeta_node_named(child, "help") ||
-                cmeta_node_named(child, "noinput") ||
-                cmeta_node_named(child, "nomatch")) {
+            if (cmeta_event_handler_node(child)) {
                 status = cmeta_measure_catch(
                     child, options, measurement, limits, diagnostic);
                 if (status != VXML_OK) return status;
@@ -3900,10 +3910,7 @@ static vxml_status cmeta_measure_subdialog(
             const xml_node child =
                 xml_node_child_at(subdialog, child_index);
             if (cmeta_node_ignorable(child)) continue;
-            if (cmeta_node_named(child, "catch") ||
-                cmeta_node_named(child, "help") ||
-                cmeta_node_named(child, "noinput") ||
-                cmeta_node_named(child, "nomatch")) {
+            if (cmeta_event_handler_node(child)) {
                 status = cmeta_measure_catch(
                     child, options, measurement, limits, diagnostic);
                 if (status != VXML_OK) return status;
@@ -4137,10 +4144,7 @@ static vxml_status cmeta_measure_record(
         const xml_node child =
             xml_node_child_at(record, child_index);
         if (cmeta_node_ignorable(child)) continue;
-        if (cmeta_node_named(child, "catch") ||
-            cmeta_node_named(child, "help") ||
-            cmeta_node_named(child, "noinput") ||
-            cmeta_node_named(child, "nomatch")) {
+        if (cmeta_event_handler_node(child)) {
             status = cmeta_measure_catch(
                 child, options, measurement, limits, diagnostic);
             if (status != VXML_OK) return status;
@@ -4373,10 +4377,7 @@ static vxml_status cmeta_measure_transfer(
         const xml_node child =
             xml_node_child_at(transfer, child_index);
         if (cmeta_node_ignorable(child)) continue;
-        if (cmeta_node_named(child, "catch") ||
-            cmeta_node_named(child, "help") ||
-            cmeta_node_named(child, "noinput") ||
-            cmeta_node_named(child, "nomatch")) {
+        if (cmeta_event_handler_node(child)) {
             status = cmeta_measure_catch(
                 child, options, measurement, limits, diagnostic);
             if (status != VXML_OK) return status;
@@ -4854,10 +4855,7 @@ static vxml_status cmeta_measure_form(
             continue;
         }
 
-        if (cmeta_node_named(child, "catch") ||
-            cmeta_node_named(child, "help") ||
-            cmeta_node_named(child, "noinput") ||
-            cmeta_node_named(child, "nomatch")) {
+        if (cmeta_event_handler_node(child)) {
             const vxml_status catch_status = cmeta_measure_catch(
                 child, options, measurement, limits, diagnostic);
             if (catch_status != VXML_OK) return catch_status;
@@ -5210,6 +5208,42 @@ static vxml_status cmeta_measure_data(
         &policy_value, diagnostic);
 }
 
+static bool cmeta_document_metadata(xml_node node) {
+    return cmeta_node_named(node, "meta") || cmeta_node_named(node, "metadata");
+}
+
+/* Descriptive metadata does not create an initializer. HTTP response
+ * metadata would change fetch/cache policy and remains unsupported. */
+static vxml_status cmeta_validate_document_metadata(xml_node node, vxml_diagnostic *diagnostic) {
+    if (cmeta_node_named(node, "meta")) {
+        static const char *const allowed[] = {"name", "content", "http-equiv"};
+        const vxml_status status = cmeta_validate_attributes(node, allowed, 3u, diagnostic);
+        if (status != VXML_OK) return status;
+        const xml_attribute name = cmeta_attribute(node, "name");
+        const xml_attribute header = cmeta_attribute(node, "http-equiv");
+        if ((name.impl == NULL) == (header.impl == NULL) ||
+            cmeta_attribute(node, "content").impl == NULL)
+            return cmeta_program_fail(diagnostic, VXML_INVALID_STRUCTURE,
+                xml_node_location(node), "meta requires content and exactly one of name or http-equiv");
+        if (header.impl != NULL)
+            return cmeta_program_fail(diagnostic, VXML_UNSUPPORTED_FEATURE,
+                xml_attribute_location(header), "meta http-equiv requires HTTP response policy support");
+        return cmeta_validate_empty_element(node, diagnostic);
+    }
+    const vxml_status status = cmeta_validate_attributes(node, NULL, 0u, diagnostic);
+    if (status != VXML_OK) return status;
+    for (size_t i = 0; i < xml_node_child_count(node); ++i) {
+        const xml_node child = xml_node_child_at(node, i);
+        if (cmeta_node_ignorable(child)) continue;
+        const xml_string_view uri = xml_node_namespace_uri(child);
+        if (xml_node_type(child) != SALTS_XML_ELEMENT || uri.size == 0u ||
+            cmeta_decoded_equal(uri, VXML_NAMESPACE))
+            return cmeta_program_fail(diagnostic, VXML_UNSUPPORTED_FEATURE,
+                xml_node_location(child), "metadata requires a foreign XML vocabulary");
+    }
+    return VXML_OK;
+}
+
 static vxml_status cmeta_measure_program(
     const char *bytes, size_t size, const vxml_limits *limits,
     const vxml_cmeta_compile_options_v1 *options,
@@ -5267,6 +5301,11 @@ static vxml_status cmeta_measure_program(
     for (index = 0u; index < xml_node_child_count(root); ++index) {
         const xml_node child = xml_node_child_at(root, index);
         if (cmeta_node_ignorable(child)) continue;
+        if (cmeta_document_metadata(child)) {
+            status = cmeta_validate_document_metadata(child, diagnostic);
+            if (status != VXML_OK) break;
+            continue;
+        }
         if (cmeta_node_named(child, "property")) {
             bool recognized = false;
             if (saw_form) {
@@ -5323,10 +5362,7 @@ static vxml_status cmeta_measure_program(
             }
             continue;
         }
-        if (cmeta_node_named(child, "catch") ||
-            cmeta_node_named(child, "help") ||
-            cmeta_node_named(child, "noinput") ||
-            cmeta_node_named(child, "nomatch")) {
+        if (cmeta_event_handler_node(child)) {
             if (saw_form) {
                 status = cmeta_program_fail(
                     diagnostic, VXML_INVALID_STRUCTURE,
@@ -5634,6 +5670,7 @@ static bool cmeta_allocate_rows(
     profile->location_candidate_count = candidate_count;
     profile->max_string_bytes = options->max_string_bytes;
     profile->max_grammar_bytes = options->max_grammar_bytes;
+    profile->max_menu_grammar_bytes = options->max_menu_grammar_bytes;
     profile->max_conditional_depth = options->max_conditional_depth;
     if (measurement->subdialog_param_count != 0u)
         profile->max_subdialog_param_value_bytes =
@@ -7659,6 +7696,7 @@ static vxml_status cmeta_compile_menu_schema(
             if (status != VXML_OK) return status;
             continue;
         }
+        if (cmeta_event_handler_node(child)) continue;
         if (!cmeta_node_named(child, "choice"))
             return cmeta_program_fail(
                 builder->diagnostic, VXML_INVALID_STRUCTURE,
@@ -7754,6 +7792,7 @@ static vxml_status cmeta_compile_menu_schema(
             builder->menu_choice_index];
         target = &builder->profile->menu_choice_targets[
             builder->menu_choice_index];
+        target->grammar_expression = VXML_CMETA_NO_INDEX;
         view->dtmf = (vxml_cmeta_name_view){
             retained, normalized_size};
         view->speech = (vxml_cmeta_name_view){
@@ -7777,13 +7816,16 @@ static vxml_status cmeta_compile_menu_schema(
                 xml_attribute_location(cmeta_attribute(grammar, "type")),
                 &row->media_type.data, &row->media_type.size);
             if (status != VXML_OK) return status;
-            status = cmeta_retain_decoded_view(
-                builder,
-                xml_attribute_value(cmeta_attribute(grammar, "src")),
-                xml_attribute_location(cmeta_attribute(grammar, "src")),
-                &row->src.data, &row->src.size);
-            if (status != VXML_OK) return status;
-            if (row->media_type.size == 0u || row->src.size == 0u ||
+            const xml_attribute src = cmeta_attribute(grammar, "src");
+            if (src.impl != NULL) {
+                status = cmeta_retain_decoded_view(
+                    builder, xml_attribute_value(src), xml_attribute_location(src),
+                    &row->src.data, &row->src.size);
+                if (status != VXML_OK) return status;
+            } else {
+                ++menu->dynamic_grammar_count;
+            }
+            if (row->media_type.size == 0u || (src.impl != NULL && row->src.size == 0u) ||
                 row->media_type.size >
                     builder->options->max_menu_grammar_bytes ||
                 row->src.size >
@@ -7865,6 +7907,12 @@ static vxml_status cmeta_compile_menu_schema(
         builder->menu_speech_policy_index - menu->first_speech_policy;
     menu->grammar_count =
         builder->menu_grammar_index - menu->first_grammar;
+    if (menu->dynamic_grammar_count != 0u) {
+        if (menu->grammar_count > builder->profile->menu_projection_rows)
+            builder->profile->menu_projection_rows = menu->grammar_count;
+        if (menu->dynamic_grammar_count > builder->profile->menu_projection_uris)
+            builder->profile->menu_projection_uris = menu->dynamic_grammar_count;
+    }
     if (menu->choice_count == 0u)
         return cmeta_program_fail(
             builder->diagnostic, VXML_INVALID_STRUCTURE,
@@ -8664,10 +8712,7 @@ static vxml_status cmeta_compile_subdialog_schema(
                 xml_node_child_at(node, child_index);
             vxml_cmeta_subdialog_param_row *param;
             if (cmeta_node_ignorable(child)) continue;
-            if (cmeta_node_named(child, "catch") ||
-                cmeta_node_named(child, "help") ||
-                cmeta_node_named(child, "noinput") ||
-                cmeta_node_named(child, "nomatch") ||
+            if (cmeta_event_handler_node(child) ||
                 cmeta_node_named(child, "filled"))
                 continue;
             if (!cmeta_node_named(child, "param")) {
@@ -8795,7 +8840,7 @@ static vxml_status cmeta_build_schemas(
          root_child < xml_node_child_count(root); ++root_child) {
         const xml_node child =
             xml_node_child_at(root, root_child);
-        if (cmeta_node_ignorable(child)) continue;
+        if (cmeta_node_ignorable(child) || cmeta_document_metadata(child)) continue;
         if (cmeta_node_named(child, "property")) {
             status = cmeta_apply_fetchaudio_property(
                 builder, child,
@@ -12059,15 +12104,8 @@ static vxml_status cmeta_lower_catch(
     row->scope_kind = scope_kind;
     row->owner = owner;
     row->count = 1u;
-    if (cmeta_node_named(node, "help") ||
-        cmeta_node_named(node, "noinput") ||
-        cmeta_node_named(node, "nomatch")) {
-        const xml_string_view shorthand_event =
-            cmeta_node_named(node, "help")
-                ? (xml_string_view){"help", sizeof("help") - 1u}
-                : cmeta_node_named(node, "noinput")
-                    ? (xml_string_view){"noinput", sizeof("noinput") - 1u}
-                    : (xml_string_view){"nomatch", sizeof("nomatch") - 1u};
+    if (!cmeta_node_named(node, "catch")) {
+        const xml_string_view shorthand_event = xml_node_local_name(node);
         row->event = cmeta_retain_view(builder, shorthand_event);
         row->event_size = shorthand_event.size;
         if (row->event == NULL)
@@ -12099,7 +12137,7 @@ static vxml_status cmeta_lower_catch(
     return VXML_OK;
 }
 
-static vxml_status cmeta_lower_menu_prompts(
+static vxml_status cmeta_lower_menu(
     cmeta_program_builder *builder, xml_node node,
     const vxml_cmeta_form_row *form) {
     const vxml_cmeta_menu_row *menu = &builder->profile->menus[form->menu];
@@ -12107,8 +12145,39 @@ static vxml_status cmeta_lower_menu_prompts(
         {form->scope, &builder->profile->scopes[form->scope].schema},
         {0u, &builder->profile->scopes[0].schema}};
     size_t offset = 0u;
+    size_t choice = 0u;
     for (size_t i = 0u; i < xml_node_child_count(node); ++i) {
         const xml_node child = xml_node_child_at(node, i);
+        if (cmeta_node_named(child, "choice")) {
+            if (choice >= menu->choice_count) return VXML_INVALID_STRUCTURE;
+            vxml_cmeta_menu_choice_target_row *target =
+                &builder->profile->menu_choice_targets[menu->first_choice + choice++];
+            if (menu->dynamic_grammar_count == 0u) continue;
+            for (size_t j = 0; j < xml_node_child_count(child); ++j) {
+                const xml_node grammar = xml_node_child_at(child, j);
+                if (!cmeta_node_named(grammar, "grammar")) continue;
+                const xml_attribute expr = cmeta_attribute(grammar, "srcexpr");
+                if (expr.impl == NULL) break;
+                const vxml_status status = cmeta_append_expression(
+                    builder, expr, scopes, 2u, false, &target->grammar_expression);
+                if (status != VXML_OK) return status;
+                if (!cmeta_expression_require_kind(&builder->profile->expressions[
+                        target->grammar_expression], VXML_CMETA_VALUE_STRING))
+                    return cmeta_program_fail(
+                        builder->diagnostic, VXML_SEMANTIC_ERROR,
+                        xml_attribute_location(expr),
+                        "VoiceXML choice grammar srcexpr must produce STRING");
+                break;
+            }
+            continue;
+        }
+        if (cmeta_event_handler_node(child)) {
+            const vxml_status status = cmeta_lower_catch(
+                builder, child, VXML_CMETA_EVENT_FORM, menu->form,
+                form->scope, scopes, 2u);
+            if (status != VXML_OK) return status;
+            continue;
+        }
         if (!cmeta_node_named(child, "prompt")) continue;
         if (offset >= menu->prompt_count)
             return cmeta_program_fail(
@@ -12152,7 +12221,7 @@ static vxml_status cmeta_lower_program(
          root_child < xml_node_child_count(root); ++root_child) {
         const xml_node child =
             xml_node_child_at(root, root_child);
-        if (cmeta_node_ignorable(child)) continue;
+        if (cmeta_node_ignorable(child) || cmeta_document_metadata(child)) continue;
         if (cmeta_node_named(child, "property") || cmeta_node_named(child, "script"))
             continue;
         if (cmeta_node_named(child, "data")) {
@@ -12189,10 +12258,7 @@ static vxml_status cmeta_lower_program(
             if (status != VXML_OK) return status;
             continue;
         }
-        if (cmeta_node_named(child, "catch") ||
-            cmeta_node_named(child, "help") ||
-            cmeta_node_named(child, "noinput") ||
-            cmeta_node_named(child, "nomatch")) {
+        if (cmeta_event_handler_node(child)) {
             const vxml_cmeta_expr_compile_scope scope = {
                 0u, &builder->profile->scopes[0].schema};
             status = cmeta_lower_catch(
@@ -12220,7 +12286,7 @@ static vxml_status cmeta_lower_program(
                     builder->diagnostic, VXML_INVALID_STRUCTURE,
                     xml_node_location(child),
                     "VoiceXML menu form ownership changed during lowering");
-            status = cmeta_lower_menu_prompts(
+            status = cmeta_lower_menu(
                 builder, child, &builder->profile->forms[form_index++]);
             if (status != VXML_OK) return status;
             continue;
@@ -12394,10 +12460,7 @@ static vxml_status cmeta_lower_program(
                                 if (status != VXML_OK) return status;
                                 continue;
                             }
-                            if (!cmeta_node_named(nested, "catch") &&
-                                !cmeta_node_named(nested, "help") &&
-                                !cmeta_node_named(nested, "noinput") &&
-                                !cmeta_node_named(nested, "nomatch"))
+                            if (!cmeta_event_handler_node(nested))
                                 continue;
                             status = cmeta_lower_catch(
                                 builder, nested,
@@ -12454,10 +12517,7 @@ static vxml_status cmeta_lower_program(
                         const xml_attribute expression =
                             cmeta_attribute(nested, "expr");
                         if (cmeta_node_ignorable(nested)) continue;
-                        if (cmeta_node_named(nested, "catch") ||
-                            cmeta_node_named(nested, "help") ||
-                            cmeta_node_named(nested, "noinput") ||
-                            cmeta_node_named(nested, "nomatch")) {
+                        if (cmeta_event_handler_node(nested)) {
                             status = cmeta_lower_catch(
                                 builder, nested,
                                 VXML_CMETA_EVENT_SUBDIALOG,
@@ -12564,10 +12624,7 @@ static vxml_status cmeta_lower_program(
                         const xml_node nested =
                             xml_node_child_at(item, nested_index);
                         if (cmeta_node_ignorable(nested)) continue;
-                        if (cmeta_node_named(nested, "catch") ||
-                            cmeta_node_named(nested, "help") ||
-                            cmeta_node_named(nested, "noinput") ||
-                            cmeta_node_named(nested, "nomatch")) {
+                        if (cmeta_event_handler_node(nested)) {
                             status = cmeta_lower_catch(
                                 builder, nested,
                                 VXML_CMETA_EVENT_RECORD,
@@ -12634,10 +12691,7 @@ static vxml_status cmeta_lower_program(
                         const xml_node nested =
                             xml_node_child_at(item, nested_index);
                         if (cmeta_node_ignorable(nested)) continue;
-                        if (cmeta_node_named(nested, "catch") ||
-                            cmeta_node_named(nested, "help") ||
-                            cmeta_node_named(nested, "noinput") ||
-                            cmeta_node_named(nested, "nomatch")) {
+                        if (cmeta_event_handler_node(nested)) {
                             status = cmeta_lower_catch(
                                 builder, nested,
                                 VXML_CMETA_EVENT_TRANSFER,
@@ -12669,10 +12723,7 @@ static vxml_status cmeta_lower_program(
                             xml_node_location(nested),
                             "VoiceXML transfer child changed during lowering");
                     }
-                } else if (cmeta_node_named(item, "catch") ||
-                           cmeta_node_named(item, "help") ||
-                           cmeta_node_named(item, "noinput") ||
-                           cmeta_node_named(item, "nomatch")) {
+                } else if (cmeta_event_handler_node(item)) {
                     status = cmeta_lower_catch(
                         builder, item,
                         VXML_CMETA_EVENT_FORM, form_index,
@@ -12835,10 +12886,7 @@ static vxml_status cmeta_lower_program(
                              ++nested_index) {
                             const xml_node nested =
                                 xml_node_child_at(item, nested_index);
-                            if (!cmeta_node_named(nested, "catch") &&
-                                !cmeta_node_named(nested, "help") &&
-                                !cmeta_node_named(nested, "noinput") &&
-                                !cmeta_node_named(nested, "nomatch"))
+                            if (!cmeta_event_handler_node(nested))
                                 continue;
                             status = cmeta_lower_catch(
                                 builder, nested,

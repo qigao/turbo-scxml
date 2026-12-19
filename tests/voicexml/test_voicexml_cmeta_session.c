@@ -6,6 +6,9 @@
 #include "voicexml_test_allocator.h"
 
 #include <cmeta/cmeta.h>
+#include <core/clock.h>
+#include <stdatomic.h>
+#include <stdio.h>
 #include <threads/threads.h>
 
 #include <limits.h>
@@ -41,14 +44,14 @@ static const cmeta_type_identity session_root_identity =
 static const cmeta_type_traits session_root_traits = {
     .flags = CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY
 };
-static size_t session_text_copy_calls;
-static size_t session_text_assign_calls;
-static size_t session_text_read_calls;
-static size_t session_text_live_resources;
-static size_t session_text_invalid_operations;
-static size_t session_text_fail_copy_call = SIZE_MAX;
-static size_t session_text_fail_assign_call = SIZE_MAX;
-static size_t session_text_fail_read_call = SIZE_MAX;
+static _Thread_local size_t session_text_copy_calls;
+static _Thread_local size_t session_text_assign_calls;
+static _Thread_local size_t session_text_read_calls;
+static _Thread_local size_t session_text_live_resources;
+static _Thread_local size_t session_text_invalid_operations;
+static _Thread_local size_t session_text_fail_copy_call = SIZE_MAX;
+static _Thread_local size_t session_text_fail_assign_call = SIZE_MAX;
+static _Thread_local size_t session_text_fail_read_call = SIZE_MAX;
 
 static bool session_text_copy(void *destination, const void *source) {
     vxml_cmeta_session_text *out = (vxml_cmeta_session_text *)destination;
@@ -2062,7 +2065,129 @@ static void publish_menu_playback(void *user) {
         publisher->session, &publisher->completion);
 }
 
-enum { MENU_RECOVERY_ROUNDS = 64 };
+enum { MENU_RECOVERY_ROUNDS = 64, MENU_WORKERS = 8, MENU_SAMPLES = 256 };
+
+typedef struct menu_worker {
+    const vxml_program *program;
+    atomic_bool *start;
+    uint64_t *elapsed;
+    size_t completed;
+    int seed;
+} menu_worker;
+
+static bool run_menu_sample(const vxml_program *program, int seed) {
+    vxml_session session = {0};
+    vxml_cmeta_session_root root = {.value = seed};
+    cmeta_collect_probe collect = {0};
+    const vxml_cmeta_collect_adapter_v3 adapter = cmeta_collect_adapter(
+        VXML_CMETA_COLLECT_CAP_MENU_CHOICE | VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT);
+    vxml_cmeta_session_options_v1 options =
+        event_session_options(&root, &adapter, &collect);
+    cmeta_prompt_media_probe media = {0};
+    const vxml_cmeta_prompt_media_adapter_v2 player =
+        cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO);
+    attach_prompt_media(&options, &player, &media);
+    vxml_cmeta_value_view value = {0};
+    bool progressed = false;
+    bool ok = false;
+    if (vxml_session_init_cmeta(&session, program, &options) != VXML_OK)
+        return false;
+    if (vxml_session_start(&session) != VXML_OK ||
+        vxml_session_cmeta_run_ready(&session, &progressed) != VXML_OK ||
+        !progressed || !media.active ||
+        vxml_session_cmeta_run_ready(&session, &progressed) != VXML_OK ||
+        !progressed || !collect.active || !collect.has_timeout ||
+        collect.timeout_us != UINT64_C(100000))
+        goto done;
+    vxml_cmeta_menu_completion_v1 choice = {
+        .abi_version = VXML_CMETA_MENU_COMPLETION_ABI_V1,
+        .struct_size = sizeof(choice), .generation = collect.generation};
+    if (vxml_session_cmeta_noinput(&session) != VXML_OK ||
+        vxml_session_cmeta_run_ready(&session, &progressed) != VXML_OK ||
+        !progressed || !media.active ||
+        vxml_session_cmeta_run_ready(&session, &progressed) != VXML_OK ||
+        !progressed || !collect.active || collect.cancel_calls != 1u ||
+        collect.commit_calls != 2u || !collect.has_timeout ||
+        collect.timeout_us != UINT64_C(200000) ||
+        vxml_session_cmeta_menu_try_complete(&session, &choice) !=
+            VXML_CMETA_COLLECT_INGRESS_STALE)
+        goto done;
+    choice.generation = collect.generation;
+    if (vxml_session_cmeta_menu_try_complete(&session, &choice) !=
+            VXML_CMETA_COLLECT_INGRESS_ACCEPTED)
+        goto done;
+    collect.active = false;
+    ok = vxml_session_cmeta_run_ready(&session, &progressed) == VXML_OK &&
+        progressed && vxml_session_get_state(&session) == VXML_SESSION_EXITED &&
+        vxml_session_cmeta_read(&session, "value", 5u, &value) == VXML_OK &&
+        value.kind == VXML_CMETA_VALUE_SINT && value.data.sint == seed + 1;
+done:
+    vxml_session_destroy(&session);
+    return ok && !media.active && !media.reserved && media.cancel_calls == 2u &&
+        !collect.active && !collect.reserved &&
+        session_text_live_resources == 0u && session_text_invalid_operations == 0u;
+}
+
+static void run_menu_worker(void *user) {
+    menu_worker *worker = user;
+    while (!atomic_load(worker->start)) sync_thread_yield();
+    for (size_t i = 0; i < MENU_SAMPLES; ++i) {
+        const uint64_t start = hrtime();
+        if (!run_menu_sample(worker->program, worker->seed + (int)i)) return;
+        worker->elapsed[i] = hrtime() - start;
+        ++worker->completed;
+    }
+}
+
+static int compare_elapsed_ns(const void *left, const void *right) {
+    const uint64_t a = *(const uint64_t *)left;
+    const uint64_t b = *(const uint64_t *)right;
+    return (a > b) - (a < b);
+}
+
+spec("VoiceXML CMeta shared program") {
+    it("isolates timeout recovery and terminal state across concurrent menu owners") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<catch event='noinput'><assign name='value' expr='value + 1'/><reprompt/></catch>"
+            "<catch event='done'><exit/></catch>"
+            "<menu dtmf='true'><prompt timeout='100ms'><audio src='first.wav'/></prompt>"
+            "<prompt count='2' timeout='200ms'><audio src='retry.wav'/></prompt>"
+            "<choice event='done'/></menu></vxml>";
+        enum { samples = MENU_WORKERS * MENU_SAMPLES };
+        uint64_t elapsed[samples];
+        menu_worker workers[MENU_WORKERS];
+        sync_thread_t threads[MENU_WORKERS] = {0};
+        atomic_bool start = false;
+        size_t started = 0u;
+        vxml_program program = {0};
+        vxml_cmeta_compile_options_v1 compile = menu_compile_options();
+        compile.max_prompts = 2u;
+        compile.max_prompt_bytes = 32u;
+        compile.max_prompt_segments = 1u;
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        for (; started < MENU_WORKERS; ++started) {
+            workers[started] = (menu_worker){
+                .program = &program, .start = &start,
+                .elapsed = elapsed + started * MENU_SAMPLES,
+                .seed = (int)(started * MENU_SAMPLES)};
+            if (sync_thread_create(&threads[started], run_menu_worker,
+                    &workers[started]) != SALTS_OK) break;
+        }
+        atomic_store(&start, true);
+        for (size_t i = 0; i < started; ++i)
+            if (sync_thread_join(&threads[i]) != SALTS_OK) abort();
+        vxml_program_destroy(&program);
+        check_equal(started, (size_t)MENU_WORKERS);
+        for (size_t i = 0; i < started; ++i)
+            check_equal(workers[i].completed, (size_t)MENU_SAMPLES);
+        qsort(elapsed, samples, sizeof(*elapsed), compare_elapsed_ns);
+        printf("Menu lifecycle workers=%d samples=%d p50_ns=%llu p99_ns=%llu\n",
+            MENU_WORKERS, samples, (unsigned long long)elapsed[samples / 2 - 1],
+            (unsigned long long)elapsed[(samples * 99 + 99) / 100 - 1]);
+    }
+}
 
 spec("VoiceXML CMeta menu prompt lifecycle") {
     static vxml_program program;
@@ -6192,6 +6317,112 @@ spec("VoiceXML CMeta session execution") {
         check_equal(probe.menu_grammar_count, (size_t)0u);
 
         check_equal(vxml_session_cmeta_collect_discard(&session), VXML_OK);
+        vxml_session_destroy(&session);
+        vxml_program_destroy(&program);
+    }
+
+    it("keeps descriptive document metadata outside dialog selection and action execution") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<meta name='author' content='Example'/>"
+            "<metadata><doc xmlns='urn:example'><title>IVR</title></doc></metadata>"
+            "<form><error><exit/></error><field name='value'>"
+            "<grammar type='application/srgs+xml' src='digits'/></field></form></vxml>";
+        const vxml_cmeta_compile_options_v1 compile = event_compile_options();
+        vxml_cmeta_session_root root = {0};
+        cmeta_collect_probe probe = {0};
+        const vxml_cmeta_collect_adapter_v3 adapter = cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
+        vxml_cmeta_session_options_v1 options = event_session_options(&root, &adapter, &probe);
+        const vxml_cmeta_name_view undefined = {"value", 5u};
+        options.initially_undefined = &undefined;
+        options.initially_undefined_count = 1u;
+        vxml_program program = {0};
+        vxml_session session = {0};
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_RUNNING);
+        check_equal(vxml_session_cmeta_raise(&session, "error.test", 10u), VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+        vxml_session_destroy(&session);
+        vxml_program_destroy(&program);
+    }
+
+    it("pins mixed menu grammar sources during collect and reevaluates on local retry") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<catch event='noinput'><exit/></catch>"
+            "<menu><choice dtmf='1' event='one'/>"
+            "<choice event='two'><grammar type='application/srgs+xml' srcexpr='text'/></choice>"
+            "<noinput><assign name='text' expr='&quot;retry.grxml&quot;'/><reprompt/></noinput>"
+            "<choice event='three'><grammar type='application/srgs+xml' src='fixed'/></choice>"
+            "<choice event='four'><grammar type='application/srgs+xml' "
+            "srcexpr='&quot;four.grxml&quot;'/></choice></menu></vxml>";
+        const vxml_cmeta_compile_options_v1 compile = menu_grammar_compile_options();
+        vxml_cmeta_session_root root = {.text = {.bytes = "one.grxml", .size = 9u}};
+        cmeta_collect_probe probe = {0};
+        const vxml_cmeta_collect_adapter_v3 adapter = cmeta_collect_adapter(
+            VXML_CMETA_COLLECT_CAP_MENU_CHOICE | VXML_CMETA_COLLECT_CAP_MENU_GRAMMAR_EXTERNAL);
+        const vxml_cmeta_session_options_v1 options = event_session_options(&root, &adapter, &probe);
+        vxml_program program = {0};
+        vxml_session session = {0};
+        vxml_cmeta_menu_collect_request_v3 request = {0};
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
+        check_equal(probe.menu_grammar_count, (size_t)3u);
+        check_equal(probe.menu_grammar_choice[0], (size_t)1u);
+        check_equal(probe.menu_grammar_src[0], "one.grxml");
+        check_equal(probe.menu_grammar_src[1], "fixed");
+        check_equal(probe.menu_grammar_src[2], "four.grxml");
+        const size_t reads = session_text_read_calls;
+        check_equal(vxml_session_cmeta_menu_collect_request_v3(&session, &request), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_commit(&session), VXML_OK);
+        check_equal(vxml_session_cmeta_menu_collect_request_v3(&session, &request), VXML_OK);
+        check_equal(session_text_read_calls, reads);
+        check_equal(request.grammars[0].src.size, (size_t)9u);
+        check_equal(memcmp(request.grammars[0].src.data, "one.grxml", 9u), 0);
+        check_equal(vxml_session_cmeta_noinput(&session), VXML_OK);
+        check_equal(probe.cancel_calls, (size_t)1u);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
+        check_equal(probe.menu_grammar_src[0], "retry.grxml");
+        check_equal(probe.menu_grammar_src[1], "fixed");
+        check_equal(probe.menu_grammar_src[2], "four.grxml");
+        check_equal(vxml_session_cmeta_collect_discard(&session), VXML_OK);
+        vxml_session_destroy(&session);
+        vxml_program_destroy(&program);
+    }
+
+    it("routes invalid menu grammar through local error shorthand before provider admission") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<error><assign name='value' expr='99'/></error>"
+            "<menu><choice event='go'><grammar type='application/srgs+xml' "
+            "srcexpr='text'/></choice><error><exit/></error></menu></vxml>";
+        const vxml_cmeta_compile_options_v1 compile = menu_grammar_compile_options();
+        vxml_cmeta_session_root root = {0};
+        cmeta_collect_probe probe = {0};
+        const vxml_cmeta_collect_adapter_v3 adapter = cmeta_collect_adapter(
+            VXML_CMETA_COLLECT_CAP_MENU_CHOICE | VXML_CMETA_COLLECT_CAP_MENU_GRAMMAR_EXTERNAL);
+        const vxml_cmeta_session_options_v1 options = event_session_options(&root, &adapter, &probe);
+        vxml_program program = {0};
+        vxml_session session = {0};
+        vxml_cmeta_menu_collect_request_v3 request = {.grammar_count = 1u};
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(vxml_session_cmeta_menu_collect_request_v3(&session, &request),
+            VXML_SEMANTIC_ERROR);
+        check_null(request.grammars);
+        check_equal(request.grammar_count, (size_t)0u);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_RUNNING);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_SEMANTIC_ERROR);
+        check_equal(probe.menu_prepare_calls, (size_t)0u);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);
     }

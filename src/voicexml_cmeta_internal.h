@@ -264,6 +264,7 @@ typedef struct vxml_cmeta_menu_choice_target_row {
     vxml_cmeta_menu_choice_target_kind kind;
     const char *target;
     size_t target_size;
+    size_t grammar_expression;
 } vxml_cmeta_menu_choice_target_row;
 
 typedef struct vxml_cmeta_menu_row {
@@ -276,6 +277,7 @@ typedef struct vxml_cmeta_menu_row {
     size_t speech_policy_count;
     size_t first_grammar;
     size_t grammar_count;
+    size_t dynamic_grammar_count;
 } vxml_cmeta_menu_row;
 
 typedef struct vxml_cmeta_field_row {
@@ -612,6 +614,9 @@ typedef struct vxml_cmeta_program_data {
     size_t expression_scratch_bytes;
     size_t max_string_bytes;
     size_t max_grammar_bytes;
+    size_t max_menu_grammar_bytes;
+    size_t menu_projection_rows;
+    size_t menu_projection_uris;
     size_t max_conditional_depth;
     size_t max_data_bind_depth;
     size_t max_data_bind_items;
@@ -883,6 +888,8 @@ typedef struct vxml_cmeta_session_data {
     char *collect_dynamic_grammar_uri;
     size_t collect_dynamic_grammar_uri_capacity;
     size_t collect_dynamic_grammar_uri_size;
+    vxml_cmeta_menu_grammar_ref_v1 *collect_menu_grammars;
+    char *collect_menu_uris;
     size_t max_collect_recording_bytes;
     uint64_t collect_lastresult_generation;
     vxml_cmeta_collect_utterance_result_slot collect_utterance_result;

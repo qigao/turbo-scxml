@@ -537,8 +537,8 @@ runtime.
 
 The compiler accepts `srcexpr` only for VoiceXML 2.1 and only as the
 alternative to a literal `src`. The expression is compiled once in the same
-form/document scope chain used by the owning field or mixed-initiative form
-grammar, and the CMeta profile requires a STRING result. Inline SRGS remains
+form/document scope chain used by the owning field, menu or mixed-initiative
+form grammar, and the CMeta profile requires a STRING result. Inline SRGS remains
 outside this bounded external-grammar slice.
 
 At activation time the existing collect request is projected as follows:
@@ -560,7 +560,9 @@ the Program. Querying or preparing a later activation evaluates the expression
 again, so re-entry observes current variable state rather than a memoized URI.
 
 Evaluation failure, undefined/non-string values, embedded NUL, empty URI, or a
-URI over `max_grammar_bytes` fail before provider admission. The provider path
+URI over `max_grammar_bytes` fail before provider admission. Menu choices use
+[`max_menu_grammar_bytes` and separate active URI views](voicexml-menu-collect.md#speech-policy-and-explicit-grammar).
+The provider path
 raises `error.semantic` for these dynamic expression failures. Static
 `grammar@src` behavior is unchanged.
 
