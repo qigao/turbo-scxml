@@ -80,8 +80,8 @@ scxml_status scxml_quickjs_compile(
 
 bool scxml_quickjs_text_adapter_valid(const scxml_text_resource_adapter_v1 *adapter);
 scxml_expr_status scxml_quickjs_bind_data(
-    scxml_session_impl *session, scxml_expr_string_view text,
-    const cmeta_data_desc *type, void *destination, scxml_scope_view *scope,
-    const size_t *dynamic_slot, bool external, scxml_expr_diagnostic *diagnostic);
+    const scxml_expr_system_values *values, const void *state,
+    scxml_expr_string_view text, scxml_expr_external_output output,
+    bool external, scxml_expr_diagnostic *diagnostic);
 
 #endif

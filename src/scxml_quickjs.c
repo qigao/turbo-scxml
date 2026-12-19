@@ -577,11 +577,11 @@ typedef struct quickjs_conversion {
     quickjs_cmeta_bridge bridge;
 } quickjs_conversion;
 
-static bool quickjs_property_budget(
-    quickjs_conversion *conversion) {
-    return conversion != NULL &&
-        conversion->properties < conversion->limits->max_properties &&
-        ++conversion->properties <= conversion->limits->max_properties;
+static bool quickjs_charge_properties(quickjs_conversion *conversion, size_t count) {
+    if (count > conversion->limits->max_properties - conversion->properties)
+        return false;
+    conversion->properties += count;
+    return true;
 }
 
 
@@ -758,6 +758,16 @@ static JSValue quickjs_scope_property_get(
  * is private to this translation unit. No provider can supply serialized
  * engine objects or executable source through a data resource. */
 enum { DYNAMIC_VALUE = 1, DYNAMIC_FUNCTION, DYNAMIC_XML };
+/* A snapshot carries its own validated descendant count so scope copies,
+ * publication and rollback keep payload and quota together. The slot name
+ * itself is charged separately. The buffer has no alignment guarantee. */
+enum { SNAPSHOT_HEADER_SIZE = 1u + sizeof(size_t) };
+
+static size_t quickjs_snapshot_properties(tstr snapshot) {
+    size_t properties = 0u;
+    if (snapshot != NULL) memcpy(&properties, snapshot + 1, sizeof(properties));
+    return properties;
+}
 
 static tstr quickjs_snapshot(const scxml_scope_view *scope, size_t index) {
     if (scope->bound[index] == 0u) return NULL;
@@ -766,7 +776,7 @@ static tstr quickjs_snapshot(const scxml_scope_view *scope, size_t index) {
 
 static scxml_expr_status quickjs_save_snapshot(
     scxml_scope_view *scope, size_t index, size_t budget, char kind,
-    const void *bytes, size_t size) {
+    const void *bytes, size_t size, size_t properties) {
     for (size_t i = 0u; i < scope->schema->slot_count; ++i) {
         if (i == index || scope->schema->slots[i].value != scxml_quickjs_dynamic_type())
             continue;
@@ -776,11 +786,13 @@ static scxml_expr_status quickjs_save_snapshot(
         if (used > budget) return SCXML_EXPR_LIMIT_EXCEEDED;
         budget -= used;
     }
-    if (size >= budget) return SCXML_EXPR_LIMIT_EXCEEDED;
-    tstr copy = tstr_new_len(NULL, size + 1u);
+    if (budget < SNAPSHOT_HEADER_SIZE || size > budget - SNAPSHOT_HEADER_SIZE)
+        return SCXML_EXPR_LIMIT_EXCEEDED;
+    tstr copy = tstr_new_len(NULL, SNAPSHOT_HEADER_SIZE + size);
     if (copy == NULL) return SCXML_EXPR_ALLOCATION_FAILED;
     copy[0] = kind;
-    memcpy(copy + 1, bytes, size);
+    memcpy(copy + 1, &properties, sizeof(properties));
+    memcpy(copy + SNAPSHOT_HEADER_SIZE, bytes, size);
     const bool ok = scxml_scope_view_assign(scope, index, &copy);
     tstr_free(copy);
     return ok ? SCXML_EXPR_OK : SCXML_EXPR_ALLOCATION_FAILED;
@@ -790,23 +802,16 @@ static scxml_expr_status quickjs_capture_value(
     quickjs_conversion *conversion, scxml_scope_view *scope, size_t index,
     size_t budget, JSValueConst value, const char *source, size_t source_size);
 
-static scxml_expr_status quickjs_check_value(
-    quickjs_conversion *conversion, JSValueConst value, size_t depth);
-
 static JSValue quickjs_restore_value(quickjs_conversion *conversion, tstr snapshot) {
     if (snapshot == NULL) return JS_UNDEFINED;
-    const size_t size = tstr_len(snapshot) - 1u;
-    const char *bytes = snapshot + 1;
+    const size_t size = tstr_len(snapshot) - SNAPSHOT_HEADER_SIZE;
+    const char *bytes = snapshot + SNAPSHOT_HEADER_SIZE;
     JSContext *ctx = conversion->context;
     switch (snapshot[0]) {
-        case DYNAMIC_VALUE: {
-            JSValue value = JS_ReadObject(ctx, (const uint8_t *)bytes, size, JS_READ_OBJ_REFERENCE);
-            if (JS_IsException(value)) return JS_EXCEPTION;
-            /* Import charges all bindings to the same property budget. */
-            if (quickjs_check_value(conversion, value, 1u) == SCXML_EXPR_OK) return value;
-            JS_FreeValue(ctx, value);
-            return JS_EXCEPTION;
-        }
+        case DYNAMIC_VALUE:
+            if (!quickjs_charge_properties(conversion, quickjs_snapshot_properties(snapshot)))
+                return JS_EXCEPTION;
+            return JS_ReadObject(ctx, (const uint8_t *)bytes, size, JS_READ_OBJ_REFERENCE);
         case DYNAMIC_FUNCTION:
             return JS_Eval(ctx, bytes, size, "<scxml-function>", JS_EVAL_TYPE_GLOBAL);
         case DYNAMIC_XML:
@@ -817,11 +822,13 @@ static JSValue quickjs_restore_value(quickjs_conversion *conversion, tstr snapsh
 }
 
 static bool quickjs_import_scope(
-    quickjs_conversion *conversion, const scxml_scope_view *scope) {
+    quickjs_conversion *conversion, const scxml_scope_view *scope,
+    const scxml_expr_external_output *initializer) {
     JSValue global;
     size_t index;
     bool ok;
-    if (!scxml_scope_view_valid(scope)) return false;
+    if (!scxml_scope_view_valid(scope) ||
+        !quickjs_charge_properties(conversion, scope->schema->slot_count)) return false;
     global = JS_GetGlobalObject(conversion->context);
     ok = !JS_IsException(global);
     for (index = 0u; ok && index < scope->schema->slot_count; ++index) {
@@ -830,18 +837,21 @@ static bool quickjs_import_scope(
         const void *object;
         JSValue value;
         if (slot->value == scxml_quickjs_dynamic_type()) {
-            JSContext *ctx = conversion->context;
-            if (!quickjs_property_budget(conversion)) {
-                ok = false;
-                break;
+            tstr snapshot = quickjs_snapshot(scope, index);
+            /* A data initializer needs the remaining quota, without
+             * re-evaluating functions or rebuilding sibling XML trees. */
+            if (initializer != NULL) {
+                if (initializer->dynamic_slot == NULL || *initializer->dynamic_slot != index)
+                    ok = quickjs_charge_properties(conversion, quickjs_snapshot_properties(snapshot));
+                continue;
             }
+            JSContext *ctx = conversion->context;
             const JSAtom atom = JS_NewAtomLen(ctx, slot->name, slot->name_size);
             if (atom == JS_ATOM_NULL || JS_HasProperty(ctx, global, atom) != 0) {
                 JS_FreeAtom(ctx, atom);
                 ok = false;
                 break;
             }
-            tstr snapshot = quickjs_snapshot(scope, index);
             value = quickjs_restore_value(conversion, snapshot);
             const int flags = snapshot != NULL && snapshot[0] == DYNAMIC_XML
                 ? JS_PROP_ENUMERABLE : JS_PROP_C_W_E;
@@ -853,10 +863,6 @@ static bool quickjs_import_scope(
         if (!scxml_scope_view_read(
                 scope, index, &descriptor, &object))
             continue;
-        if (!quickjs_property_budget(conversion)) {
-            ok = false;
-            break;
-        }
         value = quickjs_import_value(
             conversion, descriptor, object, 1u);
         if (JS_IsException(value) ||
@@ -876,17 +882,14 @@ static bool quickjs_export_scope(
     JSValue global;
     size_t index;
     bool ok;
-    if (!scxml_scope_view_valid(scope)) return false;
+    if (!scxml_scope_view_valid(scope) ||
+        !quickjs_charge_properties(conversion, scope->schema->slot_count)) return false;
     global = JS_GetGlobalObject(conversion->context);
     ok = !JS_IsException(global);
     for (index = 0u; ok && index < scope->schema->slot_count; ++index) {
         const scxml_scope_slot *slot = &scope->schema->slots[index];
         JSValue value;
         void *object;
-        if (!quickjs_property_budget(conversion)) {
-            ok = false;
-            break;
-        }
         value = quickjs_scope_property_get(conversion, global, slot);
         if (JS_IsException(value)) {
             ok = false;
@@ -894,7 +897,9 @@ static bool quickjs_export_scope(
         }
         if (slot->value == scxml_quickjs_dynamic_type()) {
             tstr snapshot = quickjs_snapshot(scope, index);
-            if (snapshot == NULL || snapshot[0] != DYNAMIC_XML)
+            if (snapshot != NULL && snapshot[0] == DYNAMIC_XML)
+                ok = quickjs_charge_properties(conversion, quickjs_snapshot_properties(snapshot));
+            else
                 ok = quickjs_capture_value(conversion, scope, index, budget, value,
                                            source, source_size) == SCXML_EXPR_OK;
             JS_FreeValue(conversion->context, value);
@@ -1043,7 +1048,7 @@ static scxml_expr_status quickjs_check_value(
             status = SCXML_EXPR_TYPE_MISMATCH;
             break;
         }
-        if (!quickjs_property_budget(conversion)) {
+        if (!quickjs_charge_properties(conversion, 1u)) {
             status = SCXML_EXPR_LIMIT_EXCEEDED;
             break;
         }
@@ -1106,8 +1111,9 @@ static scxml_expr_status quickjs_capture_function(
     scxml_expr_status status = SCXML_EXPR_TYPE_MISMATCH;
     const size_t start = quickjs_skip_space(source, size, 0u);
     while (size > start && strchr(" \t\r\n;", source[size - 1u]) != NULL) --size;
-    if (length <= SIZE_MAX - 3u && prior != NULL && prior[0] == DYNAMIC_FUNCTION &&
-        tstr_len(prior) == length + 3u && memcmp(prior + 2, literal, length) == 0) {
+    if (prior != NULL && prior[0] == DYNAMIC_FUNCTION &&
+        tstr_len(prior) - SNAPSHOT_HEADER_SIZE - 2u == length &&
+        memcmp(prior + SNAPSHOT_HEADER_SIZE + 1u, literal, length) == 0) {
         status = SCXML_EXPR_OK;
     } else if (size - start == length && length >= 8u && length <= SIZE_MAX - 3u &&
                memcmp(literal, "function", 8u) == 0 &&
@@ -1119,11 +1125,23 @@ static scxml_expr_status quickjs_capture_function(
             memcpy(wrapped + 1, source + start, length);
             wrapped[length + 1u] = ')';
             status = quickjs_save_snapshot(scope, index, budget, DYNAMIC_FUNCTION,
-                                           wrapped, length + 2u);
+                                           wrapped, length + 2u, 0u);
             free(wrapped);
         }
     }
     JS_FreeCString(ctx, literal);
+    return status;
+}
+
+static scxml_expr_status quickjs_save_data_value(
+    JSContext *ctx, scxml_scope_view *scope, size_t index, size_t budget,
+    JSValueConst value, size_t properties) {
+    size_t size;
+    uint8_t *bytes = JS_WriteObject(ctx, &size, value, JS_WRITE_OBJ_REFERENCE);
+    if (bytes == NULL) return SCXML_EXPR_EVALUATION_ERROR;
+    const scxml_expr_status status = quickjs_save_snapshot(
+        scope, index, budget, DYNAMIC_VALUE, bytes, size, properties);
+    js_free(ctx, bytes);
     return status;
 }
 
@@ -1138,14 +1156,11 @@ static scxml_expr_status quickjs_capture_value(
         return scxml_scope_view_assign(scope, index, &empty)
             ? SCXML_EXPR_OK : SCXML_EXPR_ALLOCATION_FAILED;
     }
-    scxml_expr_status status = quickjs_check_value(conversion, value, 1u);
+    const size_t before = conversion->properties;
+    const scxml_expr_status status = quickjs_check_value(conversion, value, 1u);
     if (status != SCXML_EXPR_OK) return status;
-    size_t size;
-    uint8_t *bytes = JS_WriteObject(ctx, &size, value, JS_WRITE_OBJ_REFERENCE);
-    if (bytes == NULL) return SCXML_EXPR_EVALUATION_ERROR;
-    status = quickjs_save_snapshot(scope, index, budget, DYNAMIC_VALUE, bytes, size);
-    js_free(ctx, bytes);
-    return status;
+    return quickjs_save_data_value(ctx, scope, index, budget, value,
+                                   conversion->properties - before);
 }
 
 /* The path was admitted as a list of identifiers. Only write the destination
@@ -1355,7 +1370,7 @@ static bool quickjs_import_environment(
     quickjs_conversion *conversion, const void *state, const scxml_scope_view *scope,
     const scxml_expr_system_values *values, quickjs_active_context *active) {
     const bool ok = quickjs_import_root(conversion, conversion->root, state) &&
-        quickjs_import_scope(conversion, scope) &&
+        quickjs_import_scope(conversion, scope, NULL) &&
         quickjs_install_system_values(conversion, values, active);
     JS_FreeValue(conversion->context, conversion->dom_factory);
     conversion->dom_factory = JS_UNDEFINED;
@@ -1479,23 +1494,25 @@ static bool quickjs_convert_scalar_result(
 #endif
 
 scxml_expr_status scxml_quickjs_bind_data(
-    scxml_session_impl *session, scxml_expr_string_view text,
-    const cmeta_data_desc *type, void *destination, scxml_scope_view *scope,
-    const size_t *dynamic_slot, bool external, scxml_expr_diagnostic *diagnostic) {
+    const scxml_expr_system_values *values, const void *state,
+    scxml_expr_string_view text, scxml_expr_external_output output,
+    bool external, scxml_expr_diagnostic *diagnostic) {
 #if !TURBOSCXML_HAS_QUICKJS
-    (void)session;
+    (void)values;
+    (void)state;
     (void)text;
-    (void)type;
-    (void)destination;
-    (void)scope;
-    (void)dynamic_slot;
+    (void)output;
     (void)external;
     (void)diagnostic;
     return SCXML_EXPR_EVALUATION_ERROR;
 #else
-    if (session == NULL || session->quickjs_runtime == NULL || type == NULL ||
-        (dynamic_slot == NULL ? destination == NULL :
-            !scxml_scope_view_valid(scope) || *dynamic_slot >= scope->schema->slot_count) ||
+    scxml_session_impl *session = values != NULL ? values->datamodel_user : NULL;
+    scxml_scope_view *scope = values != NULL ? values->supplemental : NULL;
+    const size_t *dynamic_slot = output.dynamic_slot;
+    if (session == NULL || session->quickjs_runtime == NULL || state == NULL ||
+        !scxml_scope_view_valid(scope) ||
+        (dynamic_slot == NULL ? output.typed == NULL || output.destination == NULL :
+            *dynamic_slot >= scope->schema->slot_count) ||
         text.data == NULL || text.size == SIZE_MAX)
         return quickjs_expression_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT,
                                          "Invalid QuickJS data binding");
@@ -1538,6 +1555,13 @@ scxml_expr_status scxml_quickjs_bind_data(
         !quickjs_conversion_init(&conversion, runtime, session->program))
         goto cleanup;
     owns_deadline = quickjs_deadline_begin(runtime, options->max_eval_milliseconds);
+    conversion.bridge.root_fields = values->quickjs_fields;
+    if (!quickjs_import_root(&conversion, conversion.root, state) ||
+        !quickjs_import_scope(&conversion, scope, &output)) {
+        message = "QuickJS data binding environment import failed";
+        goto cleanup;
+    }
+    const size_t before = conversion.properties;
     const scxml_expr_string_view input = {bytes, text.size};
     result = xml ? quickjs_xml_document(&conversion, input, &status)
                  : quickjs_text_value(&conversion, input, bytes, "<scxml-data>", &status);
@@ -1546,16 +1570,17 @@ scxml_expr_status scxml_quickjs_bind_data(
         message = "QuickJS data parsing failed or exceeded conversion limits";
         goto cleanup;
     }
-    /* Validation and native export are separate traversals of the same value. */
-    conversion.properties = 0u;
     if (dynamic_slot != NULL) {
+        const size_t parsed_properties = conversion.properties - before;
         status = xml
             ? quickjs_save_snapshot(scope, *dynamic_slot, session->quickjs_dynamic_limit,
-                                    DYNAMIC_XML, bytes, text.size)
-            : quickjs_capture_value(&conversion, scope, *dynamic_slot,
-                                    session->quickjs_dynamic_limit, result, NULL, 0u);
+                                    DYNAMIC_XML, bytes, text.size, parsed_properties)
+            : quickjs_save_data_value(conversion.context, scope, *dynamic_slot,
+                                      session->quickjs_dynamic_limit, result, parsed_properties);
     } else {
-        status = quickjs_stage_field(&conversion, type, result, &staged);
+        /* Native export traverses the parsed value again. Charge it once. */
+        conversion.properties = before;
+        status = quickjs_stage_field(&conversion, output.typed, result, &staged);
     }
     if (status != SCXML_EXPR_OK) {
         message = "QuickJS data is incompatible or exceeds conversion limits";
@@ -1566,7 +1591,7 @@ scxml_expr_status scxml_quickjs_bind_data(
         message = "QuickJS data transaction deadline exceeded";
         goto cleanup;
     }
-    if (staged.live) quickjs_cmeta_state_publish(destination, &staged);
+    if (staged.live) quickjs_cmeta_state_publish(output.destination, &staged);
 cleanup:
     quickjs_cmeta_state_scratch_destroy(&staged);
     free(bytes);
@@ -1703,7 +1728,10 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
         *output.scalar = (scxml_expr_value){
             .kind = SCXML_EXPR_VALUE_BOOL, .data.boolean = truth != 0};
     } else if (output.dynamic_slot != NULL) {
-        conversion.properties = 0u;
+        /* Only the replaced value leaves the scope. Its name, the root and
+         * all siblings must still fit alongside the replacement. */
+        conversion.properties -= quickjs_snapshot_properties(
+            quickjs_snapshot(system_values->supplemental, *output.dynamic_slot));
         expression_status = quickjs_assign_dynamic(
             &conversion, system_values->supplemental, *output.dynamic_slot,
             output.member_path, session->quickjs_dynamic_limit, result, source, source_size);

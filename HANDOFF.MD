@@ -27,3 +27,9 @@ Windows x64 使用新版 SDK 运行 `slate build --preset full --compiler llvm-m
 若同一数组字段用 `expr` 赋值成功，改为 `<data src>` 却在编译时出现 `CMeta external data destination lacks replacement traits`，先核对执行绑定的模块。DataBind 通过原生存储类型替换值。QuickJS 使用 CMeta 数据描述符创建、移动和销毁值，集合的存储类型可能没有独立的原生移动操作。QuickJS 的准入与快照现在都使用 `quickjs_cmeta_value_lifecycle_supported`，CMeta 仍检查原生替换操作。
 
 Windows x64 使用 `slate test --preset full --compiler llvm-mingw --build-dir out/full-484809237-mingw --filter scxml_quickjs_test` 验证 W3C 446、558 和失败回滚，56 个用例全部通过。
+
+# SCXML QuickJS 赋值后无法读取变量
+
+若单个对象或 XML 看起来在 `max_properties` 内，下一次求值却在导入环境时失败，检查提交前是否保留了原生字段、其他变量和只读 XML 的成本。旧实现对动态赋值清零计数，脚本导出也漏计了保留的 DOM，导致超限值先提交，后续错误处理器也无法读取作用域。
+
+以两个标量字段、两个脚本变量、带一个命名空间声明的 XML 元素和单成员对象为例，合计七个属性。上限为七时，等量替换应成功，新增成员应触发 `error.execution` 并保留原值。快照现随值保存已校验的属性数。用上节的 Windows 命令复验，64 项测试和 1,201 个断言通过，覆盖赋值、脚本导出、数据初始化及同一程序下的双会话隔离。

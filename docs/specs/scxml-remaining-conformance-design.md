@@ -147,6 +147,17 @@ scripts restore the block checkpoint. Failed initializers leave the variable
 undefined. Tests 452 and 453 check constructor/member assignment and calling
 a function across events.
 
+`max_properties` covers the root fields, supplemental slots and their
+contents together. For example, two scalar fields, two script variables,
+an XML element with one namespace declaration and an object with one member
+use seven properties. At a limit of seven a replacement of equal size can
+succeed. Adding a member raises `error.execution` before publication. This
+keeps the previous scope readable by the error handler. Immutable DOM nodes
+still count during script export. Each private snapshot records the validated
+property count alongside its payload. Include one extra `size_t` per stored
+value in the byte budget. The counter and the data move or roll back together
+and never become part of the public ABI or a persisted data format.
+
 ### Optional CHTTP transport adapter
 
 `TurboSCXML::CHttpResource` is a separate optional target. It links

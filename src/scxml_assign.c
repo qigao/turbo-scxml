@@ -693,9 +693,9 @@ static scxml_expr_status assign_apply(
                                  "QuickJS data requires a session scope");
         if (impl->source_kind == SCXML_ASSIGN_SOURCE_QUICKJS_TEXT)
             return scxml_quickjs_bind_data(
-                system_values->datamodel_user,
+                system_values, source_root,
                 (scxml_expr_string_view){(const char *)impl->literal_bytes, impl->literal_byte_count},
-                impl->destination, NULL, system_values->supplemental, &impl->destination_slot,
+                (scxml_expr_external_output){.dynamic_slot = &impl->destination_slot},
                 false, diagnostic);
         return scxml_expr_evaluate_external(
             &impl->expression, source_root, is_active, active_user, system_values,
@@ -713,12 +713,15 @@ static scxml_expr_status assign_apply(
                 return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                                      "QuickJS data binding is unavailable");
             if (impl->source_kind == SCXML_ASSIGN_SOURCE_QUICKJS_TEXT) {
+                presence->defined = false;
                 status = scxml_quickjs_bind_data(
-                    system_values->datamodel_user,
+                    system_values, source_root,
                     (scxml_expr_string_view){(const char *)impl->literal_bytes,
                                              impl->literal_byte_count},
-                    impl->destination, (unsigned char *)destination_root + impl->destination_offset,
-                    NULL, NULL, false, diagnostic);
+                    (scxml_expr_external_output){
+                        .typed = impl->destination,
+                        .destination = (unsigned char *)destination_root + impl->destination_offset},
+                    false, diagnostic);
                 presence->defined = status == SCXML_EXPR_OK;
                 return status;
             }

@@ -2681,9 +2681,11 @@ static scxml_expr_status apply_quickjs_external_data(
         status = data_resource_failure(invalid);
     } else {
         status = scxml_quickjs_bind_data(
-            session, (scxml_expr_string_view){resource.data != NULL ? resource.data : "",
-                                             resource.size},
-            destination, native, system_values->supplemental, slot, true, diagnostic);
+            system_values, state,
+            (scxml_expr_string_view){resource.data != NULL ? resource.data : "", resource.size},
+            (scxml_expr_external_output){.typed = slot == NULL ? destination : NULL,
+                                         .destination = native, .dynamic_slot = slot},
+            true, diagnostic);
         if (status != SCXML_EXPR_OK) {
             const scxml_resource_status reason =
                 status == SCXML_EXPR_LIMIT_EXCEEDED ? SCXML_RESOURCE_LIMIT_EXCEEDED :

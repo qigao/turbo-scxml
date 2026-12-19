@@ -1241,6 +1241,66 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_false(stats.errored);
     }
 
+    it("admits exact replacements and rejects growth before a binding makes the scope unreadable") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel>"
+            "<data id='doc'><root xmlns=''/></data><data id='obj' expr='({n:1})'/>"
+            "</datamodel><state id='start'><onentry>"
+            "<assign location='obj' expr='({n:2})'/><raise event='next'/></onentry>"
+            "<transition event='next' cond='obj.n === 2' target='assign'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='assign'><onentry><assign location='obj.extra' expr='3'/>"
+            "<raise event='bad'/></onentry>"
+            "<transition event='error.execution' "
+            "cond='obj.n === 2 &amp;&amp; obj.extra === undefined' target='script'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='script'><onentry><script>value = 42; obj.extra = 3;</script>"
+            "<raise event='bad'/></onentry>"
+            "<transition event='error.execution' cond=\"obj.n === 2 &amp;&amp; value === 7 "
+            "&amp;&amp; obj.extra === undefined &amp;&amp; doc.documentElement.nodeName === 'root'\" "
+            "target='pass'/><transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        const quickjs_test_state initial = {7, 0};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        /* Two native fields, two global slots, an XML element and its xmlns, and obj.n. */
+        options.max_properties = 7u;
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle_with_options(source, &options, &initial, &status, NULL, 0u);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("charges previously bound JSON and XML before accepting an inline data value") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel>"
+            "<data id='doc'><root xmlns=''/></data><data id='obj'>{\"n\":7}</data>"
+            "<data id='items'>[1,2]</data><data id='last'>42</data></datamodel>"
+            "<state id='start'><transition event='error.execution' "
+            "cond='items === undefined &amp;&amp; obj.n === 7 &amp;&amp; last === 42' "
+            "target='recover'/><transition event='*' target='fail'/></state>"
+            "<state id='recover'><onentry><assign location='items' expr='[obj.n]'/>"
+            "<raise event='ready'/></onentry>"
+            "<transition event='ready' cond='items[0] === 7' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        const quickjs_test_state initial = {0};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        /* Six variables, two XML nodes and obj.n leave room for one array element. */
+        options.max_properties = 10u;
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle_with_options(source, &options, &initial, &status, NULL, 0u);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
     it("counts unique script variables against the configured bound") {
         static const char duplicate[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
@@ -1625,6 +1685,9 @@ spec("SCXML optional QuickJS sandbox profile") {
             {"<!DOCTYPE books><books/>", true, SCXML_RESOURCE_INVALID_DATA},
             {"<books>&unknown;</books>", true, SCXML_RESOURCE_INVALID_DATA},
             {"<books><a/><b/><c/><d/><e/><f/><g/><h/><i/><j/><k/><l/></books>",
+             true, SCXML_RESOURCE_LIMIT_EXCEEDED},
+            /* Nine nodes fit alone, but two fields and two slots already consume four. */
+            {"<books><a/><b/><c/><d/><e/><f/><g/><h/></books>",
              true, SCXML_RESOURCE_LIMIT_EXCEEDED}};
         const quickjs_test_state initial = {0};
         scxml_quickjs_compile_options_v1 options =
@@ -1652,6 +1715,117 @@ spec("SCXML optional QuickJS sandbox profile") {
             check_equal(diagnostic.stage, SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND);
             check_equal(diagnostic.resource_status, cases[i].expected);
         }
+    }
+
+    it("rejects an external XML snapshot that would displace an existing document") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel>"
+            "<data id='local'><book xmlns='' title='local'/></data>"
+            "<data id='remote' src='memory:xml'/></datamodel><state id='start'>"
+            "<transition event='error.execution' cond=\"remote === undefined &amp;&amp; "
+            "local.documentElement.getAttribute('title') === 'local'\" target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        const quickjs_test_state initial = {0};
+        quickjs_text_probe probe = {.source = "<book title='external'/>",
+            .expected_uri = "memory:xml", .expected_limit = 64u};
+        const scxml_quickjs_session_options_v2 data = {
+            .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+            .struct_size = sizeof(data), .initial_state = &initial,
+            .data_resources = &quickjs_text_adapter, .data_resource_user = &probe,
+            .max_data_resource_bytes = probe.expected_limit, .allow_data_xml_dom = true};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        /* Each document fits individually. Their combined XML exceeds 48 bytes. */
+        options.max_snapshot_bytes = 48u;
+        scxml_data_resource_diagnostic diagnostic = {0};
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_session(source, &options, &data, &status, NULL, 0u, &diagnostic);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(probe.open_count, 1u);
+        check_equal(probe.close_count, 1u);
+        check_equal(diagnostic.resource_status, SCXML_RESOURCE_LIMIT_EXCEEDED);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("isolates late XML grants and script snapshots across two live sessions of one program") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox' binding='late'>"
+            "<state id='idle'><transition event='load' target='loaded'/></state>"
+            "<state id='loaded'><datamodel><data id='doc' src='memory:xml'/>"
+            "<data id='obj' expr='({owner:value})'/>"
+            "<data id='owner' expr='function(){return obj.owner;}'/></datamodel>"
+            "<transition event='error.execution' cond='value === 2 &amp;&amp; doc === undefined'>"
+            "<assign location='marker' expr='1'/></transition>"
+            "<transition event='check' cond=\"owner() === value &amp;&amp; "
+            "((value === 1 &amp;&amp; marker === 0 &amp;&amp; "
+            "doc.documentElement.getAttribute('title') === 'granted') || "
+            "(value === 2 &amp;&amp; marker === 1 &amp;&amp; doc === undefined))\" target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        const scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        const quickjs_test_state initial[] = {{1, 0}, {2, 0}};
+        char response[][32] = {"<book title='granted'/>", "<book title='private'/>"};
+        scxml_program program = {0};
+        scxml_session sessions[2] = {0};
+        cflow_executor executor = {0};
+        quickjs_text_probe providers[2] = {0};
+        const scxml_session_config config = {
+            .program = &program, .executor = &executor, .external_event_capacity = 1u,
+            .internal_event_capacity = 4u, .completion_capacity = 2u, .microstep_limit = 32u,
+            .effect_capacity = 4u, .max_storage_bytes = 64u * 1024u};
+        const scxml_event_metadata metadata = {
+            .abi_version = SCXML_EVENT_METADATA_ABI, .struct_size = sizeof(metadata),
+            .data = {.kind = SCXML_CONTENT_TEXT_UTF8, .bytes = "ok", .byte_count = 2u}};
+        check_equal(scxml_compile_quickjs(
+            &program, source, sizeof(source) - 1u, NULL, &options, NULL), SCXML_OK);
+        check_true(cflow_executor_serial_init(&executor));
+        for (size_t i = 0u; i < 2u; ++i) {
+            providers[i] = (quickjs_text_probe){
+                .source = response[i], .expected_uri = "memory:xml", .expected_limit = 32u};
+            const scxml_quickjs_session_options_v2 data = {
+                .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+                .struct_size = sizeof(data), .initial_state = &initial[i],
+                .data_resources = &quickjs_text_adapter, .data_resource_user = &providers[i],
+                .max_data_resource_bytes = providers[i].expected_limit, .allow_data_xml_dom = i == 0u};
+            check_equal(scxml_session_init_quickjs(&sessions[i], &config, &data),
+                        CFLOW_STATECHART_INSTANCE_OK);
+        }
+        check_true(cflow_executor_wait_idle(&executor));
+        for (size_t i = 0u; i < 2u; ++i) {
+            check_equal(providers[i].open_count, 0u);
+            check_equal(scxml_session_try_send_named_with_metadata(
+                &sessions[i], "load", 4u, &metadata), CFLOW_MAILBOX_OK);
+        }
+        check_true(cflow_executor_wait_idle(&executor));
+        scxml_data_resource_diagnostic diagnostic = {0};
+        check_false(scxml_session_copy_data_resource_diagnostic(&sessions[0], &diagnostic));
+        check_true(scxml_session_copy_data_resource_diagnostic(&sessions[1], &diagnostic));
+        check_equal(diagnostic.resource_status, SCXML_RESOURCE_DENIED);
+        for (size_t i = 0u; i < 2u; ++i) {
+            check_equal(providers[i].open_count, 1u);
+            check_equal(providers[i].close_count, 1u);
+        }
+        /* The provider owns these bytes again. Destroy the denied session first. */
+        memset(response, 0, sizeof(response));
+        for (size_t i = 2u; i > 0u; --i) {
+            scxml_session *session = &sessions[i - 1u];
+            cflow_statechart_instance_stats stats = {0};
+            check_equal(scxml_session_try_send_named_with_metadata(
+                session, "check", 5u, &metadata), CFLOW_MAILBOX_OK);
+            check_true(cflow_executor_wait_idle(&executor));
+            check_true(scxml_session_get_stats(session, &stats));
+            check_true(stats.done);
+            check_false(stats.errored);
+            check_equal(scxml_session_destroy(session), CFLOW_STATECHART_INSTANCE_OK);
+        }
+        cflow_executor_destroy(&executor);
+        scxml_program_destroy(&program);
     }
 
     it("requires separate data authorization and a bounded V2 configuration") {
