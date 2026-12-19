@@ -191,6 +191,18 @@ static scxml_status resolve_foreach(
             build, index_attr, "foreach index", &index, &index_size);
         if (status != SCXML_OK) goto cleanup;
     }
+    if (build->quickjs_profile) {
+        const scxml_scope_slot *item_slot =
+            scxml_scope_find(&build->supplemental_scope, item, item_size, NULL);
+        const scxml_scope_slot *index_slot = index == NULL ? NULL :
+            scxml_scope_find(&build->supplemental_scope, index, index_size, NULL);
+        if ((item_slot != NULL && item_slot->value == scxml_quickjs_dynamic_type()) ||
+            (index_slot != NULL && index_slot->value == scxml_quickjs_dynamic_type())) {
+            status = scxml_analyze_fail(build, SCXML_UNSUPPORTED_FEATURE,
+                scxml_syntax_node_location(node), "Foreach requires typed item and index slots");
+            goto cleanup;
+        }
+    }
     expr_status = scxml_sequence_compile(
         &sequence, array, array_size, build->cmeta_root,
         build->expression_limits.max_path_depth, &diagnostic);
@@ -246,10 +258,49 @@ cleanup:
     return status;
 }
 
+static const cmeta_data_field_desc *find_root_data_field(
+    const cmeta_data_desc *root, const char *name, size_t name_size);
+
+static scxml_status collect_quickjs_data(scxml_build *build, scxml_syntax_node node) {
+    const scxml_syntax_attribute id = scxml_analyze_find_attribute(node, "id");
+    char *name = NULL;
+    size_t size = 0u;
+    scxml_status status = decode_cmeta_attribute_source(build, id, "data id", &name, &size);
+    if (status != SCXML_OK) return status;
+    /* Existing native paths and empty declarations keep their typed contract.
+     * A script-only variable requires an initializer and an unambiguous name. */
+    if (find_root_data_field(build->cmeta_root, name, size) == NULL &&
+        scxml_quickjs_binding_name_valid(name, size) && name[0] != '_' &&
+        (scxml_analyze_find_attribute(node, "expr").impl != NULL ||
+         scxml_analyze_find_attribute(node, "src").impl != NULL ||
+         scxml_syntax_serialized_children(node).size != 0u)) {
+        size_t slot;
+        bool conflict;
+        if (scxml_scope_find(&build->supplemental_scope, name, size, NULL) != NULL)
+            status = scxml_analyze_fail(build, SCXML_INVALID_STRUCTURE,
+                scxml_syntax_node_location(node), "Duplicate QuickJS data binding");
+        else if (build->script_variable_count >= build->quickjs_options.max_script_variables)
+            status = scxml_analyze_fail(build, SCXML_LIMIT_EXCEEDED,
+                scxml_syntax_node_location(node), "QuickJS data variable limit exceeded");
+        else if (!scxml_scope_register(&build->supplemental_scope, name, size,
+                                       scxml_quickjs_dynamic_type(), &slot, &conflict))
+            status = scxml_analyze_fail(build, SCXML_ALLOCATION_FAILED,
+                scxml_syntax_node_location(node), "QuickJS data slot allocation failed");
+        else
+            ++build->script_variable_count;
+    }
+    free(name);
+    return status;
+}
+
 static scxml_status collect_supplemental_node(
     scxml_build *build, scxml_syntax_node node) {
     size_t child_index;
-    if (scxml_analyze_element_kind(node) == SCXML_ELEMENT_FOREACH) {
+    const scxml_element_kind kind = scxml_analyze_element_kind(node);
+    if (kind == SCXML_ELEMENT_DATA)
+        return build->quickjs_profile ? collect_quickjs_data(build, node) : SCXML_OK;
+    if (kind == SCXML_ELEMENT_CONTENT) return SCXML_OK;
+    if (kind == SCXML_ELEMENT_FOREACH) {
         bool execution_error = false;
         const scxml_status status = resolve_foreach(build, node, NULL, &execution_error);
         if (status != SCXML_OK) return status;
@@ -1506,7 +1557,12 @@ static scxml_status emit_data_initializer(
     if (status != SCXML_OK) return status;
     /* Uninitialized declarations and failed data reads both need an
      * ECMAScript undefined binding independent of the native value. */
-    if (build->quickjs_profile && expression.impl == NULL) {
+    const scxml_scope_schema *quickjs_scope =
+        build->quickjs_profile ? &build->supplemental_scope : NULL;
+    const scxml_scope_slot *slot = quickjs_scope != NULL
+        ? scxml_scope_find(quickjs_scope, location_source, location_size, NULL) : NULL;
+    const bool dynamic = slot != NULL && slot->value == scxml_quickjs_dynamic_type();
+    if (build->quickjs_profile && !dynamic && expression.impl == NULL) {
         const cmeta_data_struct_shape *shape = build->cmeta_root->shape;
         const cmeta_data_field_desc *field =
             find_root_data_field(build->cmeta_root, location_source, location_size);
@@ -1528,7 +1584,7 @@ static scxml_status emit_data_initializer(
                 &build->assignments[build->assignment_index],
                 location_source, location_size, resource_source,
                 resource_size, build->cmeta_root, &build->expression_limits,
-                build->quickjs_profile, build->data_bind_max_depth, build->data_bind_max_items,
+                quickjs_scope, build->data_bind_max_depth, build->data_bind_max_items,
                 &diagnostic);
         } else {
             free(location_source);
@@ -1574,11 +1630,18 @@ static scxml_status emit_data_initializer(
                 scxml_syntax_node_location(data),
                 "CMeta inline data content mismatched admission");
         }
+        const bool markup = build->quickjs_profile &&
+            scxml_analyze_inline_kind(data) == SCXML_CONTENT_XML_UTF8;
+        if (markup && !dynamic) {
+            free(location_source);
+            return scxml_analyze_fail(build, SCXML_UNSUPPORTED_FEATURE,
+                scxml_syntax_node_location(data), "DOM data requires a script-only binding");
+        }
         expression_status = scxml_assign_compile_inline_data(
             &build->assignments[build->assignment_index],
             location_source, location_size, literal.data, literal.size,
             build->cmeta_root, &build->expression_limits,
-            build->quickjs_profile, &diagnostic);
+            quickjs_scope, markup, &diagnostic);
     }
     free(location_source);
     free(expression_source);
@@ -1608,13 +1671,13 @@ static scxml_status emit_data_initializer(
             &build->assignments[build->assignment_index],
             &build->data_bindings[build->data_binding_index].offset,
             &build->data_bindings[build->data_binding_index].storage_size)) {
-        if (!scxml_assign_destination_is_read_only_system(
+        if (!scxml_assign_destination_is_non_native(
                 &build->assignments[build->assignment_index]))
             return scxml_analyze_fail(
                 build, SCXML_NATIVE_IR_REJECTED,
                 scxml_syntax_node_location(data),
                 "CMeta data initializer destination range is invalid");
-        build->data_bindings[build->data_binding_index].read_only_system =
+        build->data_bindings[build->data_binding_index].no_native_range =
             true;
     } else if (build->cmeta_root == NULL ||
                build->cmeta_root->storage_type == NULL ||

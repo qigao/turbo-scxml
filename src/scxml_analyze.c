@@ -88,7 +88,7 @@ bool scxml_analyze_attach_event_content(
         if (content->byte_count > SCXML_EVENT_METADATA_CAPACITY ||
             (content->byte_count != 0u && content->bytes == NULL))
             return false;
-        row->data_is_text = content->kind == SCXML_CONTENT_TEXT_UTF8;
+        row->data_kind = content->kind;
         row->data_size = content->byte_count;
         if (row->data_size != 0u) memcpy(row->data, content->bytes, row->data_size);
         row->data[row->data_size] = '\0';
@@ -918,21 +918,19 @@ bool scxml_analyze_cmeta_content_kind_is_scalar(cmeta_data_kind kind) {
            kind == CMETA_DATA_STRING || kind == CMETA_DATA_ENUM;
 }
 
+scxml_content_kind scxml_analyze_inline_kind(scxml_syntax_node content) {
+    for (size_t i = 0u; i < scxml_syntax_node_child_count(content); ++i)
+        if (scxml_syntax_node_type(scxml_syntax_node_child_at(content, i)) != SALTS_XML_TEXT)
+            return SCXML_CONTENT_XML_UTF8;
+    return SCXML_CONTENT_TEXT_UTF8;
+}
+
 scxml_status scxml_analyze_inspect_inline_content(
     scxml_build *build, scxml_syntax_node content,
     scxml_content_kind *out_kind, size_t *out_size) {
-    size_t index;
     xml_status xml_status;
-    bool has_markup = false;
     if (build == NULL || out_kind == NULL || out_size == NULL)
         return SCXML_INVALID_ARGUMENT;
-    for (index = 0u; index < scxml_syntax_node_child_count(content); ++index) {
-        if (scxml_syntax_node_type(scxml_syntax_node_child_at(content, index)) !=
-            SALTS_XML_TEXT) {
-            has_markup = true;
-            break;
-        }
-    }
     xml_status = scxml_syntax_serialize_children(
         content, NULL, 0u, build->limits.max_name_bytes, out_size);
     if (xml_status != SALTS_XML_OK) {
@@ -946,8 +944,7 @@ scxml_status scxml_analyze_inspect_inline_content(
             scxml_syntax_node_location(content),
             "SCXML inline content serialization failed");
     }
-    *out_kind = has_markup ? SCXML_CONTENT_XML_UTF8
-                           : SCXML_CONTENT_TEXT_UTF8;
+    *out_kind = scxml_analyze_inline_kind(content);
     return SCXML_OK;
 }
 
@@ -2486,12 +2483,6 @@ static scxml_status analyze_datamodel(
             return scxml_analyze_fail(build, SCXML_INVALID_STRUCTURE,
                               scxml_syntax_node_location(child),
                               "CMeta data requires a nonempty id and exactly one of expr, src, or inline content");
-        if (build->quickjs_profile && expression.impl == NULL && source.impl == NULL &&
-            content_kind == SCXML_CONTENT_XML_UTF8)
-            return scxml_analyze_fail(
-                build, SCXML_UNSUPPORTED_FEATURE,
-                scxml_syntax_node_location(child),
-                "QuickJS data with XML markup requires DOM support");
         if (expression.impl != NULL && source.impl != NULL)
             return scxml_analyze_fail(
                 build, SCXML_INVALID_STRUCTURE,

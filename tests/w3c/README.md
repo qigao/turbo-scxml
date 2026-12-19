@@ -6,8 +6,8 @@ The inventory follows the upstream 10 March 2015 report: 200 assertions expand
 to 202 test documents because assertion 403 has three starts. Of those
 documents, 168 are mandatory and 34 optional. TurboSCXML records all 168
 mandatory local transformations, 13 BasicHTTP optional transformations, the
-targetless SCXML Event Processor transformation and sixteen ECMAScript
-transformations as PASS. The remaining four optional documents are N/A.
+targetless SCXML Event Processor transformation and twenty ECMAScript
+transformations as PASS. All 202 rows have a local test witness.
 The inventory test checks fixture coverage. The QuickJS-enabled
 `scxml_quickjs_test` runs the script and ECMAScript fixtures with
 `datamodel="quickjs-sandbox"`, mapping data names to typed fields where
@@ -34,8 +34,7 @@ Status meanings are strict:
   implemented or testable TurboSCXML profile. The row states the missing
   assertion rather than silently omitting it.
 - `N/A` is reserved for optional profiles that TurboSCXML does not claim.
-  The current inventory's remaining rows are all ECMAScript-profile behavior;
-  it contains no XPath-specific assertion rows.
+  No current row has this status. The inventory has no XPath-specific rows.
 
 XPath is not a TurboSCXML roadmap gap. The XPath Data Model was marked at risk
 in the [2014 Candidate Recommendation](https://www.w3.org/TR/2014/CR-scxml-20140313/)
@@ -137,12 +136,16 @@ mixed completion-data outcomes.
 | `test448.scxml` | [test448.txml](https://www.w3.org/Voice/2013/scxml-irp/448/test448.txml) | A parent reads child data and a parallel region reads sibling data. |
 | `test449.scxml` | [test449.txml](https://www.w3.org/Voice/2013/scxml-irp/449/test449.txml) | The conditional converts the string to true. |
 | `test451.scxml` | [test451.txml](https://www.w3.org/Voice/2013/scxml-irp/451/test451.txml) | The other region is active when the guard runs. |
+| `test452.scxml` | [test452.txml](https://www.w3.org/Voice/2013/scxml-irp/452/test452.txml) | A constructor replaces the numeric `foo` binding with an object. After assigning `foo.bar`, the next event guard reads its new value. |
+| `test453.scxml` | [test453.txml](https://www.w3.org/Voice/2013/scxml-irp/453/test453.txml) | A function literal initialized in `data` remains callable in a later event guard. |
 | `test456.scxml` | [test456.txml](https://www.w3.org/Voice/2013/scxml-irp/456/test456.txml) | The guard sees the mutation made by the entry script. |
 | `test457.scxml` | [test457.txml](https://www.w3.org/Voice/2013/scxml-irp/457/test457.txml) | A non-array and an invalid item must each abort their block with `error.execution` before a legal loop sums three integers. |
 | `test459.scxml` | [test459.txml](https://www.w3.org/Voice/2013/scxml-irp/459/test459.txml) | Verify every item and zero-based index, then read both final bindings after the loop. |
 | `test460.scxml` | [test460.txml](https://www.w3.org/Voice/2013/scxml-irp/460/test460.txml) | Appending to the typed sequence during each iteration grows the live array to six elements while iteration stops after three. |
+| `test557.scxml` | [test557.txml](https://www.w3.org/Voice/2013/scxml-irp/557/test557.txml) | Read-only DOM queries select titles from inline XML and from an explicitly authorized memory provider serving [test557.txt](https://www.w3.org/Voice/2013/scxml-irp/557/test557.txt). |
 | `test558.scxml` | [test558.txml](https://www.w3.org/Voice/2013/scxml-irp/558/test558.txml) | Inline multiline text and a memory provider serving [test558.txt](https://www.w3.org/Voice/2013/scxml-irp/558/test558.txt) have the same normalized string value. |
 | `test560.scxml` | [test560.txml](https://www.w3.org/Voice/2013/scxml-irp/560/test560.txml) | An internal send exposes a named integer parameter as a property of `_event.data`. |
+| `test561.scxml` | [test561.txml](https://www.w3.org/Voice/2013/scxml-irp/561/test561.txml) | An internal XML send exposes the second book title through `_event.data.getElementsByTagName` and `getAttribute`. |
 | `test562.scxml` | [test562.txml](https://www.w3.org/Voice/2013/scxml-irp/562/test562.txml) | An internal send exposes plain multiline text as a space-normalized string. |
 | `test578.scxml` | [test578.txml](https://www.w3.org/Voice/2013/scxml-irp/578/test578.txml) | An internal send exposes a JSON object with a number and repeated spaces preserved inside a string. |
 | `test569.scxml` | [test569.txml](https://www.w3.org/Voice/2013/scxml-irp/569/test569.txml) | The named processor exposes a nonempty location. |
@@ -695,8 +698,9 @@ no scalar string view.
 
 The selected Event remains current through all eventless microsteps in the
 same run-to-completion cycle. Initial eventless work has no current Event and
-therefore fails evaluation when it reads `_event`. Scalar/text/XML data is
-exposed as a bounded string. `scxml_session_try_send_with_metadata()` additionally
+therefore fails evaluation when it reads `_event`. The CMeta profile exposes
+scalar/text/XML data as a bounded string. QuickJS projects XML as a read-only
+document. `scxml_session_try_send_with_metadata()` additionally
 copies structured CMeta data whose descriptor is exactly the compiled session
 root, allowing typed paths such as `_event.data.order.count`. The copy is owned
 by the session until the next Event is selected or the session is destroyed.

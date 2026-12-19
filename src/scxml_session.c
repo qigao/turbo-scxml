@@ -240,6 +240,22 @@ static cflow_statechart_instance_status retain_supplemental_scope(
     if (!scxml_analyze_checked_multiply(one_view_bytes, 3u, &total_bytes) ||
         total_bytes > max_storage_bytes)
         return CFLOW_STATECHART_INSTANCE_LIMIT_EXCEEDED;
+    if (session->program->quickjs_profile) {
+        /* Each of the three views owns its managed payload. A script also
+         * copies that payload alongside the native root and presence flags. */
+        size_t budget = session->program->quickjs_options.max_snapshot_bytes;
+        if (session->program->script_count != 0u) {
+            const size_t root_bytes = session->program->cmeta_root->storage_type->size;
+            const size_t field_bytes = fields * sizeof(quickjs_cmeta_presence);
+            if (root_bytes > budget || one_view_bytes > budget - root_bytes ||
+                field_bytes > budget - root_bytes - one_view_bytes)
+                budget = 0u;
+            else
+                budget -= root_bytes + one_view_bytes + field_bytes;
+        }
+        const size_t per_view = (max_storage_bytes - total_bytes) / 3u;
+        session->quickjs_dynamic_limit = per_view < budget ? per_view : budget;
+    }
     if (!session_allocate_scope_view(
             schema, &session->supplemental_committed_allocation,
             &session->supplemental_committed) ||
@@ -295,6 +311,7 @@ static cflow_statechart_instance_status retain_data_resource_options(
         if (quickjs->data_resources == NULL)
             return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
         session->quickjs_data_resources = *quickjs->data_resources;
+        session->allow_data_xml_dom = quickjs->allow_data_xml_dom;
         session->data_resource_user = quickjs->data_resource_user;
         session->max_data_resource_bytes = quickjs->max_data_resource_bytes;
         session->has_data_resources = true;
@@ -387,7 +404,7 @@ static bool session_data_range_is_bound(
         size_t binding_end;
         if (binding->assignment >= program->assignment_count)
             return false;
-        if (binding->read_only_system) {
+        if (binding->no_native_range) {
             if (binding->storage_size != 0u) return false;
             continue;
         }
@@ -1150,6 +1167,7 @@ cflow_statechart_instance_status scxml_session_init_quickjs(
         options->abi_version != SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2 ||
         options->struct_size != sizeof(*options) ||
         options->initial_state == NULL ||
+        (options->allow_data_xml_dom && options->data_resources == NULL) ||
         (options->data_resources != NULL &&
          (!scxml_quickjs_text_adapter_valid(options->data_resources) ||
           options->max_data_resource_bytes == 0u ||

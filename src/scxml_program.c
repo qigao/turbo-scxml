@@ -638,7 +638,7 @@ static scxml_status compile_scxml_model(
         quickjs_field_count = shape->field_count;
         for (size_t other = 0u; other < build.data_binding_index; ++other) {
             const scxml_data_binding_descriptor *candidate = &build.data_bindings[other];
-            if (other != index && !candidate->read_only_system &&
+            if (other != index && !candidate->no_native_range &&
                 candidate->offset == binding->offset) {
                 status = scxml_analyze_fail(
                     &build, SCXML_INVALID_STRUCTURE, scxml_syntax_node_location(root),
@@ -843,6 +843,7 @@ static scxml_status compile_scxml_model(
     impl->script_storage = build.script_storage;
     impl->quickjs_profile = build.quickjs_profile;
     impl->quickjs_options = build.quickjs_options;
+    impl->quickjs_xml_limits = build.limits.xml;
     impl->quickjs_options.script_resources = NULL;
     impl->quickjs_options.script_resource_user = NULL;
     for (index = 0u; index < impl->guard_binding_count; ++index) {

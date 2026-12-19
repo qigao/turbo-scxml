@@ -995,7 +995,8 @@ static bool execute_invocation_finalize(
 static scxml_event_envelope_view current_event_envelope(
     const scxml_expr_system_values *values) {
     scxml_content_view data = {
-        .kind = SCXML_CONTENT_TEXT_UTF8,
+        .kind = values->event_data_kind == SCXML_CONTENT_XML_UTF8
+            ? SCXML_CONTENT_XML_UTF8 : SCXML_CONTENT_TEXT_UTF8,
         .bytes = values->event_data.data,
         .byte_count = values->event_data.size};
     if (values->event_data_schema != NULL &&
@@ -1147,7 +1148,7 @@ static void completion_data_discard_payload(
         slot->data_object_live = false;
     }
     slot->data_schema = NULL;
-    slot->data_is_text = false;
+    slot->data_kind = SCXML_CONTENT_INVALID;
     slot->data_size = 0u;
     slot->data[0] = '\0';
 }
@@ -1250,7 +1251,7 @@ void scxml_runtime_clear_current_event_metadata(scxml_session_impl *session) {
     session->system_values.event_origin_type = empty;
     session->system_values.event_invoke_id = empty;
     session->system_values.event_data = empty;
-    session->system_values.event_data_is_text = false;
+    session->system_values.event_data_kind = SCXML_CONTENT_INVALID;
 }
 
 static bool bind_completion_done_data(
@@ -1285,7 +1286,7 @@ static bool bind_completion_done_data(
         }
         session->system_values.event_data =
             (scxml_expr_string_view){slot->data, slot->data_size};
-        session->system_values.event_data_is_text = slot->data_is_text;
+        session->system_values.event_data_kind = slot->data_kind;
     }
     return true;
 }
@@ -1413,7 +1414,7 @@ static bool scxml_runtime_observe_event(
         SCXML_COPY_CURRENT(invoke_id);
         SCXML_COPY_CURRENT(data);
 #undef SCXML_COPY_CURRENT
-        session->system_values.event_data_is_text = row->data_is_text;
+        session->system_values.event_data_kind = row->data_kind;
         row_data_live = row->data_object_live;
         if (!row_data_live) {
             memset(row, 0, sizeof(*row));
@@ -2220,7 +2221,8 @@ static scxml_execute_outcome execute_send(
                 (!scxml_analyze_attach_event_content(
                      session, metadata_row, &metadata.data) ||
                  !decode_inline_event_text(
-                     session, metadata_row->data_is_text, metadata_row->data,
+                     session, metadata_row->data_kind == SCXML_CONTENT_TEXT_UTF8,
+                     metadata_row->data,
                      &metadata_row->data_size))) {
                 scxml_runtime_release_event_metadata(metadata_row);
                 return raise_block_execution_error(
@@ -2645,14 +2647,18 @@ static scxml_expr_status apply_quickjs_external_data(
     scxml_session_impl *session, const char *uri, size_t uri_size,
     const cmeta_data_desc *destination, void *state, scxml_expr_diagnostic *diagnostic) {
     scxml_text_resource resource = {0};
-    size_t offset, size;
-    if (!scxml_assign_destination_range(assignment, &offset, &size))
-        return SCXML_EXPR_INVALID_ARGUMENT;
-    quickjs_cmeta_presence *presence = scxml_quickjs_optional_field(system_values, offset);
-    if (presence == NULL) return SCXML_EXPR_INVALID_ARGUMENT;
-    /* SCXML 5.2 leaves an empty binding on failure, even when the native
-     * snapshot contains a host value or an earlier script assigned it. */
-    presence->defined = false;
+    const size_t *slot = scxml_assign_dynamic_slot(assignment);
+    quickjs_cmeta_presence *presence = NULL;
+    void *native = NULL;
+    if (slot == NULL) {
+        size_t offset, size;
+        if (!scxml_assign_destination_range(assignment, &offset, &size))
+            return SCXML_EXPR_INVALID_ARGUMENT;
+        presence = scxml_quickjs_optional_field(system_values, offset);
+        if (presence == NULL) return SCXML_EXPR_INVALID_ARGUMENT;
+        native = (unsigned char *)state + offset;
+        presence->defined = false;
+    }
     const scxml_resource_status acquired = session->quickjs_data_resources.open(
         session->data_resource_user, uri, uri_size,
         session->max_data_resource_bytes, &resource);
@@ -2677,11 +2683,12 @@ static scxml_expr_status apply_quickjs_external_data(
         status = scxml_quickjs_bind_data(
             session, (scxml_expr_string_view){resource.data != NULL ? resource.data : "",
                                              resource.size},
-            destination, (unsigned char *)state + offset, diagnostic);
+            destination, native, system_values->supplemental, slot, true, diagnostic);
         if (status != SCXML_EXPR_OK) {
             const scxml_resource_status reason =
                 status == SCXML_EXPR_LIMIT_EXCEEDED ? SCXML_RESOURCE_LIMIT_EXCEEDED :
                 status == SCXML_EXPR_ALLOCATION_FAILED ? SCXML_RESOURCE_FAILED :
+                status == SCXML_EXPR_ACCESS_DENIED ? SCXML_RESOURCE_DENIED :
                 SCXML_RESOURCE_INVALID_DATA;
             store_data_resource_diagnostic(
                 session, uri, uri_size, SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND,
@@ -2690,7 +2697,7 @@ static scxml_expr_status apply_quickjs_external_data(
         }
     }
     session->quickjs_data_resources.close(session->data_resource_user, &resource);
-    presence->defined = status == SCXML_EXPR_OK;
+    if (presence != NULL) presence->defined = status == SCXML_EXPR_OK;
     return status;
 }
 
@@ -2774,6 +2781,8 @@ static bool apply_data_initializers(
         }
         if (!trivial_state) state_type->traits->destroy(snapshot);
         if (status != SCXML_EXPR_OK) {
+            const size_t *slot = scxml_assign_dynamic_slot(&block->assignments[index]);
+            if (slot != NULL) cmeta_scope_view_clear_slot(system_values->supplemental, *slot);
             if (context == NULL) {
                 *out_error = "SCXML startup data initializer failed";
                 free(snapshot);
@@ -2993,14 +3002,13 @@ static scxml_execute_outcome materialize_done_data_inline(
             "SCXML inline donedata exceeds its admitted bound";
         return SCXML_EXECUTE_FATAL;
     }
-    operation->slot->data_is_text =
-        operation->descriptor->content.kind == SCXML_CONTENT_TEXT_UTF8;
+    operation->slot->data_kind = operation->descriptor->content.kind;
     operation->slot->data_size = byte_count;
     if (byte_count != 0u)
         memcpy(operation->slot->data, operation->descriptor->content.bytes, byte_count);
     operation->slot->data[byte_count] = '\0';
     if (!decode_inline_event_text(
-            operation->session, operation->slot->data_is_text,
+            operation->session, operation->slot->data_kind == SCXML_CONTENT_TEXT_UTF8,
             operation->slot->data, &operation->slot->data_size))
         return fail_done_data_expression(operation);
     operation->slot->state = SCXML_COMPLETION_DATA_READY;

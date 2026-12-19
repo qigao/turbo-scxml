@@ -31,6 +31,7 @@ typedef struct scxml_assign_program_impl {
     const cmeta_data_desc *destination;
     size_t destination_offset;
     size_t destination_slot;
+    char *member_path;
     size_t max_string_bytes;
     scxml_assign_destination_kind destination_kind;
     scxml_assign_source_kind source_kind;
@@ -224,6 +225,20 @@ scxml_expr_status scxml_assign_compile_with_scope(
     return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
 }
 
+static bool dynamic_member_path(const char *path, size_t size, size_t max_depth) {
+    size_t start = 0u;
+    for (size_t depth = 1u; depth < max_depth; ++depth) {
+        size_t end = start;
+        while (end < size && path[end] != '.') ++end;
+        if (!scxml_quickjs_binding_name_valid(path + start, end - start) ||
+            (end - start == 9u && memcmp(path + start, "__proto__", 9u) == 0))
+            return false;
+        if (end == size) return true;
+        start = end + 1u;
+    }
+    return false;
+}
+
 scxml_expr_status scxml_assign_compile_quickjs_with_scope(
     scxml_assign_program *out,
     const char *location, size_t location_size,
@@ -246,14 +261,33 @@ scxml_expr_status scxml_assign_compile_quickjs_with_scope(
         quickjs_options == NULL)
         return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                              "invalid QuickJS assignment compile arguments");
+    size_t base = location_size;
+    const char *dot = location != NULL ? memchr(location, '.', location_size) : NULL;
+    if (dot != NULL && location_policy == SCXML_ASSIGN_LOCATION_RUNTIME) {
+        const scxml_scope_slot *slot = scxml_scope_find(
+            supplemental, location, (size_t)(dot - location), NULL);
+        if (slot != NULL && slot->value == scxml_quickjs_dynamic_type()) {
+            base = (size_t)(dot - location);
+            if (location_size > limits.max_source_bytes ||
+                !dynamic_member_path(dot + 1, location_size - base - 1u, limits.max_path_depth))
+                return assign_report(diagnostic, SCXML_EXPR_UNKNOWN_LOCATION, 0u,
+                                     "Invalid QuickJS member location");
+        }
+    }
     status = assign_create_program(
-        &impl, location, location_size, root, supplemental, &limits,
-        location_policy, diagnostic);
+        &impl, location, base, root, supplemental, &limits, location_policy, diagnostic);
     if (status != SCXML_EXPR_OK) return status;
     if (expression == NULL) {
         impl->source_kind = SCXML_ASSIGN_SOURCE_UNDEFINED;
         out->impl = impl;
         return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
+    }
+    if (impl->destination == scxml_quickjs_dynamic_type()) {
+        while (expression_size != 0u &&
+               strchr(" \t\r\n", expression[expression_size - 1u]) != NULL)
+            --expression_size;
+        if (expression_size != 0u && expression[expression_size - 1u] == ';')
+            --expression_size;
     }
     quickjs_status = scxml_quickjs_validate_expression(
         quickjs_options, expression, expression_size,
@@ -275,6 +309,17 @@ scxml_expr_status scxml_assign_compile_quickjs_with_scope(
         free(impl);
         return status;
     }
+    if (base < location_size) {
+        impl->member_path = malloc(location_size - base);
+        if (impl->member_path == NULL) {
+            scxml_expr_program_destroy(&impl->expression);
+            free(impl);
+            return assign_report(diagnostic, SCXML_EXPR_ALLOCATION_FAILED, 0u,
+                                 "QuickJS member path allocation failed");
+        }
+        memcpy(impl->member_path, dot + 1, location_size - base - 1u);
+        impl->member_path[location_size - base - 1u] = '\0';
+    }
     impl->source_kind = SCXML_ASSIGN_SOURCE_EXPRESSION;
     out->impl = impl;
     return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
@@ -286,8 +331,9 @@ scxml_expr_status scxml_assign_compile_inline_data(
     const char *bytes, size_t byte_count,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits_or_null,
-    bool quickjs_profile,
+    const scxml_scope_schema *quickjs_scope, bool markup,
     scxml_expr_diagnostic *diagnostic) {
+    const bool quickjs_profile = quickjs_scope != NULL;
     const scxml_expr_limits limits =
         limits_or_null != NULL ? *limits_or_null
                                : scxml_expr_default_limits();
@@ -298,7 +344,7 @@ scxml_expr_status scxml_assign_compile_inline_data(
         return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                              "invalid CMeta literal assignment arguments");
     status = assign_create_program(
-        &impl, location, location_size, root, NULL, &limits,
+        &impl, location, location_size, root, quickjs_scope, &limits,
         SCXML_ASSIGN_LOCATION_STRICT,
         diagnostic);
     if (status != SCXML_EXPR_OK) return status;
@@ -324,7 +370,7 @@ scxml_expr_status scxml_assign_compile_inline_data(
                 diagnostic, SCXML_EXPR_ALLOCATION_FAILED, 0u,
                 "CMeta inline data content allocation failed");
         }
-        if (quickjs_profile) {
+        if (quickjs_profile && !markup) {
             if (scxml_xml_decode_attribute_entities(
                     bytes, byte_count, (char *)impl->literal_bytes, byte_count,
                     &byte_count) != SCXML_XML_DECODE_OK) {
@@ -350,7 +396,7 @@ static scxml_expr_status scxml_assign_compile_external(
     const char *uri, size_t uri_size,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits_or_null,
-    bool quickjs_profile,
+    const scxml_scope_schema *quickjs_scope,
     scxml_expr_diagnostic *diagnostic) {
     const scxml_expr_limits limits =
         limits_or_null != NULL ? *limits_or_null
@@ -366,10 +412,11 @@ static scxml_expr_status scxml_assign_compile_external(
                              limits.max_source_bytes,
                              "CMeta external data URI byte limit exceeded");
     status = assign_create_program(
-        &impl, location, location_size, root, NULL, &limits,
+        &impl, location, location_size, root, quickjs_scope, &limits,
         SCXML_ASSIGN_LOCATION_STRICT, diagnostic);
     if (status != SCXML_EXPR_OK) return status;
-    if (impl->destination_kind != SCXML_ASSIGN_DESTINATION_MUTABLE ||
+    if ((impl->destination_kind != SCXML_ASSIGN_DESTINATION_MUTABLE &&
+         impl->destination != scxml_quickjs_dynamic_type()) ||
         impl->destination == NULL ||
         impl->destination->storage_type == NULL) {
         free(impl);
@@ -379,8 +426,9 @@ static scxml_expr_status scxml_assign_compile_external(
     type = impl->destination->storage_type;
     /* QuickJS publishes a descriptor-owned value. DataBind replaces
      * native storage through the storage type's own operations. */
-    const bool replaceable = quickjs_profile
-        ? quickjs_cmeta_value_lifecycle_supported(impl->destination)
+    const bool replaceable = quickjs_scope != NULL
+        ? (impl->destination == scxml_quickjs_dynamic_type() ||
+           quickjs_cmeta_value_lifecycle_supported(impl->destination))
         : (cmeta_type_require_traits(
                type, CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY) == CMETA_OK ||
            cmeta_type_require_traits(
@@ -639,6 +687,21 @@ static scxml_expr_status assign_apply(
     if (impl->source_kind == SCXML_ASSIGN_SOURCE_EXTERNAL)
         return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                              "CMeta external data requires a resource reader");
+    if (impl->destination == scxml_quickjs_dynamic_type()) {
+        if (!check_destination_binding || system_values == NULL)
+            return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
+                                 "QuickJS data requires a session scope");
+        if (impl->source_kind == SCXML_ASSIGN_SOURCE_QUICKJS_TEXT)
+            return scxml_quickjs_bind_data(
+                system_values->datamodel_user,
+                (scxml_expr_string_view){(const char *)impl->literal_bytes, impl->literal_byte_count},
+                impl->destination, NULL, system_values->supplemental, &impl->destination_slot,
+                false, diagnostic);
+        return scxml_expr_evaluate_external(
+            &impl->expression, source_root, is_active, active_user, system_values,
+            (scxml_expr_external_output){.dynamic_slot = &impl->destination_slot,
+                                         .member_path = impl->member_path}, diagnostic);
+    }
     if (impl->destination_kind == SCXML_ASSIGN_DESTINATION_MUTABLE) {
         /* A projected event object is a different owner even when it has
          * the same native offsets as the live session. */
@@ -655,7 +718,7 @@ static scxml_expr_status assign_apply(
                     (scxml_expr_string_view){(const char *)impl->literal_bytes,
                                              impl->literal_byte_count},
                     impl->destination, (unsigned char *)destination_root + impl->destination_offset,
-                    diagnostic);
+                    NULL, NULL, false, diagnostic);
                 presence->defined = status == SCXML_EXPR_OK;
                 return status;
             }
@@ -789,7 +852,8 @@ bool scxml_assign_external_source(
         out_destination == NULL ||
         impl->source_kind != SCXML_ASSIGN_SOURCE_EXTERNAL ||
         impl->external_uri == NULL || impl->external_uri_size == 0u ||
-        impl->destination_kind != SCXML_ASSIGN_DESTINATION_MUTABLE ||
+        (impl->destination_kind != SCXML_ASSIGN_DESTINATION_MUTABLE &&
+         impl->destination != scxml_quickjs_dynamic_type()) ||
         impl->destination == NULL)
         return false;
     *out_uri = impl->external_uri;
@@ -825,7 +889,7 @@ scxml_expr_status scxml_assign_compile_external_plan(
     const char *uri, size_t uri_size,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits,
-    bool quickjs_profile, size_t max_data_depth, size_t max_data_items,
+    const scxml_scope_schema *quickjs_scope, size_t max_data_depth, size_t max_data_items,
     scxml_expr_diagnostic *diagnostic) {
     scxml_assign_program_impl *impl;
     DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
@@ -836,13 +900,13 @@ scxml_expr_status scxml_assign_compile_external_plan(
     void *workspace = NULL;
     scxml_expr_status status;
 
-    if (!quickjs_profile && (max_data_depth == 0u || max_data_items == 0u))
+    if (quickjs_scope == NULL && (max_data_depth == 0u || max_data_items == 0u))
         return assign_report(
             diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
             "DataBind native plan admission bounds must be positive");
     status = scxml_assign_compile_external(
-        out, location, location_size, uri, uri_size, root, limits, quickjs_profile, diagnostic);
-    if (status != SCXML_EXPR_OK || quickjs_profile) return status;
+        out, location, location_size, uri, uri_size, root, limits, quickjs_scope, diagnostic);
+    if (status != SCXML_EXPR_OK || quickjs_scope != NULL) return status;
     impl = (scxml_assign_program_impl *)out->impl;
     if (impl == NULL || impl->destination == NULL) {
         scxml_assign_program_destroy(out);
@@ -1031,12 +1095,18 @@ scxml_expr_status scxml_assign_apply_external_diagnostic(
     return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
 }
 
-bool scxml_assign_destination_is_read_only_system(
+const size_t *scxml_assign_dynamic_slot(const scxml_assign_program *program) {
+    const scxml_assign_program_impl *impl = program->impl;
+    return impl->destination == scxml_quickjs_dynamic_type() ? &impl->destination_slot : NULL;
+}
+
+bool scxml_assign_destination_is_non_native(
     const scxml_assign_program *program) {
     const scxml_assign_program_impl *impl = program != NULL
         ? (const scxml_assign_program_impl *)program->impl : NULL;
     return impl != NULL &&
-           impl->destination_kind == SCXML_ASSIGN_DESTINATION_READ_ONLY_SYSTEM;
+           (impl->destination_kind == SCXML_ASSIGN_DESTINATION_READ_ONLY_SYSTEM ||
+            impl->destination == scxml_quickjs_dynamic_type());
 }
 
 bool scxml_assign_destination_matches(
@@ -1076,6 +1146,7 @@ void scxml_assign_program_destroy(
     scxml_expr_program_destroy(&impl->expression);
     data_bind_native_plan_free(impl->external_plan);
     free(impl->literal_bytes);
+    free(impl->member_path);
     free(impl->external_uri);
     free(impl);
     program->impl = NULL;

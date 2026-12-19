@@ -184,7 +184,7 @@ typedef struct scxml_data_binding_descriptor {
     size_t storage_size;
     size_t late_initializer;
     size_t optional_field;
-    bool read_only_system;
+    bool no_native_range;
 } scxml_data_binding_descriptor;
 
 typedef struct scxml_branch {
@@ -499,6 +499,7 @@ typedef struct scxml_program_impl {
     uint32_t requirements;
     bool quickjs_profile;
     scxml_quickjs_compile_options_v1 quickjs_options;
+    xml_limits quickjs_xml_limits;
     bool null_value;
 } scxml_program_impl;
 
@@ -615,7 +616,7 @@ typedef struct scxml_completion_data_slot {
     size_t data_size;
     const cmeta_data_desc *data_schema;
     bool data_object_live;
-    bool data_is_text;
+    scxml_content_kind data_kind;
     cmeta_data_field_desc *projection_fields;
     size_t projection_field_capacity;
     char *projection_stable_id;
@@ -638,7 +639,7 @@ typedef struct scxml_external_event_metadata_row {
     size_t data_size;
     const cmeta_data_desc *data_schema;
     bool data_object_live;
-    bool data_is_text;
+    scxml_content_kind data_kind;
     char name[SCXML_EVENT_METADATA_CAPACITY + 1u];
     char send_id[SCXML_EVENT_METADATA_CAPACITY + 1u];
     char origin[SCXML_EVENT_METADATA_CAPACITY + 1u];
@@ -663,6 +664,8 @@ struct scxml_session_impl {
     size_t environment_override_count;
     scxml_data_resource_adapter_v2 raw_data_resources;
     scxml_text_resource_adapter_v1 quickjs_data_resources;
+    bool allow_data_xml_dom;
+    size_t quickjs_dynamic_limit;
     void *data_resource_user;
     size_t max_data_resource_bytes;
     void *data_decode_allocation;

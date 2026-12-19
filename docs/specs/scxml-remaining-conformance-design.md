@@ -68,7 +68,8 @@ scxml_quickjs_session_options_v2 options = {
     .initial_state = &initial,
     .data_resources = &authorized_data,
     .data_resource_user = policy,
-    .max_data_resource_bytes = 4096u
+    .max_data_resource_bytes = 4096u,
+    .allow_data_xml_dom = false
 };
 cflow_statechart_instance_status status =
     scxml_session_init_quickjs(&session, &config, &options);
@@ -78,28 +79,73 @@ Use the session only on `CFLOW_STATECHART_INSTANCE_OK`. The provider returns
 a counted UTF-8 view borrowed until close. The engine checks the byte bound
 before copying, rejects embedded NUL and invalid UTF-8, and accepts an
 initial UTF-8 BOM. Inline input is limited by `max_literal_bytes` before
-XML reference decoding. External text bypasses XML reference decoding.
+XML reference decoding. Plain external text bypasses XML reference decoding.
 The conversion owns one temporary input copy plus its terminator.
 Provider I/O precedes the QuickJS evaluation deadline.
 
 The parser reads JSON without executing the bytes. Only a JSON syntax
 mismatch selects plain text with collapsed XML whitespace. JSON string
 spacing survives. Data beginning with `<` after leading XML whitespace
-is reserved for unsupported DOM input. Inline markup fails compilation.
-At runtime, XML input, invalid data, quota violations and provider failures
+requires a script-owned XML binding. Native fields reject inline markup.
+At runtime, denied XML, invalid data, quota violations and provider failures
 queue `error.execution`. The native destination remains intact, scripts
 see `undefined` and sibling initializers continue.
 `scxml_session_copy_data_resource_diagnostic` reports the last external
 failure at acquisition or native binding with `has_format == false`.
-The profile supports simple named scalar and one-level sequence fields
-subject to conversion, heap, stack and snapshot limits. Tests 446 and 558
-exercise both inline and external sources.
+Tests 446, 557 and 558 exercise inline and external sources.
 
-Migrate callers to V2 and recompile. Leave the data adapter fields zeroed
-for programs without external data. Budget a scope effect ticket for
-declarations without `expr`. To roll back, remove external data, replace
-inline data with explicit typed initializers and rebuild with the matching
-previous SDK.
+External XML requires two independent decisions. The data provider must
+authorize each read, including the final origin after redirects, and the
+host must set `options.allow_data_xml_dom = true` before session creation.
+The flag defaults to false. Setting it without a provider is invalid.
+With a provider but no grant, XML for a script variable reports
+`SCXML_RESOURCE_DENIED`. The provider must restrict all responses in an
+enabled session to XML that the script may inspect. The session copies
+validated XML before closing the lease. Inline markup uses the document
+permission and event XML uses the event permission.
+
+The SCXML and VoiceXML profiles share the private read-only DOM projection.
+The Salts XML parser checks structure and namespaces. DTDs are rejected.
+XML byte, depth and node limits apply, and attributes and other nodes count
+toward the QuickJS property limit. The DOM is rebuilt in each working
+context. Input text enters through string arguments to a fixed factory.
+An XML element named `script` remains data.
+
+Recompile all callers against the extended, unreleased Session V2 layout.
+The exact size check rejects the shorter layout. Zero-initialize options
+and leave data fields zeroed for programs without external resources.
+Budget a scope effect ticket for optional native fields and script slots.
+Before a rollback, replace script-only declarations with supported typed
+initializers, remove external data and DOM access, then rebuild the host
+and library together against the matching previous header.
+
+### Script-owned data
+
+An initialized `<data>` with a new, non-reserved simple ASCII name uses a
+managed slot in the existing session scope. Matching native fields retain
+their CMeta type. For example, `<data id="obj" expr="({n:0})"/>` followed by
+`<assign location="obj.n" expr="1"/>` updates a member. A variable can change
+from a number to an object. Dotted assignments traverse own data members.
+The supported data shapes are ordinary objects with enumerable string keys
+and dense arrays without extra properties. Computed locations and persistent
+prototype or object identity are outside this profile. Use native sequence
+fields for `foreach`.
+
+The working context dies after each evaluation. Retaining a live JS context
+would also retain mutations from failed blocks. Instead, a slot owns a
+bounded snapshot of data properties, validated XML, or a complete function
+literal from the document. Function declarations are supported as a single
+named function in a script. A function can read current globals when called.
+Captured lexical environments, nested function properties, accessors and
+proxies cannot be saved. Only the engine's own data snapshots are decoded
+as objects, with bytecode disabled. Resource text never supplies executable
+source. A new script variable counts against `max_script_variables`.
+The session divides remaining scope storage between committed, staged and
+checkpoint copies. Script snapshots also reserve room for the native root,
+scope and presence flags under `max_snapshot_bytes`. Failed assignments and
+scripts restore the block checkpoint. Failed initializers leave the variable
+undefined. Tests 452 and 453 check constructor/member assignment and calling
+a function across events.
 
 ### Optional CHTTP transport adapter
 
@@ -199,8 +245,9 @@ retained with current names and boundaries:
   Use a distinct processor name and explicit boolean guards for documents
   shared with the previous SDK. The QuickJS regression suite runs the
   [local W3C transformations](../../tests/w3c/README.md) for assertions
-  278, 444, 445, 446, 448, 449, 451, 456, 457, 459, 460, 558, 560, 562, 569 and 578.
-  Tests 560, 562 and 578 use
+  278, 444, 445, 446, 448, 449, 451, 452, 453, 456, 457, 459, 460,
+  557, 558, 560, 561, 562, 569 and 578.
+  Tests 560, 561, 562 and 578 use
   `#_internal` to exercise event conversion independently of transport.
   The standard `ecmascript` profile
   remains outside the admitted datamodels.
@@ -216,7 +263,7 @@ retained with current names and boundaries:
   The session tracks presence separately because a zero sentinel would
   conflate valid values and replacing the host field would break the ABI.
   Native storage keeps its normal ownership and destruction rules.
-  Documents with declarations lacking `expr` use three presence tables
+  Native declarations lacking `expr` use three presence tables
   indexed by root field under `max_storage_bytes`. One additional table
   fits within each script's `max_snapshot_bytes`. Publication and rollback
   share one effect ticket with script variables. Budget for that ticket
@@ -249,16 +296,18 @@ retained with current names and boundaries:
   content the session admits the original byte count before decoding XML
   references in inline text. Host text is already decoded. The session keeps
   a terminated copy through eventless transitions. Each fresh QuickJS
-  context parses the copy as JSON before normalizing whitespace, preserving
+  context detects XML after leading whitespace and parses other text as
+  JSON before normalizing whitespace, preserving
   spaces in keys and string values. Only a JSON syntax error selects the
   space-normalized string interpretation. Heap and stack failures and
   excessive nesting, string bytes, array length or cumulative property
   count fail evaluation. Parsed objects live only in the working context.
   Forwarding retains the text before whitespace normalization.
-  XML markup, typed scalar payloads and CMeta sessions keep their previous
-  representation. To pass literal text such as `[1]`, select a typed string.
-  Before rolling back, remove guards that depend on structured JSON data.
-  Event DOM conversion remains outside this profile.
+  Event and completion envelopes preserve the XML content kind. QuickJS
+  exposes the document through `_event.data` with the same DOM limits.
+  Typed scalar payloads and CMeta sessions retain their native representation.
+  To pass literal text such as `[1]`, select a typed string. Before rolling
+  back, remove guards that depend on structured JSON or XML data.
 - Named internal parameters and completion data can select or reorder
   fields from the root layout. Only the selected fields are visible on
   `_event.data`. The shared bridge checks each field's offset and native

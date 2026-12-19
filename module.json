@@ -72,13 +72,13 @@
           "full-asan"
         ]
       },
-      "sources": {"files": ["src/quickjs_sandbox.c"]},
+      "sources": {"files": ["src/quickjs_sandbox.c", "src/quickjs_dom.c"]},
       "install": {"packageDeps": true},
       "public": {
         "deps": ["salts_quickjs_binding"],
         "defines": {"TURBOSCXML_HAS_QUICKJS": "1"}
       },
-      "private": {"deps": ["salts"], "includeDirs": ["$root/include"]}
+      "private": {"deps": ["salts", "xml_parser"], "includeDirs": ["$root/include"]}
     },
     "turbo_quickjs_cmeta_bridge": {
       "kind": "static",

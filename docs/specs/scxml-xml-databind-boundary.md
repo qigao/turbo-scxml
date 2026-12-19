@@ -15,6 +15,8 @@ flowchart TB
     URI["CMeta external data resource bytes"]
     TEXT["SCXML QuickJS session data adapter"]
     BIND["bounded JSON or normalized plain text"]
+    DOM["authorized XML via Salts XmlParser and read-only DOM"]
+    SLOT["session-owned script variable"]
     FORMAT["explicit DataBind format provider<br/>JSON / YAML / CSV / XML"]
     CSERDE["CSerde token stream"]
     PLAN["precompiled DataBindNativePlan"]
@@ -24,9 +26,11 @@ flowchart TB
     SEM --> PLAN
     URI --> FORMAT --> CSERDE --> PLAN --> CMETA
     TEXT --> BIND --> CMETA
+    BIND --> SLOT
+    TEXT --> DOM --> SLOT
 ```
 
-The two XML paths are intentionally different.
+The host selects the data model at compilation and the data permissions at session creation.
 
 ## Language XML
 
@@ -35,8 +39,8 @@ SCXML, CCXML, and VoiceXML documents are parsed structurally by
 attribute, text, and source-location views and then applies language-specific
 W3C admission rules.
 
-TurboSCXML does not own another XML lexer, parser, DOM, namespace resolver, or
-well-formedness engine.
+Salts XmlParser owns lexical, namespace and well-formedness checks. The private
+QuickJS DOM adapter projects the admitted XML into read-only script objects.
 
 `scxml_ast.c` is not a parser. It copies the already-parsed XmlParser view into
 bounded immutable program-build storage so later compiler phases do not retain
@@ -94,9 +98,11 @@ Every admitted CMeta external initializer owns a compiled DataBindNativePlan.
 Runtime uses the plan for initialization, decoding and clearing. A missing plan
 is an invalid configuration. CMeta Session V5 consumes bounded raw bytes and
 explicit DataBind formats. [SCXML QuickJS Session V2](scxml-remaining-conformance-design.md#quickjs-data-resources)
-uses its own authorized text adapter for `<data src>`. QuickJS parses JSON or
-normalizes plain text and publishes a typed CMeta value with its existing
-snapshot operations. Script acquisition retains its compile-time boundary.
+uses its own authorized text adapter for `<data src>`. JSON and normalized text
+can bind to typed fields or script variables. External XML additionally requires
+`allow_data_xml_dom` and a script variable. SCXML and VoiceXML share a DOM
+projection while retaining separate authorization, allocation and lifetime
+rules. Script acquisition retains its compile-time boundary.
 
 ## Ownership rules
 

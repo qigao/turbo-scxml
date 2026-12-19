@@ -53,6 +53,7 @@ bool scxml_analyze_completion_token(
 bool scxml_analyze_completion_descriptor_matches(
     xml_string_view descriptor, xml_string_view state_name);
 bool scxml_analyze_cmeta_content_kind_is_scalar(cmeta_data_kind kind);
+scxml_content_kind scxml_analyze_inline_kind(scxml_syntax_node content);
 scxml_status scxml_analyze_inspect_inline_content(
     scxml_build *build, scxml_syntax_node content,
     scxml_content_kind *out_kind, size_t *out_size);

@@ -2,6 +2,7 @@
 #define SCXML_EXPR_H
 
 #include <ccxml/ccxml.h>
+#include <scxml/scxml.h>
 #include <cflow/machine.h>
 #include <cmeta/data.h>
 
@@ -21,7 +22,8 @@ typedef enum scxml_expr_status {
     SCXML_EXPR_TYPE_MISMATCH,
     SCXML_EXPR_LIMIT_EXCEEDED,
     SCXML_EXPR_ALLOCATION_FAILED,
-    SCXML_EXPR_EVALUATION_ERROR
+    SCXML_EXPR_EVALUATION_ERROR,
+    SCXML_EXPR_ACCESS_DENIED
 } scxml_expr_status;
 
 typedef struct scxml_expr_limits {
@@ -91,7 +93,7 @@ typedef struct scxml_expr_system_values {
     scxml_expr_string_view event_invoke_id;
     scxml_expr_string_view event_data;
     /** Only untyped text participates in JSON detection and space normalization. */
-    bool event_data_is_text;
+    scxml_content_kind event_data_kind;
     scxml_expr_string_view ccxml_connection_id;
     scxml_expr_string_view ccxml_conference_id;
     scxml_expr_string_view ccxml_dialog_id;
@@ -160,6 +162,8 @@ typedef struct scxml_expr_external_output {
     const cmeta_data_desc *typed;
     void *destination;
     struct quickjs_cmeta_presence *presence;
+    const size_t *dynamic_slot;
+    const char *member_path;
 } scxml_expr_external_output;
 
 typedef scxml_expr_status (*scxml_expr_external_evaluate_fn)(

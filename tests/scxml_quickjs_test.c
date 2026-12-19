@@ -1183,6 +1183,64 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_false(stats.errored);
     }
 
+    it("commits nested data and functions together and rolls back an aborted block") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel>"
+            "<data id='obj' expr='({nested:{count:1}})'/>"
+            "<data id='inc' expr='function(x){return x + value;}'/>"
+            "</datamodel><state id='start'><onentry>"
+            "<assign location='obj.nested.count' expr='inc(1)'/>"
+            "<script>obj.nested.count += 2;</script><raise event='ready'/></onentry>"
+            "<transition event='ready' cond='obj.nested.count === 5' target='change'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='change'><onentry>"
+            "<assign location='obj.nested.count' expr='99'/>"
+            "<script>obj.nested.count = 42; value = 100; throw Error();</script></onentry>"
+            "<transition event='error.execution' "
+            "cond='obj.nested.count === 5 &amp;&amp; inc(1) === 3' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){2, 0}, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("leaves dynamic data intact when values cannot be safely snapshotted") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='obj' expr='({n:7})'/>"
+            "</datamodel><state id='start'><onentry>"
+            "<assign location='obj' expr='({get n(){return 42;}})'/></onentry>"
+            "<transition event='error.execution' cond='obj.n === 7' target='hidden'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='hidden'><onentry>"
+            "<assign location='obj' expr='Object.defineProperty({}, &quot;n&quot;, {value:1})'/>"
+            "</onentry><transition event='error.execution' cond='obj.n === 7' target='closure'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='closure'><onentry>"
+            "<assign location='obj' expr='(x => function(){return x;})(1)'/></onentry>"
+            "<transition event='error.execution' cond='obj.n === 7' target='limit'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='limit'><onentry><assign location='obj.n' expr='[1,2,3]'/></onentry>"
+            "<transition event='error.execution' cond='obj.n === 7' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        const quickjs_test_state initial = {0};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        options.max_array_items = 2u;
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle_with_options(source, &options, &initial, &status, NULL, 0u);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
     it("counts unique script variables against the configured bound") {
         static const char duplicate[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
@@ -1454,7 +1512,8 @@ spec("SCXML optional QuickJS sandbox profile") {
         static const char *const runnable[] = {
             "test278.scxml", "test302.scxml", "test303.scxml", "test304.scxml",
             "test444.scxml", "test445.scxml", "test448.scxml", "test449.scxml", "test451.scxml",
-            "test456.scxml", "test560.scxml", "test562.scxml", "test569.scxml",
+            "test452.scxml", "test453.scxml", "test456.scxml",
+            "test560.scxml", "test561.scxml", "test562.scxml", "test569.scxml",
             "test578.scxml"};
         size_t index;
         for (index = 0u;
@@ -1476,10 +1535,15 @@ spec("SCXML optional QuickJS sandbox profile") {
         }
     }
 
-    it("binds both inline and authorized external data in W3C 446 and 558") {
-        static const struct { const char *document, *uri, *response; } fixtures[] = {
-            {"test446.scxml", "memory:test446.txt", "[1,2,3]"},
-            {"test558.scxml", "memory:test558.txt", "this  is\na string"}};
+    it("binds both inline and authorized external data in W3C 446, 557 and 558") {
+        static const struct {
+            const char *document, *uri, *response;
+            bool xml;
+        } fixtures[] = {
+            {"test446.scxml", "memory:test446.txt", "[1,2,3]", false},
+            {"test557.scxml", "memory:test557.txt",
+             "<books xmlns=\"\"><book title=\"title1\"/><book title=\"title2\"/></books>", true},
+            {"test558.scxml", "memory:test558.txt", "this  is\na string", false}};
         for (size_t i = 0u; i < sizeof(fixtures) / sizeof(fixtures[0]); ++i) {
             quickjs_data_state initial = {0};
             cflow_statechart_instance_status status;
@@ -1492,7 +1556,8 @@ spec("SCXML optional QuickJS sandbox profile") {
                 .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
                 .struct_size = sizeof(data), .initial_state = &initial,
                 .data_resources = &quickjs_text_adapter, .data_resource_user = &probe,
-                .max_data_resource_bytes = strlen(probe.source)};
+                .max_data_resource_bytes = strlen(probe.source),
+                .allow_data_xml_dom = fixtures[i].xml};
             const scxml_quickjs_compile_options_v1 options =
                 scxml_quickjs_default_compile_options(&quickjs_data_state_data);
             info("W3C fixture %s", fixtures[i].document);
@@ -1513,6 +1578,82 @@ spec("SCXML optional QuickJS sandbox profile") {
         }
     }
 
+    it("keeps inline and event XML separate and read-only through eventless steps") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel>"
+            "<data id='doc'><book xmlns='' title='local'/></data></datamodel>"
+            "<state id='start'><onentry><send event='read' target='#_internal'>"
+            "<content><book xmlns='' title='event'><script>value = 1;</script></book></content>"
+            "</send></onentry><transition event='read' target='check'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='check'><onentry><script>"
+            "try { _event.data.documentElement.setAttribute('title', 'changed'); }"
+            "catch (e) { if (e.code === DOMException.NO_MODIFICATION_ALLOWED_ERR) marker = 1; }"
+            "</script></onentry>"
+            "<transition cond=\"marker === 1 &amp;&amp; value === 0 &amp;&amp; "
+            "doc.documentElement.getAttribute('title') === 'local' &amp;&amp; "
+            "_event.data.documentElement.getAttribute('title') === 'event' &amp;&amp; "
+            "_event.data.getElementsByTagName('script')[0].firstChild.data === 'value = 1;'\" "
+            "target='pass'/><transition target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){0}, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("keeps external XML undefined without a grant or after XML validation fails") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='doc' src='memory:xml'/>"
+            "<data id='local'><book xmlns='' title='A &amp; B'/></data></datamodel>"
+            "<state id='start'><transition event='error.execution' "
+            "cond=\"doc === undefined &amp;&amp; "
+            "local.documentElement.getAttribute('title') === 'A &amp; B'\" target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        static const struct {
+            const char *response;
+            bool grant;
+            scxml_resource_status expected;
+        } cases[] = {
+            {"\xef\xbb\xbf \r\n<book/>", false, SCXML_RESOURCE_DENIED},
+            {"<books><book/></wrong>", true, SCXML_RESOURCE_INVALID_DATA},
+            {"<!DOCTYPE books><books/>", true, SCXML_RESOURCE_INVALID_DATA},
+            {"<books>&unknown;</books>", true, SCXML_RESOURCE_INVALID_DATA},
+            {"<books><a/><b/><c/><d/><e/><f/><g/><h/><i/><j/><k/><l/></books>",
+             true, SCXML_RESOURCE_LIMIT_EXCEEDED}};
+        const quickjs_test_state initial = {0};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        options.max_properties = 12u;
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            info("XML binding case %zu", i);
+            quickjs_text_probe probe = {.source = cases[i].response,
+                .expected_uri = "memory:xml", .expected_limit = 128u};
+            const scxml_quickjs_session_options_v2 data = {
+                .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+                .struct_size = sizeof(data), .initial_state = &initial,
+                .data_resources = &quickjs_text_adapter, .data_resource_user = &probe,
+                .max_data_resource_bytes = probe.expected_limit,
+                .allow_data_xml_dom = cases[i].grant};
+            scxml_data_resource_diagnostic diagnostic = {0};
+            cflow_statechart_instance_status status;
+            const cflow_statechart_instance_stats stats =
+                quickjs_run_session(source, &options, &data, &status, NULL, 0u, &diagnostic);
+            check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+            check_equal(probe.open_count, 1u);
+            check_equal(probe.close_count, 1u);
+            check_true(stats.done);
+            check_false(stats.errored);
+            check_equal(diagnostic.stage, SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND);
+            check_equal(diagnostic.resource_status, cases[i].expected);
+        }
+    }
+
     it("requires separate data authorization and a bounded V2 configuration") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
@@ -1524,7 +1665,7 @@ spec("SCXML optional QuickJS sandbox profile") {
             scxml_quickjs_default_compile_options(&quickjs_test_data);
         options.script_resources = &quickjs_text_adapter;
         options.script_resource_user = &script;
-        for (size_t i = 0u; i < 6u; ++i) {
+        for (size_t i = 0u; i < 8u; ++i) {
             scxml_text_resource_adapter_v1 adapter = quickjs_text_adapter;
             scxml_quickjs_session_options_v2 data = {
                 .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
@@ -1538,6 +1679,14 @@ spec("SCXML optional QuickJS sandbox profile") {
             if (i == 3u) data.max_data_resource_bytes = 0u;
             if (i == 4u) data.max_data_resource_bytes = SIZE_MAX;
             if (i == 5u) adapter.close = NULL;
+            if (i == 6u) {
+                data.data_resources = NULL;
+                data.max_data_resource_bytes = 0u;
+                data.data_resource_user = NULL;
+                data.allow_data_xml_dom = true;
+            }
+            if (i == 7u)
+                data.struct_size = offsetof(scxml_quickjs_session_options_v2, allow_data_xml_dom);
             quickjs_run_session(source, &options, &data, &status, NULL, 0u, NULL);
             check_equal(status, CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
             check_equal(script.open_count, 0u);

@@ -264,11 +264,16 @@ typedef struct scxml_text_resource_adapter_v1 {
 /**
  * Versioned limits for the opt-in `datamodel="quickjs-sandbox"` profile.
  * No QuickJS ABI type crosses this boundary. Every size/time limit is a
- * positive hard bound. The CMeta schema remains the session state authority.
+ * positive hard bound. The CMeta schema owns the native fields.
  * Signed and unsigned integers must stay within ECMAScript's exact safe
  * integer range. Bool, integer, float, string, enum, struct, and one-level
  * sequence values are admitted; unsupported or nested generic shapes fail
  * compilation instead of failing during session execution.
+ * Initialized data with a new simple name uses a session-owned script slot.
+ * Slots support data objects, dotted assignments, complete function literals
+ * and read-only XML documents. They share max_script_variables, the scope
+ * transaction, max_storage_bytes and max_snapshot_bytes. Object identity
+ * and captured lexical environments do not persist between evaluations.
  * A declaration without expr, such as `<data id="value"/>`, binds an existing
  * scalar or sequence root field to JavaScript undefined until a value is
  * assigned. This includes inline and provider data. The session
@@ -317,7 +322,9 @@ typedef struct scxml_quickjs_compile_options_v1 {
  * authorizes QuickJS `<data src>` reads. Supply a positive byte limit with
  * that adapter. Its operations are copied and its user must outlive the
  * session. Acquisition runs synchronously at early or first late binding.
- * Plain text and JSON are data only. XML documents are unsupported.
+ * Returned text never becomes executable source. To expose external XML
+ * to scripts, explicitly authorize read-only DOM access and enforce
+ * origin, redirect and content access policy in the data provider.
  */
 typedef struct scxml_quickjs_session_options_v2 {
     uint32_t abi_version;
@@ -326,6 +333,10 @@ typedef struct scxml_quickjs_session_options_v2 {
     const scxml_text_resource_adapter_v1 *data_resources;
     void *data_resource_user;
     size_t max_data_resource_bytes;
+    /** Default false. Requires data_resources and a script-owned destination.
+     * Denied XML raises error.execution and reports SCXML_RESOURCE_DENIED.
+     * Inline XML and event content use the document and event permissions. */
+    bool allow_data_xml_dom;
 } scxml_quickjs_session_options_v2;
 
 typedef enum scxml_program_requirement {

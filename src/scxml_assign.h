@@ -58,7 +58,7 @@ scxml_expr_status scxml_assign_compile_inline_data(
     const char *bytes, size_t byte_count,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits,
-    bool quickjs_profile,
+    const scxml_scope_schema *quickjs_scope, bool markup,
     scxml_expr_diagnostic *diagnostic);
 
 scxml_expr_status scxml_assign_compile_external_plan(
@@ -67,7 +67,7 @@ scxml_expr_status scxml_assign_compile_external_plan(
     const char *uri, size_t uri_size,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits,
-    bool quickjs_profile, size_t max_data_depth, size_t max_data_items,
+    const scxml_scope_schema *quickjs_scope, size_t max_data_depth, size_t max_data_items,
     scxml_expr_diagnostic *diagnostic);
 
 bool scxml_assign_external_plan_requirements(
@@ -123,7 +123,8 @@ bool scxml_assign_destination_range(
     const scxml_assign_program *program,
     size_t *out_offset, size_t *out_storage_size);
 
-bool scxml_assign_destination_is_read_only_system(
+const size_t *scxml_assign_dynamic_slot(const scxml_assign_program *program);
+bool scxml_assign_destination_is_non_native(
     const scxml_assign_program *program);
 
 void scxml_assign_program_destroy(

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="s0">
+  <datamodel>
+    <data id="foo" expr="0"/>
+  </datamodel>
+  <script>
+    function testobject() {
+      this.bar = 0;}
+  </script>
+  <state id="s0">
+    <onentry>
+      <assign location="foo" expr="new testobject();"/>
+      <assign location="foo.bar" expr="1"/>
+      <raise event="event1"/>
+    </onentry>
+    <transition event="event1" cond="foo.bar == 1" target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

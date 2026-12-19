@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="send">
+  <state id="send">
+    <onentry>
+      <send event="foo" target="#_internal">
+        <content><books xmlns=""><book title="title1"/><book title="title2"/></books></content>
+      </send>
+    </onentry>
+    <transition event="foo"
+                cond="_event.data.getElementsByTagName('book')[1].getAttribute('title') === 'title2'"
+                target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

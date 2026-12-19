@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="s0">
+  <datamodel>
+    <data id="var1">
+      <books xmlns="">
+        <book title="title1"/>
+        <book title="title2"/>
+      </books>
+    </data>
+    <data id="var2" src="memory:test557.txt"/>
+  </datamodel>
+  <state id="s0">
+    <transition cond="var1.getElementsByTagName('book')[0].getAttribute('title') == 'title1'"
+                target="s1"/>
+    <transition target="fail"/>
+  </state>
+  <state id="s1">
+    <transition cond="var2.getElementsByTagName('book')[1].getAttribute('title') == 'title2'"
+                target="pass"/>
+    <transition target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

@@ -82,13 +82,12 @@ CMeta <data src> resource bytes
   -> CMeta-native session state
 
 SCXML QuickJS <data src> authorized UTF-8
-  -> bounded JSON or normalized plain text
-  -> typed CMeta field
+  -> JSON or normalized text -> typed field or script variable
+  -> explicitly authorized XML -> read-only DOM in a script variable
 ```
 
-An XML-formatted external data resource uses the DataBind XML provider; it is
-not reparsed as an SCXML document. TurboSCXML does not maintain a second XML
-parser/DOM or a second native data-binding model.
+Typed XML resources use the DataBind XML provider. The SCXML and VoiceXML
+QuickJS profiles share a read-only DOM projection built with Salts XmlParser.
 
 See [SCXML XML parsing and DataBind boundary](docs/specs/scxml-xml-databind-boundary.md).
 
@@ -251,9 +250,12 @@ The `quickjs` and `full` presets enable the bounded QuickJS-NG profiles. They im
 
 SCXML QuickJS callers must rebuild with `scxml_quickjs_session_options_v2`.
 For `<data src>`, supply a session data adapter and byte limit separately
-from the compile-time script adapter. The
+from the compile-time script adapter. The new trailing V2 field
+`allow_data_xml_dom` defaults to false. Enable it only for a provider that
+authorizes the caller to read the returned XML. The
 [migration example and error handling](docs/specs/scxml-remaining-conformance-design.md#quickjs-data-resources)
-cover authorization, early and late binding, JSON and normalized UTF-8 text.
+cover authorization, binding time, read-only DOM access, script-owned
+objects and functions, JSON and normalized UTF-8 text.
 
 CCXML imports the current CMeta state and `event$` into a fresh context for each
 evaluation. Conditions use JavaScript truth conversion; dynamic destinations

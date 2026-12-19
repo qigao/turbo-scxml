@@ -1,6 +1,7 @@
 #include "scxml_quickjs.h"
 #include "scxml_analyze.h"
 #include "scxml_program.h"
+#include <cmeta/core_data.h>
 
 #include <math.h>
 #include <stdint.h>
@@ -9,6 +10,8 @@
 #include <string.h>
 
 #if TURBOSCXML_HAS_QUICKJS
+#include "quickjs_dom.h"
+#include "scxml_xml_decode.h"
 #include <core/vstr.h>
 #include <quickjs.h>
 #endif
@@ -286,6 +289,12 @@ scxml_quickjs_status scxml_quickjs_validate_expression(
 #endif
 }
 
+/* A translation-unit-local descriptor separates script snapshots from
+ * normal tstr fields. Scope ownership uses the SDK's binary-safe traits. */
+const cmeta_data_desc *scxml_quickjs_dynamic_type(void) {
+    return CMETA_TSTR_DATA_REF;
+}
+
 static bool quickjs_identifier_start(unsigned char value) {
     return (value >= (unsigned char)'A' && value <= (unsigned char)'Z') ||
            (value >= (unsigned char)'a' && value <= (unsigned char)'z') ||
@@ -472,16 +481,20 @@ scxml_quickjs_status scxml_quickjs_collect_script_variables(
             ++offset;
             continue;
         }
-        if (brace_depth == 0u && source_size - offset >= 3u &&
+        const bool named_function = brace_depth == 0u &&
+            source_size - offset > 8u && memcmp(source + offset, "function", 8u) == 0 &&
+            quickjs_skip_space(source, source_size, offset + 8u) > offset + 8u &&
+            offset == quickjs_skip_space(source, source_size, 0u);
+        if (named_function || (brace_depth == 0u && source_size - offset >= 3u &&
             memcmp(source + offset, "var", 3u) == 0 &&
             (offset == 0u ||
              !quickjs_identifier_continue((unsigned char)source[offset - 1u])) &&
             (offset + 3u == source_size ||
-             !quickjs_identifier_continue((unsigned char)source[offset + 3u]))) {
+             !quickjs_identifier_continue((unsigned char)source[offset + 3u])))) {
             const cmeta_data_desc *value_data;
             const cmeta_data_desc *root_data;
             size_t name_start = quickjs_skip_space(
-                source, source_size, offset + 3u);
+                source, source_size, offset + (named_function ? 8u : 3u));
             size_t name_end;
             size_t slot = SIZE_MAX;
             bool conflict = false;
@@ -508,11 +521,16 @@ scxml_quickjs_status scxml_quickjs_collect_script_variables(
                 root, source + name_start, name_end - name_start);
             if (root_data == NULL) {
                 const scxml_scope_slot *existing;
-                value_data = quickjs_infer_variable_data(
-                    root, source, source_size, name_end);
+                value_data = named_function ? scxml_quickjs_dynamic_type()
+                    : quickjs_infer_variable_data(root, source, source_size, name_end);
                 existing = scxml_scope_find(
                     scope, source + name_start,
                     name_end - name_start, NULL);
+                if (existing != NULL && named_function) {
+                    quickjs_diagnostic(diagnostic, diagnostic_capacity,
+                                       "QuickJS function conflicts with a declared variable");
+                    return SCXML_QUICKJS_INVALID_ARGUMENT;
+                }
                 if (existing == NULL &&
                     *variable_count >= max_variables) {
                     quickjs_diagnostic(
@@ -549,6 +567,10 @@ scxml_quickjs_status scxml_quickjs_collect_script_variables(
 #if TURBOSCXML_HAS_QUICKJS
 typedef struct quickjs_conversion {
     JSContext *context;
+    scxml_quickjs_runtime *runtime;
+    const xml_limits *xml;
+    JSValue dom_factory;
+    JSClassID object_class;
     const scxml_quickjs_compile_options_v1 *limits;
     const cmeta_data_desc *root;
     size_t properties;
@@ -566,21 +588,72 @@ static bool quickjs_property_budget(
 static bool quickjs_conversion_init(
     quickjs_conversion *conversion,
     scxml_quickjs_runtime *runtime,
-    const scxml_quickjs_compile_options_v1 *options,
-    const cmeta_data_desc *root) {
+    const scxml_program_impl *program) {
     quickjs_cmeta_limits limits;
-    if (conversion == NULL || runtime == NULL ||
-        options == NULL || root == NULL ||
-        runtime->core.context == NULL)
+    if (conversion == NULL || runtime == NULL || program == NULL ||
+        program->cmeta_root == NULL || runtime->core.context == NULL)
         return false;
     memset(conversion, 0, sizeof(*conversion));
+    conversion->runtime = runtime;
+    conversion->xml = &program->quickjs_xml_limits;
+    conversion->dom_factory = JS_UNDEFINED;
     conversion->context = (JSContext *)runtime->core.context;
-    conversion->limits = options;
-    conversion->root = root;
-    limits = quickjs_cmeta_limits_from_scxml(options);
+    conversion->limits = &program->quickjs_options;
+    conversion->root = program->cmeta_root;
+    limits = quickjs_cmeta_limits_from_scxml(conversion->limits);
     return quickjs_cmeta_bridge_init(
         &conversion->bridge, &runtime->core,
-        root, &limits);
+        conversion->root, &limits);
+}
+
+static bool quickjs_xml_characters(const char *text, size_t size) {
+    if (!vstr_utf8_valid(vstr_from_buf(text, size))) return false;
+    for (size_t i = 0u; i < size; ++i) {
+        const unsigned char ch = (unsigned char)text[i];
+        if (ch < 0x20u && ch != '\t' && ch != '\r' && ch != '\n') return false;
+        if (ch == 0xefu && size - i >= 3u && (unsigned char)text[i + 1u] == 0xbfu &&
+            (unsigned char)text[i + 2u] >= 0xbeu) return false;
+    }
+    return true;
+}
+
+static bool quickjs_dom_decode(
+    xml_string_view text, char *out, size_t capacity, size_t *size) {
+    return scxml_xml_decode_attribute_entities(
+               text.data, text.size, out, capacity, size) == SCXML_XML_DECODE_OK &&
+           quickjs_xml_characters(out, *size);
+}
+
+static const quickjs_dom_ops scxml_dom_ops = {malloc, realloc, free, quickjs_dom_decode};
+
+static JSValue quickjs_xml_document(quickjs_conversion *conversion,
+                                    scxml_expr_string_view text, scxml_expr_status *error) {
+    const xml_limits *limits = conversion->xml;
+    if (text.size > limits->max_input_bytes ||
+        text.size > conversion->limits->max_snapshot_bytes) {
+        if (error != NULL) *error = SCXML_EXPR_LIMIT_EXCEEDED;
+        return JS_EXCEPTION;
+    }
+    if (text.data == NULL || !quickjs_xml_characters(text.data, text.size)) return JS_EXCEPTION;
+    quickjs_dom_document doc = {0};
+    size_t remaining = conversion->limits->max_properties - conversion->properties;
+    if (remaining > limits->max_nodes) remaining = limits->max_nodes;
+    JSValue result = JS_EXCEPTION;
+    const xml_status status = quickjs_dom_parse(
+        &doc, text.data, text.size, limits, remaining, &scxml_dom_ops);
+    if (status == SALTS_XML_OK) {
+        conversion->properties += doc.count;
+        if (JS_IsUndefined(conversion->dom_factory))
+            conversion->dom_factory = quickjs_dom_factory(conversion->context);
+        if (!JS_IsException(conversion->dom_factory))
+            result = quickjs_dom_build(&conversion->runtime->core, &doc,
+                                       conversion->dom_factory, NULL, 0u);
+    } else if (error != NULL) {
+        if (status == SALTS_XML_LIMIT_EXCEEDED) *error = SCXML_EXPR_LIMIT_EXCEEDED;
+        if (status == SALTS_XML_ALLOCATION_FAILED) *error = SCXML_EXPR_ALLOCATION_FAILED;
+    }
+    quickjs_dom_destroy(&doc, &scxml_dom_ops);
+    return result;
 }
 
 static void quickjs_conversion_to_bridge(
@@ -681,6 +754,68 @@ static JSValue quickjs_scope_property_get(
     return value;
 }
 
+/* Dynamic bindings reuse the managed supplemental scope. The discriminator
+ * is private to this translation unit. No provider can supply serialized
+ * engine objects or executable source through a data resource. */
+enum { DYNAMIC_VALUE = 1, DYNAMIC_FUNCTION, DYNAMIC_XML };
+
+static tstr quickjs_snapshot(const scxml_scope_view *scope, size_t index) {
+    if (scope->bound[index] == 0u) return NULL;
+    return *(const tstr *)(scope->storage + scope->schema->slots[index].offset);
+}
+
+static scxml_expr_status quickjs_save_snapshot(
+    scxml_scope_view *scope, size_t index, size_t budget, char kind,
+    const void *bytes, size_t size) {
+    for (size_t i = 0u; i < scope->schema->slot_count; ++i) {
+        if (i == index || scope->schema->slots[i].value != scxml_quickjs_dynamic_type())
+            continue;
+        tstr current = quickjs_snapshot(scope, i);
+        if (current == NULL) continue;
+        const size_t used = tstr_len(current);
+        if (used > budget) return SCXML_EXPR_LIMIT_EXCEEDED;
+        budget -= used;
+    }
+    if (size >= budget) return SCXML_EXPR_LIMIT_EXCEEDED;
+    tstr copy = tstr_new_len(NULL, size + 1u);
+    if (copy == NULL) return SCXML_EXPR_ALLOCATION_FAILED;
+    copy[0] = kind;
+    memcpy(copy + 1, bytes, size);
+    const bool ok = scxml_scope_view_assign(scope, index, &copy);
+    tstr_free(copy);
+    return ok ? SCXML_EXPR_OK : SCXML_EXPR_ALLOCATION_FAILED;
+}
+
+static scxml_expr_status quickjs_capture_value(
+    quickjs_conversion *conversion, scxml_scope_view *scope, size_t index,
+    size_t budget, JSValueConst value, const char *source, size_t source_size);
+
+static scxml_expr_status quickjs_check_value(
+    quickjs_conversion *conversion, JSValueConst value, size_t depth);
+
+static JSValue quickjs_restore_value(quickjs_conversion *conversion, tstr snapshot) {
+    if (snapshot == NULL) return JS_UNDEFINED;
+    const size_t size = tstr_len(snapshot) - 1u;
+    const char *bytes = snapshot + 1;
+    JSContext *ctx = conversion->context;
+    switch (snapshot[0]) {
+        case DYNAMIC_VALUE: {
+            JSValue value = JS_ReadObject(ctx, (const uint8_t *)bytes, size, JS_READ_OBJ_REFERENCE);
+            if (JS_IsException(value)) return JS_EXCEPTION;
+            /* Import charges all bindings to the same property budget. */
+            if (quickjs_check_value(conversion, value, 1u) == SCXML_EXPR_OK) return value;
+            JS_FreeValue(ctx, value);
+            return JS_EXCEPTION;
+        }
+        case DYNAMIC_FUNCTION:
+            return JS_Eval(ctx, bytes, size, "<scxml-function>", JS_EVAL_TYPE_GLOBAL);
+        case DYNAMIC_XML:
+            return quickjs_xml_document(conversion, (scxml_expr_string_view){bytes, size}, NULL);
+        default:
+            return JS_EXCEPTION;
+    }
+}
+
 static bool quickjs_import_scope(
     quickjs_conversion *conversion, const scxml_scope_view *scope) {
     JSValue global;
@@ -694,6 +829,27 @@ static bool quickjs_import_scope(
         const cmeta_data_desc *descriptor;
         const void *object;
         JSValue value;
+        if (slot->value == scxml_quickjs_dynamic_type()) {
+            JSContext *ctx = conversion->context;
+            if (!quickjs_property_budget(conversion)) {
+                ok = false;
+                break;
+            }
+            const JSAtom atom = JS_NewAtomLen(ctx, slot->name, slot->name_size);
+            if (atom == JS_ATOM_NULL || JS_HasProperty(ctx, global, atom) != 0) {
+                JS_FreeAtom(ctx, atom);
+                ok = false;
+                break;
+            }
+            tstr snapshot = quickjs_snapshot(scope, index);
+            value = quickjs_restore_value(conversion, snapshot);
+            const int flags = snapshot != NULL && snapshot[0] == DYNAMIC_XML
+                ? JS_PROP_ENUMERABLE : JS_PROP_C_W_E;
+            ok = !JS_IsException(value) &&
+                 JS_DefinePropertyValue(ctx, global, atom, value, flags) > 0;
+            JS_FreeAtom(ctx, atom);
+            continue;
+        }
         if (!scxml_scope_view_read(
                 scope, index, &descriptor, &object))
             continue;
@@ -715,7 +871,8 @@ static bool quickjs_import_scope(
 }
 
 static bool quickjs_export_scope(
-    quickjs_conversion *conversion, scxml_scope_view *scope) {
+    quickjs_conversion *conversion, scxml_scope_view *scope,
+    size_t budget, const char *source, size_t source_size) {
     JSValue global;
     size_t index;
     bool ok;
@@ -734,6 +891,14 @@ static bool quickjs_export_scope(
         if (JS_IsException(value)) {
             ok = false;
             break;
+        }
+        if (slot->value == scxml_quickjs_dynamic_type()) {
+            tstr snapshot = quickjs_snapshot(scope, index);
+            if (snapshot == NULL || snapshot[0] != DYNAMIC_XML)
+                ok = quickjs_capture_value(conversion, scope, index, budget, value,
+                                           source, source_size) == SCXML_EXPR_OK;
+            JS_FreeValue(conversion->context, value);
+            continue;
         }
         if (JS_IsUndefined(value)) {
             JS_FreeValue(conversion->context, value);
@@ -814,9 +979,9 @@ static JSValue quickjs_in_state(
     return JS_FALSE;
 }
 
-/* Only visit freshly parsed JSON. It has no getters, cycles or inherited
- * enumerable entries to charge. Each caller enforces its input byte limit. */
-static scxml_expr_status quickjs_check_json(
+/* Inspect data properties without invoking getters. Depth and the cumulative
+ * property budget bound traversal even on a cyclic script result. */
+static scxml_expr_status quickjs_check_value(
     quickjs_conversion *conversion, JSValueConst value, size_t depth) {
     JSContext *context = conversion->context;
     const scxml_quickjs_compile_options_v1 *limits = conversion->limits;
@@ -831,21 +996,68 @@ static scxml_expr_status quickjs_check_json(
         JS_FreeCString(context, text);
         return size <= limits->max_string_bytes ? SCXML_EXPR_OK : SCXML_EXPR_LIMIT_EXCEEDED;
     }
-    if (!JS_IsObject(value)) return SCXML_EXPR_OK;
+    if (!JS_IsObject(value))
+        return JS_IsSymbol(value) || JS_IsBigInt(value) ? SCXML_EXPR_TYPE_MISMATCH : SCXML_EXPR_OK;
+    /* Only ordinary objects and dense arrays can be checked through their
+     * data properties. An engine collection could hide items from quotas. */
+    const bool array = JS_IsArray(value);
+    int64_t length = 0;
+    if (!array) {
+        if (conversion->object_class == 0u) {
+            JSValue ordinary = JS_NewObject(context);
+            if (JS_IsException(ordinary)) return SCXML_EXPR_ALLOCATION_FAILED;
+            conversion->object_class = JS_GetClassID(ordinary);
+            JS_FreeValue(context, ordinary);
+        }
+        if (JS_GetClassID(value) != conversion->object_class) return SCXML_EXPR_TYPE_MISMATCH;
+    } else {
+        if (JS_GetLength(context, value, &length) < 0)
+            return SCXML_EXPR_EVALUATION_ERROR;
+        if (length < 0 || (uint64_t)length > limits->max_array_items)
+            return SCXML_EXPR_LIMIT_EXCEEDED;
+    }
     if (JS_GetOwnPropertyNames(context, &properties, &count, value,
-                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0)
+                               JS_GPN_STRING_MASK | JS_GPN_SYMBOL_MASK | JS_GPN_SET_ENUM) < 0)
         return SCXML_EXPR_EVALUATION_ERROR;
-    if (JS_IsArray(value) && count > limits->max_array_items)
-        status = SCXML_EXPR_LIMIT_EXCEEDED;
+    /* The data serializer would silently omit non-enumerable fields, symbol
+     * keys and extra array members. Reject those shapes before publishing. */
+    if (array && (uint64_t)count != (uint64_t)length + 1u)
+        status = SCXML_EXPR_TYPE_MISMATCH;
     for (uint32_t i = 0u; status == SCXML_EXPR_OK && i < count; ++i) {
         const JSAtom key = properties[i].atom;
+        if (array) {
+            const JSAtom expected = i == length ? JS_NewAtom(context, "length")
+                                                : JS_NewAtomUInt32(context, i);
+            if (expected == JS_ATOM_NULL) {
+                status = SCXML_EXPR_ALLOCATION_FAILED;
+                break;
+            }
+            JS_FreeAtom(context, expected);
+            if (key != expected) {
+                status = SCXML_EXPR_TYPE_MISMATCH;
+                break;
+            }
+            if (i == length) continue;
+        }
+        if (!properties[i].is_enumerable) {
+            status = SCXML_EXPR_TYPE_MISMATCH;
+            break;
+        }
         if (!quickjs_property_budget(conversion)) {
             status = SCXML_EXPR_LIMIT_EXCEEDED;
             break;
         }
-        if (!JS_IsArray(value)) {
+        if (!array) {
             size_t size;
-            const char *name = JS_AtomToCStringLen(context, &size, key);
+            JSValue field = JS_AtomToValue(context, key);
+            if (!JS_IsString(field)) {
+                status = JS_IsException(field) ? SCXML_EXPR_ALLOCATION_FAILED
+                                               : SCXML_EXPR_TYPE_MISMATCH;
+                JS_FreeValue(context, field);
+                break;
+            }
+            const char *name = JS_ToCStringLen(context, &size, field);
+            JS_FreeValue(context, field);
             if (name == NULL) {
                 status = SCXML_EXPR_EVALUATION_ERROR;
                 break;
@@ -856,12 +1068,123 @@ static scxml_expr_status quickjs_check_json(
                 break;
             }
         }
-        JSValue child = JS_GetProperty(context, value, key);
-        status = JS_IsException(child) ? SCXML_EXPR_EVALUATION_ERROR
-                                       : quickjs_check_json(conversion, child, depth + 1u);
-        JS_FreeValue(context, child);
+        JSPropertyDescriptor property;
+        if (JS_GetOwnProperty(context, &property, value, key) != 1) {
+            status = SCXML_EXPR_EVALUATION_ERROR;
+            break;
+        }
+        status = (property.flags & JS_PROP_GETSET) != 0 ? SCXML_EXPR_TYPE_MISMATCH
+            : quickjs_check_value(conversion, property.value, depth + 1u);
+        JS_FreeValue(context, property.value);
+        JS_FreeValue(context, property.getter);
+        JS_FreeValue(context, property.setter);
     }
     JS_FreePropertyEnum(context, properties, count);
+    return status;
+}
+
+/* Functions may refer to the SCXML global scope. Only a complete function
+ * literal/declaration from the compiled document can become a callable
+ * snapshot. Never promote a returned string or an arbitrary closure. */
+static scxml_expr_status quickjs_capture_function(
+    JSContext *ctx, scxml_scope_view *scope, size_t index, size_t budget,
+    JSValueConst value, const char *source, size_t size) {
+    if (source == NULL || JS_IsProxy(value) || JS_IsAsyncFunction(value))
+        return SCXML_EXPR_TYPE_MISMATCH;
+    JSValue proto = JS_GetFunctionProto(ctx);
+    JSValue method = JS_GetPropertyStr(ctx, proto, "toString");
+    JS_FreeValue(ctx, proto);
+    if (JS_IsException(method)) return SCXML_EXPR_EVALUATION_ERROR;
+    JSValue code = JS_Call(ctx, method, value, 0, NULL);
+    JS_FreeValue(ctx, method);
+    if (JS_IsException(code)) return SCXML_EXPR_EVALUATION_ERROR;
+    size_t length = 0u;
+    const char *literal = JS_ToCStringLen(ctx, &length, code);
+    JS_FreeValue(ctx, code);
+    if (literal == NULL) return SCXML_EXPR_EVALUATION_ERROR;
+    tstr prior = quickjs_snapshot(scope, index);
+    scxml_expr_status status = SCXML_EXPR_TYPE_MISMATCH;
+    const size_t start = quickjs_skip_space(source, size, 0u);
+    while (size > start && strchr(" \t\r\n;", source[size - 1u]) != NULL) --size;
+    if (length <= SIZE_MAX - 3u && prior != NULL && prior[0] == DYNAMIC_FUNCTION &&
+        tstr_len(prior) == length + 3u && memcmp(prior + 2, literal, length) == 0) {
+        status = SCXML_EXPR_OK;
+    } else if (size - start == length && length >= 8u && length <= SIZE_MAX - 3u &&
+               memcmp(literal, "function", 8u) == 0 &&
+               memcmp(source + start, literal, length) == 0) {
+        char *wrapped = malloc(length + 2u);
+        if (wrapped == NULL) status = SCXML_EXPR_ALLOCATION_FAILED;
+        else {
+            wrapped[0] = '(';
+            memcpy(wrapped + 1, source + start, length);
+            wrapped[length + 1u] = ')';
+            status = quickjs_save_snapshot(scope, index, budget, DYNAMIC_FUNCTION,
+                                           wrapped, length + 2u);
+            free(wrapped);
+        }
+    }
+    JS_FreeCString(ctx, literal);
+    return status;
+}
+
+static scxml_expr_status quickjs_capture_value(
+    quickjs_conversion *conversion, scxml_scope_view *scope, size_t index,
+    size_t budget, JSValueConst value, const char *source, size_t source_size) {
+    JSContext *ctx = conversion->context;
+    if (JS_IsFunction(ctx, value))
+        return quickjs_capture_function(ctx, scope, index, budget, value, source, source_size);
+    if (JS_IsUndefined(value)) {
+        const tstr empty = NULL;
+        return scxml_scope_view_assign(scope, index, &empty)
+            ? SCXML_EXPR_OK : SCXML_EXPR_ALLOCATION_FAILED;
+    }
+    scxml_expr_status status = quickjs_check_value(conversion, value, 1u);
+    if (status != SCXML_EXPR_OK) return status;
+    size_t size;
+    uint8_t *bytes = JS_WriteObject(ctx, &size, value, JS_WRITE_OBJ_REFERENCE);
+    if (bytes == NULL) return SCXML_EXPR_EVALUATION_ERROR;
+    status = quickjs_save_snapshot(scope, index, budget, DYNAMIC_VALUE, bytes, size);
+    js_free(ctx, bytes);
+    return status;
+}
+
+/* The path was admitted as a list of identifiers. Only write the destination
+ * in the working context, then publish the entire owning object at once. */
+static scxml_expr_status quickjs_assign_dynamic(
+    quickjs_conversion *conversion, scxml_scope_view *scope, size_t index,
+    const char *path, size_t budget, JSValueConst result,
+    const char *source, size_t source_size) {
+    if (path == NULL)
+        return quickjs_capture_value(conversion, scope, index, budget, result,
+                                     source, source_size);
+    JSContext *ctx = conversion->context;
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue root = quickjs_scope_property_get(conversion, global, &scope->schema->slots[index]);
+    JS_FreeValue(ctx, global);
+    JSValue target = JS_DupValue(ctx, root);
+    scxml_expr_status status = SCXML_EXPR_TYPE_MISMATCH;
+    while (JS_IsObject(target) && !JS_IsProxy(target) && !JS_IsFunction(ctx, target)) {
+        const char *dot = strchr(path, '.');
+        if (dot == NULL) {
+            if (JS_SetPropertyStr(ctx, target, path, JS_DupValue(ctx, result)) > 0)
+                status = quickjs_capture_value(conversion, scope, index, budget,
+                                               root, NULL, 0u);
+            break;
+        }
+        JSAtom key = JS_NewAtomLen(ctx, path, (size_t)(dot - path));
+        if (key == JS_ATOM_NULL) break;
+        JSPropertyDescriptor member;
+        const int found = JS_GetOwnProperty(ctx, &member, target, key);
+        JS_FreeAtom(ctx, key);
+        if (found != 1) break;
+        JS_FreeValue(ctx, member.getter);
+        JS_FreeValue(ctx, member.setter);
+        JS_FreeValue(ctx, target);
+        target = member.value;
+        path = dot + 1;
+    }
+    JS_FreeValue(ctx, target);
+    JS_FreeValue(ctx, root);
     return status;
 }
 
@@ -874,7 +1197,7 @@ static JSValue quickjs_text_value(
     /* Preserve whitespace inside JSON strings. */
     JSValue data = JS_ParseJSON(context, text.data, text.size, source_name);
     if (!JS_IsException(data)) {
-        const scxml_expr_status status = quickjs_check_json(conversion, data, 1u);
+        const scxml_expr_status status = quickjs_check_value(conversion, data, 1u);
         if (status == SCXML_EXPR_OK) return data;
         if (error != NULL) *error = status;
         JS_FreeValue(context, data);
@@ -904,6 +1227,9 @@ static JSValue quickjs_event_text(
     char normalized[SCXML_EVENT_METADATA_CAPACITY + 1u];
     if (text.data == NULL || text.size > SCXML_EVENT_METADATA_CAPACITY)
         return JS_EXCEPTION;
+    const size_t start = quickjs_skip_space(text.data, text.size, 0u);
+    if (start < text.size && text.data[start] == '<')
+        return quickjs_xml_document(conversion, text, NULL);
     return quickjs_text_value(conversion, text, normalized, "<scxml-event>", NULL);
 }
 
@@ -957,7 +1283,9 @@ static bool quickjs_install_system_values(
             data = quickjs_import_value(
                 conversion, values->event_data_schema,
                 values->event_data_object, 1u);
-        } else if (values->event_data_is_text) {
+        } else if (values->event_data_kind == SCXML_CONTENT_XML_UTF8) {
+            data = quickjs_xml_document(conversion, values->event_data, NULL);
+        } else if (values->event_data_kind == SCXML_CONTENT_TEXT_UTF8) {
             data = quickjs_event_text(conversion, values->event_data);
         } else {
             data = quickjs_system_string(context, values->event_data);
@@ -1020,6 +1348,17 @@ cleanup:
     if (!JS_IsUndefined(processor)) JS_FreeValue(context, processor);
     if (!JS_IsUndefined(in_function)) JS_FreeValue(context, in_function);
     JS_FreeValue(context, global);
+    return ok;
+}
+
+static bool quickjs_import_environment(
+    quickjs_conversion *conversion, const void *state, const scxml_scope_view *scope,
+    const scxml_expr_system_values *values, quickjs_active_context *active) {
+    const bool ok = quickjs_import_root(conversion, conversion->root, state) &&
+        quickjs_import_scope(conversion, scope) &&
+        quickjs_install_system_values(conversion, values, active);
+    JS_FreeValue(conversion->context, conversion->dom_factory);
+    conversion->dom_factory = JS_UNDEFINED;
     return ok;
 }
 
@@ -1141,17 +1480,23 @@ static bool quickjs_convert_scalar_result(
 
 scxml_expr_status scxml_quickjs_bind_data(
     scxml_session_impl *session, scxml_expr_string_view text,
-    const cmeta_data_desc *type, void *destination, scxml_expr_diagnostic *diagnostic) {
+    const cmeta_data_desc *type, void *destination, scxml_scope_view *scope,
+    const size_t *dynamic_slot, bool external, scxml_expr_diagnostic *diagnostic) {
 #if !TURBOSCXML_HAS_QUICKJS
     (void)session;
     (void)text;
     (void)type;
     (void)destination;
+    (void)scope;
+    (void)dynamic_slot;
+    (void)external;
     (void)diagnostic;
     return SCXML_EXPR_EVALUATION_ERROR;
 #else
     if (session == NULL || session->quickjs_runtime == NULL || type == NULL ||
-        destination == NULL || text.data == NULL || text.size == SIZE_MAX)
+        (dynamic_slot == NULL ? destination == NULL :
+            !scxml_scope_view_valid(scope) || *dynamic_slot >= scope->schema->slot_count) ||
+        text.data == NULL || text.size == SIZE_MAX)
         return quickjs_expression_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT,
                                          "Invalid QuickJS data binding");
     if (memchr(text.data, '\0', text.size) != NULL ||
@@ -1170,10 +1515,16 @@ scxml_expr_status scxml_quickjs_bind_data(
                                          "QuickJS data allocation failed");
     memcpy(bytes, text.data, text.size);
     bytes[text.size] = '\0';
-    if (bytes[strspn(bytes, " \r\n\t")] == '<') {
+    const bool xml = bytes[strspn(bytes, " \r\n\t")] == '<';
+    if (xml && dynamic_slot == NULL) {
         free(bytes);
         return quickjs_expression_report(diagnostic, SCXML_EXPR_EVALUATION_ERROR,
-                                         "QuickJS XML data requires DOM support");
+                                         "QuickJS XML requires a script-owned data variable");
+    }
+    if (xml && external && !session->allow_data_xml_dom) {
+        free(bytes);
+        return quickjs_expression_report(diagnostic, SCXML_EXPR_ACCESS_DENIED,
+                                         "QuickJS external XML access denied");
     }
     scxml_quickjs_runtime *runtime = session->quickjs_runtime;
     const scxml_quickjs_compile_options_v1 *options = &session->program->quickjs_options;
@@ -1184,18 +1535,28 @@ scxml_expr_status scxml_quickjs_bind_data(
     scxml_expr_status status = SCXML_EXPR_EVALUATION_ERROR;
     const char *message = "QuickJS data context creation failed";
     if (quickjs_context_recreate(runtime, NULL, 0u) != SCXML_QUICKJS_OK ||
-        !quickjs_conversion_init(&conversion, runtime, options, session->program->cmeta_root))
+        !quickjs_conversion_init(&conversion, runtime, session->program))
         goto cleanup;
     owns_deadline = quickjs_deadline_begin(runtime, options->max_eval_milliseconds);
-    result = quickjs_text_value(
-        &conversion, (scxml_expr_string_view){bytes, text.size}, bytes, "<scxml-data>", &status);
+    const scxml_expr_string_view input = {bytes, text.size};
+    result = xml ? quickjs_xml_document(&conversion, input, &status)
+                 : quickjs_text_value(&conversion, input, bytes, "<scxml-data>", &status);
+    JS_FreeValue(conversion.context, conversion.dom_factory);
     if (JS_IsException(result)) {
         message = "QuickJS data parsing failed or exceeded conversion limits";
         goto cleanup;
     }
     /* Validation and native export are separate traversals of the same value. */
     conversion.properties = 0u;
-    status = quickjs_stage_field(&conversion, type, result, &staged);
+    if (dynamic_slot != NULL) {
+        status = xml
+            ? quickjs_save_snapshot(scope, *dynamic_slot, session->quickjs_dynamic_limit,
+                                    DYNAMIC_XML, bytes, text.size)
+            : quickjs_capture_value(&conversion, scope, *dynamic_slot,
+                                    session->quickjs_dynamic_limit, result, NULL, 0u);
+    } else {
+        status = quickjs_stage_field(&conversion, type, result, &staged);
+    }
     if (status != SCXML_EXPR_OK) {
         message = "QuickJS data is incompatible or exceeds conversion limits";
         goto cleanup;
@@ -1205,7 +1566,7 @@ scxml_expr_status scxml_quickjs_bind_data(
         message = "QuickJS data transaction deadline exceeded";
         goto cleanup;
     }
-    quickjs_cmeta_state_publish(destination, &staged);
+    if (staged.live) quickjs_cmeta_state_publish(destination, &staged);
 cleanup:
     quickjs_cmeta_state_scratch_destroy(&staged);
     free(bytes);
@@ -1260,7 +1621,9 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     scxml_expr_status expression_status = SCXML_EXPR_EVALUATION_ERROR;
     if (source == NULL || source_size == 0u || root_object == NULL ||
         is_active == NULL || system_values == NULL ||
-        (output.typed != NULL
+        (output.dynamic_slot != NULL
+            ? condition || output.scalar != NULL || output.typed != NULL || output.presence != NULL
+            : output.typed != NULL
             ? condition || output.destination == NULL || output.scalar != NULL
             : output.scalar == NULL || output.presence != NULL) ||
         session == NULL || program == NULL || runtime == NULL ||
@@ -1298,10 +1661,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
 #endif
         goto cleanup;
     }
-    if (!quickjs_conversion_init(
-            &conversion, runtime,
-            &program->quickjs_options,
-            program->cmeta_root)) {
+    if (!quickjs_conversion_init(&conversion, runtime, program)) {
         quickjs_diagnostic(
             quickjs_diagnostic_text,
             sizeof(quickjs_diagnostic_text),
@@ -1312,12 +1672,8 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     owns_deadline = quickjs_deadline_begin(
         runtime, program->quickjs_options.max_eval_milliseconds);
     conversion.bridge.root_fields = system_values->quickjs_fields;
-    if (!quickjs_import_root(
-            &conversion, program->cmeta_root, root_object) ||
-        !quickjs_import_scope(
-            &conversion, system_values->supplemental) ||
-        !quickjs_install_system_values(
-            &conversion, system_values, &active)) {
+    if (!quickjs_import_environment(
+            &conversion, root_object, system_values->supplemental, system_values, &active)) {
         quickjs_diagnostic(
             quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
             "QuickJS expression environment import failed");
@@ -1346,6 +1702,16 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
         }
         *output.scalar = (scxml_expr_value){
             .kind = SCXML_EXPR_VALUE_BOOL, .data.boolean = truth != 0};
+    } else if (output.dynamic_slot != NULL) {
+        conversion.properties = 0u;
+        expression_status = quickjs_assign_dynamic(
+            &conversion, system_values->supplemental, *output.dynamic_slot,
+            output.member_path, session->quickjs_dynamic_limit, result, source, source_size);
+        if (expression_status != SCXML_EXPR_OK) {
+            quickjs_diagnostic(quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
+                               "QuickJS data assignment failed or exceeded conversion limits");
+            goto cleanup;
+        }
     } else if (output.typed != NULL && !clears_field) {
         /* Undefined has no native representation. A typed replacement is
          * staged separately so a getter or conversion cannot destroy it. */
@@ -1481,10 +1847,7 @@ bool scxml_quickjs_execute_script(
             *out_error = "QuickJS working context initialization failed";
             goto cleanup;
         }
-        if (!quickjs_conversion_init(
-                &conversion, runtime,
-                &program->quickjs_options,
-                program->cmeta_root)) {
+        if (!quickjs_conversion_init(&conversion, runtime, program)) {
             *out_error =
                 "QuickJS CMeta bridge initialization failed";
             goto cleanup;
@@ -1541,11 +1904,8 @@ bool scxml_quickjs_execute_script(
                 goto cleanup;
             }
         }
-        if (!quickjs_import_root(
-                &conversion, program->cmeta_root, state) ||
-            !quickjs_import_scope(&conversion, supplemental) ||
-            !quickjs_install_system_values(
-                &conversion, system_values, &active)) {
+        if (!quickjs_import_environment(
+                &conversion, state, supplemental, system_values, &active)) {
             *out_error = "QuickJS CMeta import failed";
             goto cleanup;
         }
@@ -1571,7 +1931,8 @@ bool scxml_quickjs_execute_script(
         conversion.properties = 0u;
         if (!quickjs_export_root(
                 &conversion, program->cmeta_root, state_scratch.value) ||
-            !quickjs_export_scope(&conversion, &scope_scratch)) {
+            !quickjs_export_scope(&conversion, &scope_scratch,
+                session->quickjs_dynamic_limit, script->source, script->source_size)) {
             *out_error = "QuickJS CMeta export failed";
             goto cleanup;
         }

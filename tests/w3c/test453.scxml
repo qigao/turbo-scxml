@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="s0">
+  <datamodel>
+    <data id="var1" expr="function(invar) {return invar + 1;}"/>
+  </datamodel>
+  <state id="s0">
+    <onentry><raise event="event1"/></onentry>
+    <transition event="event1" cond="var1(2) == 3" target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>
