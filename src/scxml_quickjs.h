@@ -42,7 +42,7 @@ scxml_quickjs_status scxml_quickjs_validate_expression(
     char *diagnostic, size_t diagnostic_capacity);
 scxml_expr_status scxml_quickjs_evaluate_expression(
     const char *source, size_t source_size,
-    scxml_expr_value_kind expected_kind,
+    scxml_expr_value_kind expected_kind, bool condition,
     const void *root_object,
     scxml_expr_is_active_fn is_active, void *active_user,
     const scxml_expr_system_values *system_values,

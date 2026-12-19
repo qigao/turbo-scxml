@@ -579,7 +579,10 @@ static cflow_statechart_instance_status retain_ioprocessors(
             row->location_size > SCXML_EVENT_METADATA_CAPACITY)
             return CFLOW_STATECHART_INSTANCE_LIMIT_EXCEEDED;
         name = (xml_string_view){row->name, row->name_size};
-        if (!scxml_analyze_is_xml_ncname(name) ||
+        /* The ECMAScript processor array already owns its length property. */
+        if ((impl->program->quickjs_profile && ioprocessor_bytes_equal(
+                row->name, row->name_size, "length", sizeof("length") - 1u)) ||
+            !scxml_analyze_is_xml_ncname(name) ||
             memchr(row->type, '\0', row->type_size) != NULL ||
             memchr(row->location, '\0', row->location_size) != NULL ||
             ioprocessor_bytes_equal(

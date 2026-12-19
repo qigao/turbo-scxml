@@ -2915,7 +2915,7 @@ static scxml_expr_status expr_evaluate_condition(
         scxml_expr_value external = {0};
         status = impl->external_evaluate(
             impl->external_source, impl->external_source_size,
-            SCXML_EXPR_VALUE_BOOL, root_object, is_active, active_user,
+            SCXML_EXPR_VALUE_BOOL, true, root_object, is_active, active_user,
             system_values, &external, diagnostic);
         if (status != SCXML_EXPR_OK) return status;
         if (external.kind != SCXML_EXPR_VALUE_BOOL)
@@ -2979,7 +2979,7 @@ static scxml_expr_status expr_evaluate_public_value(
         if (impl != NULL && impl->external)
             return impl->external_evaluate(
                 impl->external_source, impl->external_source_size,
-                (scxml_expr_value_kind)impl->result_kind,
+                (scxml_expr_value_kind)impl->result_kind, false,
                 root_object, is_active, active_user, system_values,
                 out_value, diagnostic);
     }

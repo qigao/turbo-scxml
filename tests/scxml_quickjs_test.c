@@ -791,6 +791,30 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_false(stats.errored);
     }
 
+    it("uses ECMAScript truthiness in guards and executable conditions") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><state id='start'><onentry>"
+            "<if cond='0'><assign location='value' expr='-1'/>"
+            "<elseif cond='[]'/><assign location='value' expr='1'/></if></onentry>"
+            "<transition cond='undefined' target='fail'/>"
+            "<transition cond='NaN' target='fail'/>"
+            "<transition cond='null' target='fail'/>"
+            "<transition cond='&quot;&quot;' target='fail'/>"
+            "<transition cond='value' target='second'/>"
+            "<transition target='fail'/></state>"
+            "<state id='second'><transition cond='value === 1 &amp;&amp; &quot;false&quot;' "
+            "target='pass'/><transition target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status =
+            CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
+        const cflow_statechart_instance_stats stats = quickjs_run_to_idle(
+            source, (quickjs_test_state){0}, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
     it("evaluates ECMAScript data and guards with read-only SCXML system values") {
         static const scxml_ioprocessor_descriptor basic_http = {
             .name = "basichttp",
@@ -817,10 +841,12 @@ spec("SCXML optional QuickJS sandbox profile") {
             "&amp;&amp; typeof _sessionid === &quot;string&quot; "
             "&amp;&amp; _sessionid.length &gt; 0 "
             "&amp;&amp; typeof _event === &quot;undefined&quot; "
+            "&amp;&amp; Array.isArray(_ioprocessors) "
             "&amp;&amp; _ioprocessors.scxml.location.indexOf(&quot;#_scxml_&quot;) === 0 "
             "&amp;&amp; _ioprocessors.basichttp.location === "
             "&quot;http://127.0.0.1:43123/scxml/session-a&quot; "
-            "&amp;&amp; In(&quot;start&quot;)' target='pass'/>"
+            "&amp;&amp; In(&quot;start&quot;) &amp;&amp; !In(&quot;fail&quot;) "
+            "&amp;&amp; !In(&quot;absent&quot;)' target='pass'/>"
             "<transition target='fail'/></state>"
             "<final id='pass'/><state id='fail'/></scxml>";
         cflow_statechart_instance_status init_status =
@@ -836,6 +862,21 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
         check_true(stats.done);
         check_false(stats.errored);
+    }
+
+    it("rejects a processor name colliding with the ECMAScript array length") {
+        const scxml_ioprocessor_descriptor processor = {
+            .name = "length", .name_size = 6u, .type = "urn:test", .type_size = 8u,
+            .location = "here", .location_size = 4u};
+        const scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        const quickjs_test_state initial = {0};
+        cflow_statechart_instance_status status = CFLOW_STATECHART_INSTANCE_OK;
+        quickjs_run_to_idle_with_options(
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><final id='done'/></scxml>",
+            &options, &initial, &status, &processor, 1u);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
     }
 
     it("isolates successful script globals between working contexts") {

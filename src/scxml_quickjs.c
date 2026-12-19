@@ -780,7 +780,7 @@ static JSValue quickjs_in_state(
         }
     }
     JS_FreeCString(context, wanted);
-    return JS_ThrowReferenceError(context, "In() state id is unknown");
+    return JS_FALSE;
 }
 
 static bool quickjs_install_system_values(
@@ -849,7 +849,7 @@ static bool quickjs_install_system_values(
         event = JS_UNDEFINED;
         if (defined < 0) goto cleanup;
     }
-    processors = JS_NewObject(context);
+    processors = JS_NewArray(context);
     if (JS_IsException(processors) ||
         (values->ioprocessor_count != 0u &&
          values->ioprocessors == NULL))
@@ -978,7 +978,7 @@ static bool quickjs_convert_scalar_result(
 
 scxml_expr_status scxml_quickjs_evaluate_expression(
     const char *source, size_t source_size,
-    scxml_expr_value_kind expected_kind,
+    scxml_expr_value_kind expected_kind, bool condition,
     const void *root_object,
     scxml_expr_is_active_fn is_active, void *active_user,
     const scxml_expr_system_values *system_values,
@@ -988,6 +988,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     (void)source;
     (void)source_size;
     (void)expected_kind;
+    (void)condition;
     (void)root_object;
     (void)is_active;
     (void)active_user;
@@ -1092,7 +1093,17 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
             ? SCXML_EXPR_LIMIT_EXCEEDED : SCXML_EXPR_EVALUATION_ERROR;
         goto cleanup;
     }
-    if (!quickjs_convert_scalar_result(
+    /* Only a condition uses ECMAScript ToBoolean. A typed bool assignment
+     * still requires an actual boolean from the expression. */
+    if (condition) {
+        const int truth = JS_ToBool((JSContext *)runtime->core.context, result);
+        if (truth < 0) {
+            expression_status = SCXML_EXPR_EVALUATION_ERROR;
+            goto cleanup;
+        }
+        *out_value = (scxml_expr_value){
+            .kind = SCXML_EXPR_VALUE_BOOL, .data.boolean = truth != 0};
+    } else if (!quickjs_convert_scalar_result(
             runtime, result, expected_kind, out_value)) {
         quickjs_diagnostic(
             quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),

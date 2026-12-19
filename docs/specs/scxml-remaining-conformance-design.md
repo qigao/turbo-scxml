@@ -169,6 +169,16 @@ retained with current names and boundaries:
 - no `quickjs-libc`, `std`, `os`, module loader, `fetch`, socket, filesystem,
   environment, process, thread, clock, random, or dynamic code by default;
 - read-only `_name`, `_sessionid`, `_event`, `_ioprocessors`, and `In()`;
+- [SCXML Appendix B.2](https://www.w3.org/TR/scxml/#ecma-datamodel) effective
+  booleans for transition and executable conditions. The evaluator distinguishes
+  conditions from typed destinations so assigning to a CMeta boolean still
+  requires an exact boolean. `In(id)` returns false for inactive and unknown
+  string IDs. `_ioprocessors` is an array with named processor properties.
+  Its reserved `length` property cannot serve as a QuickJS processor name.
+  Use a distinct processor name and explicit boolean guards for documents
+  shared with the previous SDK. The QuickJS regression tests exercise these
+  behaviors separately from the W3C corpus. The standard `ecmascript` profile
+  remains outside the admitted datamodels.
 - scripts run synchronously; Promise/async work is rejected;
 - schema-backed state and the staged supplemental scope are imported into a
   fresh working context and exported transactionally;

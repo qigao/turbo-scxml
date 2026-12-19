@@ -152,7 +152,7 @@ typedef bool (*scxml_expr_is_active_fn)(
 
 typedef scxml_expr_status (*scxml_expr_external_evaluate_fn)(
     const char *source, size_t source_size,
-    scxml_expr_value_kind expected_kind,
+    scxml_expr_value_kind expected_kind, bool condition,
     const void *root_object,
     scxml_expr_is_active_fn is_active, void *active_user,
     const scxml_expr_system_values *system_values,
