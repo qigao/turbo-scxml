@@ -178,11 +178,30 @@ retained with current names and boundaries:
   Use a distinct processor name and explicit boolean guards for documents
   shared with the previous SDK. The QuickJS regression suite runs the
   [local W3C transformations](../../tests/w3c/README.md) for assertions
-  278, 444, 448, 449, 451, 456, 457, 459, 460, 560, 562, 569 and 578.
+  278, 444, 445, 448, 449, 451, 456, 457, 459, 460, 560, 562, 569 and 578.
   Tests 560, 562 and 578 use
   `#_internal` to exercise event conversion independently of transport.
   The standard `ecmascript` profile
   remains outside the admitted datamodels.
+- [SCXML §B.2.1](https://www.w3.org/TR/scxml/#ecma-datamodel) assigns
+  `undefined` to an empty declaration. In `quickjs-sandbox`, use a single
+  `<data id="value"/>` for an existing scalar or one-level sequence root
+  field with a simple, non-reserved ASCII identifier. The global exists
+  even before late initialization and hides any native initial value.
+  Late initialization runs once on first entry. Scripts and `assign` can
+  set a typed value or clear it with `undefined`. A typed event payload or
+  `foreach` source cannot represent an undefined value and raises
+  `error.execution`. Guard the read or provide an explicit expression.
+  The session tracks presence separately because a zero sentinel would
+  conflate valid values and replacing the host field would break the ABI.
+  Native storage keeps its normal ownership and destruction rules.
+  Only documents using empty declarations pay for three presence tables
+  indexed by root field under `max_storage_bytes`. One additional table
+  fits within each script's `max_snapshot_bytes`. Publication and rollback
+  share one effect ticket with script variables. Budget for that ticket
+  alongside late binding and other effects. Older SDKs reject these empty
+  declarations. Before rollback, supply initializers and remove reliance
+  on `undefined`.
 - A QuickJS `<data id="values" expr="[1, 2, 3]"/>` can initialize an
   owning sequence field. An `<assign location="values" expr="values.concat([4])"/>`
   exports into a separate, zero-initialized value under the existing item,

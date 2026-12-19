@@ -86,6 +86,7 @@ static scxml_status compile_scxml_model(
     size_t descriptor_extra_multiplier = 0u;
     size_t event_capacity = 0u;
     size_t supplemental_capacity = 0u;
+    size_t quickjs_field_count = 0u;
     char *name_cursor;
     bool needs_execution_error = false;
 
@@ -628,6 +629,24 @@ static scxml_status compile_scxml_model(
                             "effect descriptor emission mismatched admission");
         goto cleanup;
     }
+    /* One optional root field has one binding time, even when declarations
+     * are split across states. Initialized-only programs keep their rules. */
+    for (index = 0u; index < build.data_binding_index; ++index) {
+        const scxml_data_binding_descriptor *binding = &build.data_bindings[index];
+        if (binding->optional_field == SIZE_MAX) continue;
+        const cmeta_data_struct_shape *shape = build.cmeta_root->shape;
+        quickjs_field_count = shape->field_count;
+        for (size_t other = 0u; other < build.data_binding_index; ++other) {
+            const scxml_data_binding_descriptor *candidate = &build.data_bindings[other];
+            if (other != index && !candidate->read_only_system &&
+                candidate->offset == binding->offset) {
+                status = scxml_analyze_fail(
+                    &build, SCXML_INVALID_STRUCTURE, scxml_syntax_node_location(root),
+                    "Empty QuickJS data must be the only declaration of its root field");
+                goto cleanup;
+            }
+        }
+    }
     if (!scxml_analyze_checked_add(name_bytes, document_name.size, &name_bytes)) {
         status = scxml_analyze_fail(&build, SCXML_LIMIT_EXCEEDED,
                             scxml_syntax_node_location(root),
@@ -791,6 +810,7 @@ static scxml_status compile_scxml_model(
     impl->assignment_count = build.assignment_index;
     impl->data_bindings = build.data_bindings;
     impl->data_binding_count = build.data_binding_index;
+    impl->quickjs_field_count = quickjs_field_count;
     impl->data_initializer_count = counts.late_initializer_rows != 0u
         ? 0u : counts.data_initializer_rows;
     impl->top_level_data_initializer_first =

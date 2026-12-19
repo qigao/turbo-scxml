@@ -6,8 +6,8 @@ The inventory follows the upstream 10 March 2015 report: 200 assertions expand
 to 202 test documents because assertion 403 has three starts. Of those
 documents, 168 are mandatory and 34 optional. TurboSCXML records all 168
 mandatory local transformations, 13 BasicHTTP optional transformations, the
-targetless SCXML Event Processor transformation and thirteen ECMAScript
-transformations as PASS. The remaining seven optional documents are N/A.
+targetless SCXML Event Processor transformation and fourteen ECMAScript
+transformations as PASS. The remaining six optional documents are N/A.
 The inventory test checks fixture coverage. The QuickJS-enabled
 `scxml_quickjs_test` runs the script and ECMAScript fixtures with
 `datamodel="quickjs-sandbox"`, mapping data names to typed fields where
@@ -132,6 +132,7 @@ mixed completion-data outcomes.
 | `test488.scxml` | [test488.txml](https://www.w3.org/Voice/2013/scxml-irp/488/test488.txml) | A failed param expression queues `error.execution` before completion and leaves that completion Event's `_event.data` empty. |
 | `test278.scxml` | [test278.txml](https://www.w3.org/Voice/2013/scxml-irp/278/test278.txml) | A state reads data declared in a sibling before that sibling is entered. |
 | `test444.scxml` | [test444.txml](https://www.w3.org/Voice/2013/scxml-irp/444/test444.txml) | A guard increments the initialized variable by name and checks the result. |
+| `test445.scxml` | [test445.txml](https://www.w3.org/Voice/2013/scxml-irp/445/test445.txml) | The declared global property exists and its value is strictly `undefined`. |
 | `test448.scxml` | [test448.txml](https://www.w3.org/Voice/2013/scxml-irp/448/test448.txml) | A parent reads child data and a parallel region reads sibling data. |
 | `test449.scxml` | [test449.txml](https://www.w3.org/Voice/2013/scxml-irp/449/test449.txml) | The conditional converts the string to true. |
 | `test451.scxml` | [test451.txml](https://www.w3.org/Voice/2013/scxml-irp/451/test451.txml) | The other region is active when the guard runs. |

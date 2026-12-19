@@ -900,6 +900,174 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_false(stats.errored);
     }
 
+    it("rejects missing, nested or multiply declared empty QuickJS fields") {
+        static const struct {
+            const char *declarations;
+            const cmeta_data_desc *root;
+        } cases[] = {
+            {"<data id='missing'/>", &quickjs_test_data},
+            {"<data id='_event'/>", &quickjs_test_data},
+            {"<data id='nested'/>", &quickjs_nested_data},
+            {"<data id='nested.value'/>", &quickjs_nested_data},
+            {"<data id='value'/><data id='value' expr='2'/>", &quickjs_test_data},
+            {"<data id='value' expr='2'/><data id='value'/>", &quickjs_test_data}};
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            char source[256];
+            const int size = snprintf(
+                source, sizeof(source),
+                "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+                "datamodel='quickjs-sandbox'><datamodel>%s</datamodel>"
+                "<state id='start'/></scxml>", cases[i].declarations);
+            scxml_quickjs_compile_options_v1 options =
+                scxml_quickjs_default_compile_options(cases[i].root);
+            scxml_diagnostic diagnostic = {0};
+            scxml_program program = {0};
+            check_true(size > 0 && (size_t)size < sizeof(source));
+            check_equal(scxml_compile_quickjs(
+                &program, source, (size_t)size, NULL, &options, &diagnostic),
+                SCXML_INVALID_STRUCTURE);
+            check_null(program.impl);
+        }
+    }
+
+    it("charges undefined binding metadata against the script snapshot limit") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='value'/></datamodel>"
+            "<state id='start'><onentry><script>value = 42;</script></onentry>"
+            "<transition event='error.execution' cond='value === undefined' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        options.max_snapshot_bytes = sizeof(quickjs_test_state);
+        const quickjs_test_state initial = {7, 0};
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle_with_options(source, &options, &initial, &status, NULL, 0u);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("distinguishes undefined from a host value, zero and later script assignments") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='value'/>"
+            "<data id='marker' expr='value === undefined ? 10 : 99'/></datamodel>"
+            "<state id='start'><onentry><script>if(value !== undefined) throw 1;</script>"
+            "<assign location='value' expr='0'/>"
+            "<script>if(value !== 0) throw 2; value = undefined;</script>"
+            "<assign location='value' expr='value === undefined ? marker + 1 : -1'/>"
+            "</onentry><transition cond='value === 11' target='clear'/>"
+            "<transition target='fail'/></state>"
+            "<state id='clear'><onentry><assign location='value' expr='undefined'/>"
+            "<script>if(value !== undefined) throw 3; value = 42;</script></onentry>"
+            "<transition cond='value === 42' target='pass'/><transition target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){7, 8}, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("initializes late empty data once and preserves assigned values on reentry") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox' binding='late' initial='outside'>"
+            "<state id='outside'><transition cond='value === undefined' target='inside'/>"
+            "<transition target='fail'/></state>"
+            "<state id='inside'><datamodel><data id='value'/></datamodel>"
+            "<onentry><if cond='marker === 0 &amp;&amp; value === undefined'>"
+            "<assign location='value' expr='21'/><assign location='marker' expr='1'/>"
+            "<raise event='again'/><else/><raise event='check'/></if></onentry>"
+            "<transition event='again' target='inside'/>"
+            "<transition event='check' cond='value === 21' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){7, 0}, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("rolls back both directions of an undefined binding change on block failure") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='value'/></datamodel>"
+            "<state id='initial'><onentry><assign location='value' expr='4'/>"
+            "<assign location='marker' expr='1.5'/></onentry>"
+            "<transition event='error.execution' cond='value === undefined' target='set'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='set'><onentry><script>value = 17;</script></onentry>"
+            "<transition target='clear'/></state>"
+            "<state id='clear'><onentry><script>value = undefined;</script>"
+            "<assign location='marker' expr='missing()'/></onentry>"
+            "<transition event='error.execution' cond='value === 17 &amp;&amp; marker === 2' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){7, 2}, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("keeps undefined fields out of typed sends and isolates event assignments") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='value'/></datamodel>"
+            "<state id='start'><onentry>"
+            "<send event='leak' target='#_internal' namelist='value'/></onentry>"
+            "<transition event='error.execution' cond='value === undefined' target='recover'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<state id='recover'><onentry><send event='sample' target='#_internal'>"
+            "<param name='value' expr='value === undefined &amp;&amp; marker === 8 ? 42 : 9'/>"
+            "</send></onentry><transition event='sample' "
+            "cond='_event.data.value === 42 &amp;&amp; value === undefined' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){7, 8}, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("rejects foreach on undefined and publishes assigned array and loop item") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='values'/><data id='value'/>"
+            "</datamodel><state id='start'><onentry>"
+            "<foreach array='values' item='value'><raise event='bad'/></foreach>"
+            "</onentry><transition event='error.execution' cond='values === undefined' "
+            "target='recover'/><transition event='*' target='fail'/></state>"
+            "<state id='recover'><onentry><assign location='values' expr='[1,2,3]'/>"
+            "<foreach array='values' item='value'>"
+            "<assign location='value' expr='value + 1'/></foreach><raise event='ready'/>"
+            "</onentry><transition event='ready' "
+            "cond='value === 4 &amp;&amp; values.length === 3' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        cflow_statechart_instance_status status;
+        quickjs_sequence_state initial = {0};
+        check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+        check_equal(QuickjsIntVec_init(&initial.values, 4u), STL_OK);
+        check_equal(QuickjsIntVec_push(&initial.values, 77), STL_OK);
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle_with_root(source, &quickjs_sequence_state_data, &initial, &status);
+        cmeta_data_trait_destroy(&quickjs_sequence_state_data, &initial);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
     it("rolls back a failed early initializer and continues its siblings") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
@@ -1227,7 +1395,7 @@ spec("SCXML optional QuickJS sandbox profile") {
     it("completes W3C-derived script and ECMAScript assertions in QuickJS") {
         static const char *const runnable[] = {
             "test278.scxml", "test302.scxml", "test303.scxml", "test304.scxml",
-            "test444.scxml", "test448.scxml", "test449.scxml", "test451.scxml",
+            "test444.scxml", "test445.scxml", "test448.scxml", "test449.scxml", "test451.scxml",
             "test456.scxml", "test560.scxml", "test562.scxml", "test569.scxml",
             "test578.scxml"};
         size_t index;
@@ -1585,13 +1753,14 @@ spec("SCXML optional QuickJS sandbox profile") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='quickjs-sandbox'>"
-            "<script>var SessionCounter = "
+            "<datamodel><data id='value'/></datamodel>"
+            "<script>if (value !== undefined) throw 1; var SessionCounter = "
             "(globalThis.SessionCounter || 0) + 1; "
             "value=SessionCounter;</script>"
             "<state id='start'><transition cond='value == 1' target='pass'/>"
             "<transition target='fail'/></state>"
             "<final id='pass'/><state id='fail'/></scxml>";
-        const quickjs_test_state initial = {0};
+        const quickjs_test_state initial = {7, 0};
         scxml_quickjs_compile_options_v1 compile_options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
         const scxml_quickjs_session_options_v1 session_options = {
@@ -1625,6 +1794,16 @@ spec("SCXML optional QuickJS sandbox profile") {
                 .max_storage_bytes = 64u * 1024u};
 
             check_true(cflow_executor_serial_init(&executor));
+            if (iteration == 0u) {
+                config.effect_capacity = 0u;
+                check_equal(scxml_session_init_quickjs(&session, &config, &session_options),
+                            CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
+                config.effect_capacity = 2u;
+                config.max_storage_bytes = 1u;
+                check_equal(scxml_session_init_quickjs(&session, &config, &session_options),
+                            CFLOW_STATECHART_INSTANCE_LIMIT_EXCEEDED);
+                config.max_storage_bytes = 64u * 1024u;
+            }
             check_equal(
                 scxml_session_init_quickjs(
                     &session, &config, &session_options),

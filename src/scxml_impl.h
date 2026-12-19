@@ -183,6 +183,7 @@ typedef struct scxml_data_binding_descriptor {
     size_t offset;
     size_t storage_size;
     size_t late_initializer;
+    size_t optional_field;
     bool read_only_system;
 } scxml_data_binding_descriptor;
 
@@ -464,6 +465,7 @@ typedef struct scxml_program_impl {
     size_t assignment_count;
     scxml_data_binding_descriptor *data_bindings;
     size_t data_binding_count;
+    size_t quickjs_field_count;
     size_t data_initializer_count;
     size_t top_level_data_initializer_first;
     size_t top_level_data_initializer_count;
@@ -678,6 +680,8 @@ struct scxml_session_impl {
     scxml_scope_view supplemental_committed;
     scxml_scope_view supplemental_staged;
     scxml_scope_view supplemental_checkpoint;
+    struct quickjs_cmeta_presence *quickjs_staged_fields;
+    struct quickjs_cmeta_presence *quickjs_checkpoint_fields;
     bool supplemental_transaction_pending;
     bool supplemental_checkpoint_live;
     scxml_quickjs_runtime *quickjs_runtime;

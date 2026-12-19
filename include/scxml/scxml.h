@@ -268,6 +268,14 @@ typedef struct scxml_text_resource_adapter_v1 {
  * integer range. Bool, integer, float, string, enum, struct, and one-level
  * sequence values are admitted; unsupported or nested generic shapes fail
  * compilation instead of failing during session execution.
+ * An empty declaration such as `<data id="value"/>` binds an existing
+ * scalar or sequence root field to JavaScript undefined. The session
+ * retains its typed storage and tracks presence separately. Declare that
+ * field once with a simple non-reserved name. Presence counts toward
+ * max_storage_bytes and script max_snapshot_bytes and shares the script
+ * scope's effect ticket. Zero effect_capacity is invalid for this case.
+ * Assign a typed value before using the field in a typed event or foreach
+ * to avoid error.execution.
  * The root storage type must also provide native trivial copy/destroy or
  * copy/move/destroy traits for CFlow Statechart ownership. A generated
  * cmeta_reflect_value descriptor alone does not provide those native traits;

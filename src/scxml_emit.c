@@ -908,12 +908,19 @@ static scxml_status emit_internal_payload_assignment(
         return scxml_analyze_fail(
             build, SCXML_NATIVE_IR_REJECTED, location,
             "internal send assignment exceeded admitted storage");
-    expression_status = scxml_assign_compile_with_scope(
-        &build->assignments[build->assignment_index],
-        name.data, name.size, source.data, source.size,
-        build->cmeta_root, &build->supplemental_scope,
-        resolve_cmeta_condition_state, build, &build->expression_limits,
-        SCXML_ASSIGN_LOCATION_STRICT, &diagnostic);
+    expression_status = build->quickjs_profile
+        ? scxml_assign_compile_quickjs_with_scope(
+              &build->assignments[build->assignment_index],
+              name.data, name.size, source.data, source.size,
+              build->cmeta_root, &build->supplemental_scope,
+              &build->quickjs_options, &build->expression_limits,
+              SCXML_ASSIGN_LOCATION_STRICT, &diagnostic)
+        : scxml_assign_compile_with_scope(
+              &build->assignments[build->assignment_index],
+              name.data, name.size, source.data, source.size,
+              build->cmeta_root, &build->supplemental_scope,
+              resolve_cmeta_condition_state, build, &build->expression_limits,
+              SCXML_ASSIGN_LOCATION_STRICT, &diagnostic);
     if (expression_status != SCXML_EXPR_OK) {
         const scxml_status status =
             expression_status == SCXML_EXPR_LIMIT_EXCEEDED
@@ -1163,11 +1170,12 @@ static scxml_status emit_send_step(scxml_build *build,
                                   scxml_syntax_attribute_location(
                                       namelist_attribute),
                                   "send namelist storage mismatched admission");
-            status = scxml_emit_compile_cmeta_payload_token(
-                build, token, scxml_syntax_attribute_location(
-                                  namelist_attribute),
-                "send namelist", &payload->expression);
-            if (status != SCXML_OK) return status;
+            if (!descriptor->internal_target || !build->quickjs_profile) {
+                status = scxml_emit_compile_cmeta_payload_token(
+                    build, token, scxml_syntax_attribute_location(namelist_attribute),
+                    "send namelist", &payload->expression);
+                if (status != SCXML_OK) return status;
+            }
             if (descriptor->internal_target) {
                 status = emit_internal_payload_assignment(
                     build, token, token,
@@ -1202,6 +1210,22 @@ static scxml_status emit_send_step(scxml_build *build,
                 return scxml_analyze_fail(build, SCXML_NATIVE_IR_REJECTED,
                                   scxml_syntax_attribute_location(name),
                                   "send param storage mismatched admission");
+            if (descriptor->internal_target && build->quickjs_profile) {
+                const scxml_syntax_attribute attr =
+                    location.impl != NULL ? location : expression;
+                char *decoded = NULL;
+                size_t size = 0u;
+                status = decode_cmeta_attribute_source(
+                    build, attr, "send param", &decoded, &size);
+                if (status != SCXML_OK) return status;
+                status = emit_internal_payload_assignment(
+                    build, scxml_syntax_attribute_value(name),
+                    (xml_string_view){decoded, size}, scxml_syntax_attribute_location(attr));
+                free(decoded);
+                if (status != SCXML_OK) return status;
+                ++build->payload_index;
+                continue;
+            }
             if (location.impl != NULL)
                 status = scxml_emit_compile_cmeta_payload_token(
                     build, scxml_syntax_attribute_value(location),
@@ -1469,6 +1493,7 @@ static scxml_status emit_data_initializer(
     const scxml_syntax_attribute location = scxml_analyze_find_attribute(data, "id");
     const scxml_syntax_attribute expression = scxml_analyze_find_attribute(data, "expr");
     const scxml_syntax_attribute source = scxml_analyze_find_attribute(data, "src");
+    size_t optional_field = SIZE_MAX;
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status expression_status;
     scxml_status status;
@@ -1526,6 +1551,24 @@ static scxml_status emit_data_initializer(
             free(location_source);
             return status;
         }
+    } else if (build->quickjs_profile && scxml_syntax_serialized_children(data).size == 0u) {
+        const cmeta_data_struct_shape *shape = build->cmeta_root->shape;
+        const cmeta_data_field_desc *field =
+            find_root_data_field(build->cmeta_root, location_source, location_size);
+        if (field == NULL || field->value->kind == CMETA_DATA_STRUCT ||
+            location_source[0] == '_' ||
+            !scxml_quickjs_binding_name_valid(location_source, location_size)) {
+            free(location_source);
+            return scxml_analyze_fail(
+                build, SCXML_INVALID_STRUCTURE, scxml_syntax_attribute_location(location),
+                "Empty QuickJS data requires a scalar or sequence root variable");
+        }
+        optional_field = (size_t)(field - shape->fields);
+        expression_status = scxml_assign_compile_quickjs_with_scope(
+            &build->assignments[build->assignment_index], location_source, location_size,
+            NULL, 0u, build->cmeta_root, &build->supplemental_scope,
+            &build->quickjs_options, &build->expression_limits,
+            SCXML_ASSIGN_LOCATION_STRICT, &diagnostic);
     } else {
         const xml_string_view literal =
             scxml_syntax_serialized_children(data);
@@ -1564,6 +1607,7 @@ static scxml_status emit_data_initializer(
     build->data_bindings[build->data_binding_index] =
         (scxml_data_binding_descriptor){
             .assignment = build->assignment_index,
+            .optional_field = optional_field,
             .late_initializer = SIZE_MAX};
     if (!scxml_assign_destination_range(
             &build->assignments[build->assignment_index],
@@ -1644,23 +1688,6 @@ scxml_status scxml_emit_data_initializers(
     return SCXML_OK;
 }
 
-static const cmeta_data_field_desc *find_done_data_field(
-    const cmeta_data_desc *root, const char *name, size_t name_size) {
-    const cmeta_data_struct_shape *shape;
-    size_t index;
-    if (root == NULL || root->kind != CMETA_DATA_STRUCT ||
-        root->shape == NULL || name == NULL || name_size == 0u)
-        return NULL;
-    shape = (const cmeta_data_struct_shape *)root->shape;
-    for (index = 0u; index < shape->field_count; ++index) {
-        const cmeta_data_field_desc *field = &shape->fields[index];
-        if (field->name != NULL && strlen(field->name) == name_size &&
-            memcmp(field->name, name, name_size) == 0)
-            return field;
-    }
-    return NULL;
-}
-
 static scxml_status emit_done_data_param(
     scxml_build *build, scxml_syntax_node param,
     scxml_done_data_descriptor *descriptor, size_t field_index) {
@@ -1689,7 +1716,7 @@ static scxml_status emit_done_data_param(
     status = decode_cmeta_attribute_source(
         build, name, "donedata param name", &name_source, &name_size);
     if (status != SCXML_OK) return status;
-    field = find_done_data_field(build->cmeta_root, name_source, name_size);
+    field = find_root_data_field(build->cmeta_root, name_source, name_size);
     if (field == NULL) {
         free(name_source);
         return scxml_analyze_fail(

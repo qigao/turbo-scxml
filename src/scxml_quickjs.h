@@ -2,7 +2,7 @@
 #define TURBO_SCXML_QUICKJS_H
 
 #include "scxml_impl.h"
-#include "quickjs_sandbox.h"
+#include "quickjs_cmeta_bridge.h"
 
 typedef enum scxml_quickjs_status {
     SCXML_QUICKJS_OK = 0,
@@ -19,6 +19,8 @@ struct scxml_quickjs_runtime {
 bool scxml_quickjs_limits_valid(
     const scxml_quickjs_compile_options_v1 *options);
 bool scxml_quickjs_binding_name_valid(const char *name, size_t size);
+quickjs_cmeta_presence *scxml_quickjs_optional_field(
+    const scxml_expr_system_values *values, size_t offset);
 bool scxml_quickjs_static_property_budget_valid(
     const scxml_quickjs_compile_options_v1 *options,
     size_t supplemental_properties);

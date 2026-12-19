@@ -1,5 +1,4 @@
 #include "scxml_quickjs.h"
-#include "quickjs_cmeta_bridge.h"
 #include "scxml_analyze.h"
 #include "scxml_program.h"
 #include "scxml_session.h"
@@ -296,6 +295,17 @@ static bool quickjs_identifier_start(unsigned char value) {
 static bool quickjs_identifier_continue(unsigned char value) {
     return quickjs_identifier_start(value) ||
            (value >= (unsigned char)'0' && value <= (unsigned char)'9');
+}
+
+quickjs_cmeta_presence *scxml_quickjs_optional_field(
+    const scxml_expr_system_values *values, size_t offset) {
+    if (values == NULL || values->quickjs_fields == NULL) return NULL;
+    const scxml_session_impl *session = values->datamodel_user;
+    const cmeta_data_struct_shape *shape = session->program->cmeta_root->shape;
+    for (size_t i = 0; i < shape->field_count; ++i)
+        if (shape->fields[i].offset == offset && values->quickjs_fields[i].optional)
+            return &values->quickjs_fields[i];
+    return NULL;
 }
 
 bool scxml_quickjs_binding_name_valid(const char *name, size_t size) {
@@ -1112,7 +1122,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     scxml_quickjs_runtime *runtime =
         session != NULL ? session->quickjs_runtime : NULL;
     quickjs_conversion conversion;
-    quickjs_cmeta_state_scratch sequence = {0};
+    quickjs_cmeta_state_scratch typed = {0};
     quickjs_active_context active;
     JSValue result = JS_UNDEFINED;
     char *wrapped = NULL;
@@ -1123,10 +1133,9 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     scxml_expr_status expression_status = SCXML_EXPR_EVALUATION_ERROR;
     if (source == NULL || source_size == 0u || root_object == NULL ||
         is_active == NULL || system_values == NULL ||
-        (output.sequence != NULL
-            ? condition || output.sequence->kind != CMETA_DATA_SEQUENCE ||
-              output.destination == NULL || output.scalar != NULL
-            : output.scalar == NULL) ||
+        (output.typed != NULL
+            ? condition || output.destination == NULL || output.scalar != NULL
+            : output.scalar == NULL || output.presence != NULL) ||
         session == NULL || program == NULL || runtime == NULL ||
         !program->quickjs_profile || program->cmeta_root == NULL ||
         system_values->supplemental == NULL ||
@@ -1175,6 +1184,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     active = (quickjs_active_context){session, is_active, active_user};
     owns_deadline = quickjs_deadline_begin(
         runtime, program->quickjs_options.max_eval_milliseconds);
+    conversion.bridge.root_fields = system_values->quickjs_fields;
     if (!quickjs_import_root(
             &conversion, program->cmeta_root, root_object) ||
         !quickjs_import_scope(
@@ -1198,6 +1208,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
             ? SCXML_EXPR_LIMIT_EXCEEDED : SCXML_EXPR_EVALUATION_ERROR;
         goto cleanup;
     }
+    const bool clears_field = output.presence != NULL && JS_IsUndefined(result);
     /* Only a condition uses ECMAScript ToBoolean. A typed bool assignment
      * still requires an actual boolean from the expression. */
     if (condition) {
@@ -1208,26 +1219,26 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
         }
         *output.scalar = (scxml_expr_value){
             .kind = SCXML_EXPR_VALUE_BOOL, .data.boolean = truth != 0};
-    } else if (output.sequence != NULL) {
-        /* The collector resets its target before visiting elements. Keep
-         * partial writes and getter failures out of the live sequence. */
+    } else if (output.typed != NULL && !clears_field) {
+        /* Undefined has no native representation. A typed replacement is
+         * staged separately so a getter or conversion cannot destroy it. */
         if (!quickjs_cmeta_value_zero_snapshot(
-                &sequence, output.sequence,
+                &typed, output.typed,
                 program->quickjs_options.max_snapshot_bytes)) {
             expression_status = SCXML_EXPR_ALLOCATION_FAILED;
             quickjs_diagnostic(quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
-                               "QuickJS sequence staging failed");
+                               "QuickJS field staging failed");
             goto cleanup;
         }
         if (!quickjs_export_value(
-                &conversion, output.sequence, output.sequence->storage_type,
-                result, sequence.value, 1u)) {
+                &conversion, output.typed, output.typed->storage_type,
+                result, typed.value, 1u)) {
             expression_status = SCXML_EXPR_TYPE_MISMATCH;
             quickjs_diagnostic(quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
-                               "QuickJS array is incompatible or exceeds conversion limits");
+                               "QuickJS field is incompatible or exceeds conversion limits");
             goto cleanup;
         }
-    } else if (!quickjs_convert_scalar_result(
+    } else if (!clears_field && !quickjs_convert_scalar_result(
             runtime, result, expected_kind, output.scalar)) {
         quickjs_diagnostic(
             quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
@@ -1242,11 +1253,11 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
             "QuickJS expression transaction deadline exceeded");
         goto cleanup;
     }
-    if (output.sequence != NULL)
-        quickjs_cmeta_state_publish(output.destination, &sequence);
+    if (typed.live) quickjs_cmeta_state_publish(output.destination, &typed);
+    if (output.presence != NULL) output.presence->defined = !clears_field;
     expression_status = SCXML_EXPR_OK;
 cleanup:
-    quickjs_cmeta_state_scratch_destroy(&sequence);
+    quickjs_cmeta_state_scratch_destroy(&typed);
     if (runtime != NULL && runtime->core.interrupted &&
         expression_status != SCXML_EXPR_OK) {
         expression_status = SCXML_EXPR_LIMIT_EXCEEDED;
@@ -1355,6 +1366,8 @@ bool scxml_quickjs_execute_script(
         quickjs_cmeta_state_scratch state_scratch = {0};
         void *scope_scratch_allocation = NULL;
         scxml_scope_view scope_scratch = {0};
+        const size_t field_bytes =
+            program->quickjs_field_count * sizeof(quickjs_cmeta_presence);
         size_t scope_scratch_bytes = 0u;
         size_t snapshot_bytes;
         size_t scope_align;
@@ -1407,18 +1420,23 @@ bool scxml_quickjs_execute_script(
                               (scope_align - 1u) +
                               supplemental->schema->slot_count;
         snapshot_bytes = type->size + scope_scratch_bytes;
-        if (snapshot_bytes > program->quickjs_options.max_snapshot_bytes) {
+        if (snapshot_bytes > program->quickjs_options.max_snapshot_bytes ||
+            field_bytes > program->quickjs_options.max_snapshot_bytes - snapshot_bytes) {
             *out_error = "QuickJS snapshot limit exceeded";
             goto cleanup;
         }
         scope_scratch.schema = supplemental->schema;
-        if (scope_scratch_bytes != 0u) {
-            scope_scratch_allocation = calloc(1u, scope_scratch_bytes);
+        if (scope_scratch_bytes + field_bytes != 0u) {
+            scope_scratch_allocation = calloc(1u, scope_scratch_bytes + field_bytes);
             if (scope_scratch_allocation == NULL) {
                 *out_error = "QuickJS scope scratch allocation failed";
                 goto cleanup;
             }
-            scope_address = (uintptr_t)scope_scratch_allocation;
+            if (field_bytes != 0u) {
+                conversion.bridge.root_fields = scope_scratch_allocation;
+                memcpy(conversion.bridge.root_fields, system_values->quickjs_fields, field_bytes);
+            }
+            scope_address = (uintptr_t)((unsigned char *)scope_scratch_allocation + field_bytes);
             if (scope_address > UINTPTR_MAX - (scope_align - 1u)) {
                 *out_error = "QuickJS scope scratch address overflow";
                 goto cleanup;
@@ -1456,7 +1474,7 @@ bool scxml_quickjs_execute_script(
                 program->cmeta_root, NULL,
                 state,
                 program->quickjs_options.max_snapshot_bytes -
-                    scope_scratch_bytes)) {
+                    scope_scratch_bytes - field_bytes)) {
             *out_error = "QuickJS state snapshot failed";
             goto cleanup;
         }
@@ -1477,6 +1495,8 @@ bool scxml_quickjs_execute_script(
             goto cleanup;
         }
         quickjs_cmeta_state_publish(state, &state_scratch);
+        if (field_bytes != 0u)
+            memcpy(system_values->quickjs_fields, conversion.bridge.root_fields, field_bytes);
 cleanup:
         if (runtime->core.interrupted && *out_error != NULL)
             *out_error = "QuickJS script transaction deadline exceeded";

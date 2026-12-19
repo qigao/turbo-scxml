@@ -139,6 +139,7 @@ static void session_free_storage(scxml_session_impl *impl) {
     free(impl->supplemental_checkpoint_allocation);
     free(impl->supplemental_staged_allocation);
     free(impl->supplemental_committed_allocation);
+    free(impl->system_values.quickjs_fields);
 }
 
 bool scxml_session_data_initializer_is_overridden(
@@ -203,6 +204,25 @@ static cflow_statechart_instance_status retain_supplemental_scope(
     if (session == NULL || session->program == NULL)
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
     schema = &session->program->supplemental_scope;
+    const size_t fields = session->program->quickjs_field_count;
+    if (fields != 0u) {
+        /* One contiguous allocation shares the scope ticket's committed,
+         * staged and block-checkpoint lifetime. */
+        if (!scxml_analyze_checked_multiply(
+                fields, 3u * sizeof(quickjs_cmeta_presence), &total_bytes) ||
+            total_bytes > max_storage_bytes)
+            return CFLOW_STATECHART_INSTANCE_LIMIT_EXCEEDED;
+        quickjs_cmeta_presence *committed = calloc(1u, total_bytes);
+        if (committed == NULL) return CFLOW_STATECHART_INSTANCE_ALLOCATION_FAILED;
+        session->system_values.quickjs_fields = committed;
+        session->quickjs_staged_fields = committed + fields;
+        session->quickjs_checkpoint_fields = committed + 2u * fields;
+        for (size_t i = 0; i < session->program->data_binding_count; ++i) {
+            const size_t field = session->program->data_bindings[i].optional_field;
+            if (field != SIZE_MAX) committed[field].optional = true;
+        }
+        max_storage_bytes -= total_bytes;
+    }
     if (schema->slot_count == 0u) {
         session->supplemental_committed.schema = schema;
         session->supplemental_staged.schema = schema;
@@ -702,6 +722,7 @@ static cflow_statechart_instance_status scxml_session_init_model(
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
     }
     if ((program->late_initializer_count != 0u ||
+         program->quickjs_field_count != 0u ||
          program->supplemental_scope.slot_count != 0u) &&
         config->effect_capacity == 0u) {
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;

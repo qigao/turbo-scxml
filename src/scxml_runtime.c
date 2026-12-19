@@ -454,18 +454,35 @@ static bool evaluate_runtime_hook_active(
     return true;
 }
 
+static bool begin_supplemental_block(
+    scxml_session_impl *session, const cflow_statechart_executable_context *context,
+    scxml_expr_system_values *system_values, const char **out_error);
+static void settle_supplemental_block(scxml_session_impl *session, bool succeeded);
+
+static bool field_is_undefined(const scxml_expr_system_values *values, size_t offset) {
+    const quickjs_cmeta_presence *field = scxml_quickjs_optional_field(values, offset);
+    return field != NULL && !field->defined;
+}
+
+static void mark_location_defined(
+    const scxml_expr_system_values *values, const scxml_location *location) {
+    if (location->kind != SCXML_LOCATION_CMETA) return;
+    quickjs_cmeta_presence *field = scxml_quickjs_optional_field(values, location->offset);
+    if (field != NULL) field->defined = true;
+}
+
 static bool evaluate_invocation_string(
     const scxml_expr_program *program,
-    scxml_session_impl *session,
+    const scxml_expr_system_values *values,
     const scxml_evaluation_context *context,
     const char **out_data, size_t *out_size) {
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_value value = {0};
-    if (program == NULL || session == NULL || context == NULL ||
+    if (program == NULL || values == NULL || context == NULL ||
         context->state == NULL || out_data == NULL || out_size == NULL ||
         scxml_expr_evaluate_value_with_system(
             program, context->state, evaluate_runtime_hook_active,
-            (void *)context, &session->system_values, &value,
+            (void *)context, values, &value,
             &diagnostic) != SCXML_EXPR_OK ||
         value.kind != SCXML_EXPR_VALUE_STRING ||
         value.data.string.size == 0u)
@@ -477,22 +494,23 @@ static bool evaluate_invocation_string(
 
 static bool evaluate_invocation_value(
     const scxml_expr_program *program,
-    scxml_session_impl *session,
+    const scxml_expr_system_values *values,
     const scxml_evaluation_context *context,
     scxml_payload_value *out) {
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_value value = {0};
-    return program != NULL && session != NULL && context != NULL &&
+    return program != NULL && values != NULL && context != NULL &&
         context->state != NULL && out != NULL &&
         scxml_expr_evaluate_value_with_system(
             program, context->state, evaluate_runtime_hook_active,
-            (void *)context, &session->system_values, &value,
+            (void *)context, values, &value,
             &diagnostic) == SCXML_EXPR_OK &&
         scxml_runtime_payload_value_from_cmeta(&value, out);
 }
 
 static bool materialize_invocation_payload(
     scxml_session_impl *session,
+    const scxml_expr_system_values *values,
     const scxml_invocation_descriptor *invocation,
     const scxml_evaluation_context *context,
     scxml_payload_view *out) {
@@ -514,11 +532,11 @@ static bool materialize_invocation_payload(
         out->kind = SCXML_PAYLOAD_CONTENT;
         return scxml_runtime_materialize_content_descriptor(
             &invocation->content, context->state,
-            &session->system_values, &out->content);
+            values, &out->content);
     }
     if (invocation->content.kind == SCXML_CONTENT_SCALAR) {
         if (!evaluate_invocation_value(
-                &invocation->data_expr, session, context, &scalar))
+                &invocation->data_expr, values, context, &scalar))
             return false;
         out->kind = SCXML_PAYLOAD_CONTENT;
         out->content = (scxml_content_view){
@@ -533,7 +551,7 @@ static bool materialize_invocation_payload(
         scxml_payload_entry *entry =
             &session->payload_scratch[index];
         if (!evaluate_invocation_value(
-                &descriptor->expression, session, context,
+                &descriptor->expression, values, context,
                 &scalar))
             return false;
         entry->name = descriptor->name;
@@ -770,6 +788,7 @@ static bool stage_invocation_forward(
 static cflow_statechart_host_result
 scxml_runtime_start_pending_invocations(
     scxml_session_impl *session,
+    const scxml_expr_system_values *values,
     cflow_statechart_host_context *context,
     const char **out_error) {
     scxml_evaluation_context evaluation;
@@ -841,7 +860,7 @@ scxml_runtime_start_pending_invocations(
             id_size = (size_t)written;
             if (!restore_invocation_id_location(
                     descriptor, published_state,
-                    staged_state, &session->system_values,
+                    staged_state, values,
                     id, id_size, &restored)) {
                 if (!restored) {
                     *out_error =
@@ -858,19 +877,20 @@ scxml_runtime_start_pending_invocations(
                     return CFLOW_STATECHART_HOST_FATAL;
                 continue;
             }
+            mark_location_defined(values, &descriptor->id_location);
         }
         if ((descriptor->has_type_expr &&
              !evaluate_invocation_string(
-                 &descriptor->type_expr, session, &evaluation,
+                 &descriptor->type_expr, values, &evaluation,
                  &dynamic_type, &dynamic_type_size)) ||
             (descriptor->has_src_expr &&
              !evaluate_invocation_string(
-                 &descriptor->src_expr, session, &evaluation,
+                 &descriptor->src_expr, values, &evaluation,
                  &dynamic_src, &dynamic_src_size)) ||
             ((descriptor->content.kind != SCXML_CONTENT_INVALID ||
               descriptor->payload_count != 0u) &&
              !materialize_invocation_payload(
-                 session, descriptor, &evaluation, &payload))) {
+                 session, values, descriptor, &evaluation, &payload))) {
             if (!stage_invocation_result(
                     session, index, token, id, id_size,
                     descriptor->has_id_location,
@@ -958,10 +978,14 @@ static bool execute_invocation_finalize(
         .is_active = host_context_is_active,
         .configuration_user = context};
     mutable_state.host_context = context;
+    scxml_expr_system_values values = session->system_values;
+    if (!begin_supplemental_block(session, &executable, &values, out_error))
+        return false;
     outcome = execute_scxml_range(
         block, session, &executable, &mutable_state,
-        &session->system_values, block->step_begin,
+        &values, block->step_begin,
         block->step_end, 0u, true, out_error);
+    settle_supplemental_block(session, outcome == SCXML_EXECUTE_CONTINUE);
     if (outcome == SCXML_EXECUTE_CONTINUE) return true;
     if (*out_error == NULL)
         *out_error = "SCXML finalize execution failed";
@@ -1556,8 +1580,20 @@ static cflow_statechart_host_result prepare_invocation_quiescence(
     const char **out_error) {
     if (!has_pending_active_invocation(session, context))
         return CFLOW_STATECHART_HOST_CONTINUE;
-    return scxml_runtime_start_pending_invocations(
-        session, context, out_error);
+    if (session->quickjs_staged_fields == NULL)
+        return scxml_runtime_start_pending_invocations(
+            session, &session->system_values, context, out_error);
+    /* A generated invoke id can become the first value of an empty data
+     * declaration. Its visibility must commit with the host state edit. */
+    const cflow_statechart_executable_context executable = {
+        .stage_effect = host_context_stage_effect, .effect_user = context};
+    scxml_expr_system_values values = session->system_values;
+    if (!begin_supplemental_block(session, &executable, &values, out_error))
+        return CFLOW_STATECHART_HOST_FATAL;
+    const cflow_statechart_host_result result = scxml_runtime_start_pending_invocations(
+        session, &values, context, out_error);
+    settle_supplemental_block(session, result == CFLOW_STATECHART_HOST_CONTINUE);
+    return result;
 }
 
 cflow_statechart_host_result scxml_runtime_host_transaction(
@@ -1934,7 +1970,8 @@ bool scxml_runtime_materialize_content_descriptor(
         return true;
     }
     if (descriptor->kind == SCXML_CONTENT_CMETA) {
-        if (state == NULL || descriptor->location.value == NULL)
+        if (state == NULL || descriptor->location.value == NULL ||
+            field_is_undefined(system_values, descriptor->location.offset))
             return false;
         if (scxml_expr_require_data_bound(
                 system_values, descriptor->location.offset,
@@ -2012,6 +2049,7 @@ static bool materialize_send_id_location(
             (size_t)written, SCXML_EVENT_METADATA_CAPACITY,
             &diagnostic) != SCXML_EXPR_OK)
         return false;
+    mark_location_defined(system_values, &descriptor->id_location);
     request->id = storage;
     request->id_size = (size_t)written;
     return true;
@@ -2888,6 +2926,7 @@ static scxml_execute_outcome materialize_done_data_cmeta(
     const scxml_location *location = &operation->descriptor->content.location;
     scxml_expr_diagnostic diagnostic = {0};
     if (location->value == NULL ||
+        field_is_undefined(operation->system_values, location->offset) ||
         scxml_expr_require_data_bound(
             operation->system_values, location->offset,
             location->storage_size, &diagnostic) != SCXML_EXPR_OK ||
@@ -3025,6 +3064,9 @@ static void commit_supplemental_scope(void *user) {
     swap_scope_storage(
         &session->supplemental_committed,
         &session->supplemental_staged);
+    if (session->quickjs_staged_fields != NULL)
+        memcpy(session->system_values.quickjs_fields, session->quickjs_staged_fields,
+               session->program->quickjs_field_count * sizeof(quickjs_cmeta_presence));
     scxml_scope_view_clear(&session->supplemental_staged);
     session->supplemental_transaction_pending = false;
 }
@@ -3044,7 +3086,8 @@ static bool begin_supplemental_block(
     const char **out_error) {
     cflow_statechart_effect_ticket ticket;
     if (session == NULL || session->program == NULL ||
-        session->program->supplemental_scope.slot_count == 0u)
+        (session->program->supplemental_scope.slot_count == 0u &&
+         session->quickjs_staged_fields == NULL))
         return true;
     if (context == NULL || context->stage_effect == NULL ||
         system_values == NULL || out_error == NULL ||
@@ -3054,6 +3097,9 @@ static bool begin_supplemental_block(
         return false;
     }
     if (!session->supplemental_transaction_pending) {
+        if (session->quickjs_staged_fields != NULL)
+            memcpy(session->quickjs_staged_fields, session->system_values.quickjs_fields,
+                   session->program->quickjs_field_count * sizeof(quickjs_cmeta_presence));
         if (!scxml_scope_view_copy(
                 &session->supplemental_staged,
                 &session->supplemental_committed)) {
@@ -3077,6 +3123,11 @@ static bool begin_supplemental_block(
         *out_error = "SCXML supplemental block checkpoint failed";
         return false;
     }
+    if (session->quickjs_staged_fields != NULL) {
+        memcpy(session->quickjs_checkpoint_fields, session->quickjs_staged_fields,
+               session->program->quickjs_field_count * sizeof(quickjs_cmeta_presence));
+        system_values->quickjs_fields = session->quickjs_staged_fields;
+    }
     session->supplemental_checkpoint_live = true;
     system_values->supplemental = &session->supplemental_staged;
     return true;
@@ -3092,6 +3143,9 @@ static void settle_supplemental_block(
         swap_scope_storage(
             &session->supplemental_staged,
             &session->supplemental_checkpoint);
+        if (session->quickjs_staged_fields != NULL)
+            memcpy(session->quickjs_staged_fields, session->quickjs_checkpoint_fields,
+                   session->program->quickjs_field_count * sizeof(quickjs_cmeta_presence));
     }
     session->supplemental_checkpoint_live = false;
 }
@@ -3381,7 +3435,8 @@ static scxml_execute_outcome execute_scxml_range(
             }
             state = mutable_state_get(mutable_state, out_error);
             if (state == NULL) return SCXML_EXECUTE_FATAL;
-            if (scxml_foreach_open_with_system(
+            if (field_is_undefined(system_values, descriptor->program.sequence.offset) ||
+                scxml_foreach_open_with_system(
                     &descriptor->program, state, system_values,
                     &snapshot, &diagnostic) !=
                 SCXML_EXPR_OK)
@@ -3407,6 +3462,9 @@ static scxml_execute_outcome execute_scxml_range(
                     return raise_block_execution_error(
                         block, context, out_error);
                 }
+                mark_location_defined(system_values, &descriptor->program.item);
+                if (descriptor->program.has_index)
+                    mark_location_defined(system_values, &descriptor->program.index);
                 outcome = execute_scxml_range(
                     block, session, context, mutable_state, system_values,
                     descriptor->step_begin,
@@ -3593,6 +3651,8 @@ static bool execute_scxml_block_impl(
             *out_error = "SCXML failed send idlocation restore failed";
             return false;
         }
+        if (session != NULL && session->failed_send_id_restore_live)
+            mark_location_defined(&system_values, &session->failed_send_id_location);
     } else {
         settle_supplemental_block(session, true);
     }

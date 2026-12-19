@@ -2477,7 +2477,7 @@ static scxml_status analyze_datamodel(
         if (status != SCXML_OK) return status;
         if (id.impl == NULL ||
             is_empty_view(scxml_syntax_attribute_value(id)) ||
-            (expression.impl == NULL && source.impl == NULL &&
+            (!build->quickjs_profile && expression.impl == NULL && source.impl == NULL &&
              content_size == 0u) ||
             (expression.impl != NULL &&
              is_empty_view(scxml_syntax_attribute_value(expression))) ||

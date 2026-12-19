@@ -587,11 +587,13 @@ bool quickjs_cmeta_import_root(
             ok = false;
             break;
         }
-        value = quickjs_cmeta_import_value(
-            bridge, field->value,
-            layout_field->type,
-            (const unsigned char *)state + field->offset,
-            1u);
+        if (bridge->root_fields != NULL && bridge->root_fields[index].optional &&
+            !bridge->root_fields[index].defined)
+            value = JS_UNDEFINED;
+        else
+            value = quickjs_cmeta_import_value(
+                bridge, field->value, layout_field->type,
+                (const unsigned char *)state + field->offset, 1u);
         if (JS_IsException(value) ||
             JS_SetPropertyStr(
                 bridge->context, global,
@@ -642,6 +644,10 @@ bool quickjs_cmeta_export_root(
         if (JS_IsException(value)) {
             ok = false;
             break;
+        }
+        if (bridge->root_fields != NULL && bridge->root_fields[index].optional) {
+            bridge->root_fields[index].defined = !JS_IsUndefined(value);
+            if (JS_IsUndefined(value)) continue;
         }
         ok = quickjs_cmeta_export_value(
             bridge, field->value,

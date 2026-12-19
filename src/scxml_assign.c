@@ -20,6 +20,7 @@ typedef enum scxml_assign_destination_kind {
 
 typedef enum scxml_assign_source_kind {
     SCXML_ASSIGN_SOURCE_EXPRESSION = 0,
+    SCXML_ASSIGN_SOURCE_UNDEFINED,
     SCXML_ASSIGN_SOURCE_STRING_LITERAL,
     SCXML_ASSIGN_SOURCE_EXTERNAL
 } scxml_assign_source_kind;
@@ -237,14 +238,21 @@ scxml_expr_status scxml_assign_compile_quickjs_with_scope(
     char quickjs_diagnostic[SCXML_EXPR_DIAGNOSTIC_CAPACITY] = {0};
     scxml_quickjs_status quickjs_status;
     scxml_expr_status status;
-    if (out == NULL || out->impl != NULL || expression == NULL ||
-        expression_size == 0u || quickjs_options == NULL)
+    if (out == NULL || out->impl != NULL ||
+        ((expression == NULL) != (expression_size == 0u)) ||
+        (expression == NULL && location_policy != SCXML_ASSIGN_LOCATION_STRICT) ||
+        quickjs_options == NULL)
         return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                              "invalid QuickJS assignment compile arguments");
     status = assign_create_program(
         &impl, location, location_size, root, supplemental, &limits,
         location_policy, diagnostic);
     if (status != SCXML_EXPR_OK) return status;
+    if (expression == NULL) {
+        impl->source_kind = SCXML_ASSIGN_SOURCE_UNDEFINED;
+        out->impl = impl;
+        return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
+    }
     quickjs_status = scxml_quickjs_validate_expression(
         quickjs_options, expression, expression_size,
         quickjs_diagnostic, sizeof(quickjs_diagnostic));
@@ -613,14 +621,27 @@ static scxml_expr_status assign_apply(
     if (impl->source_kind == SCXML_ASSIGN_SOURCE_EXTERNAL)
         return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                              "CMeta external data requires a resource reader");
-    if (impl->destination_kind == SCXML_ASSIGN_DESTINATION_MUTABLE &&
-        impl->destination->kind == CMETA_DATA_SEQUENCE)
-        return scxml_expr_evaluate_external(
-            &impl->expression, source_root, is_active, active_user, system_values,
-            (scxml_expr_external_output){
-                .sequence = impl->destination,
-                .destination = (unsigned char *)destination_root + impl->destination_offset},
-            diagnostic);
+    if (impl->destination_kind == SCXML_ASSIGN_DESTINATION_MUTABLE) {
+        /* A projected event object is a different owner even when it has
+         * the same native offsets as the live session. */
+        quickjs_cmeta_presence *presence = check_destination_binding
+            ? scxml_quickjs_optional_field(system_values, impl->destination_offset) : NULL;
+        if (impl->source_kind == SCXML_ASSIGN_SOURCE_UNDEFINED) {
+            if (presence == NULL)
+                return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
+                                     "QuickJS data binding is unavailable");
+            presence->defined = false;
+            return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
+        }
+        if (impl->source_kind == SCXML_ASSIGN_SOURCE_EXPRESSION &&
+            (presence != NULL || impl->destination->kind == CMETA_DATA_SEQUENCE))
+            return scxml_expr_evaluate_external(
+                &impl->expression, source_root, is_active, active_user, system_values,
+                (scxml_expr_external_output){
+                    .typed = impl->destination, .presence = presence,
+                    .destination = (unsigned char *)destination_root + impl->destination_offset},
+                diagnostic);
+    }
     if (impl->source_kind == SCXML_ASSIGN_SOURCE_STRING_LITERAL) {
         source = (scxml_expr_value){
             .kind = SCXML_EXPR_VALUE_STRING,

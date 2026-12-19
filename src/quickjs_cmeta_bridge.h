@@ -24,6 +24,13 @@ typedef struct quickjs_cmeta_limits {
 
 typedef struct quickjs_cmeta_bridge quickjs_cmeta_bridge;
 
+/* Optional root fields retain typed native storage even while the script
+ * binding is undefined. Only the session owns the presence information. */
+typedef struct quickjs_cmeta_presence {
+    bool optional;
+    bool defined;
+} quickjs_cmeta_presence;
+
 struct quickjs_cmeta_bridge {
 #if TURBOSCXML_HAS_QUICKJS
     JSContext *context;
@@ -31,6 +38,7 @@ struct quickjs_cmeta_bridge {
     quickjs_cmeta_limits limits;
     const cmeta_data_desc *root;
     size_t properties;
+    quickjs_cmeta_presence *root_fields;
 };
 
 /* Scratch owns either a canonical value or the explicitly supplied native

@@ -106,6 +106,7 @@ typedef struct scxml_expr_system_values {
     scxml_expr_is_data_bound_fn is_data_bound;
     void *data_bound_user;
     scxml_scope_view *supplemental;
+    struct quickjs_cmeta_presence *quickjs_fields;
     /** Private per-session data-model execution context; call-scoped. */
     void *datamodel_user;
 } scxml_expr_system_values;
@@ -152,12 +153,13 @@ typedef bool (*scxml_expr_resolve_state_fn)(
 typedef bool (*scxml_expr_is_active_fn)(
     void *user, cflow_machine_state_id state, bool *out_active);
 
-/* A scalar result or a live typed sequence to replace atomically. The
+/* A scalar result or a live typed field to replace atomically. The
  * destination is borrowed for this evaluation, including result export. */
 typedef struct scxml_expr_external_output {
     scxml_expr_value *scalar;
-    const cmeta_data_desc *sequence;
+    const cmeta_data_desc *typed;
     void *destination;
+    struct quickjs_cmeta_presence *presence;
 } scxml_expr_external_output;
 
 typedef scxml_expr_status (*scxml_expr_external_evaluate_fn)(
