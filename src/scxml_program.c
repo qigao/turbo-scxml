@@ -630,7 +630,7 @@ static scxml_status compile_scxml_model(
         goto cleanup;
     }
     /* One optional root field has one binding time, even when declarations
-     * are split across states. Initialized-only programs keep their rules. */
+     * are split across states. Expression-only programs keep their rules. */
     for (index = 0u; index < build.data_binding_index; ++index) {
         const scxml_data_binding_descriptor *binding = &build.data_bindings[index];
         if (binding->optional_field == SIZE_MAX) continue;
@@ -642,7 +642,7 @@ static scxml_status compile_scxml_model(
                 candidate->offset == binding->offset) {
                 status = scxml_analyze_fail(
                     &build, SCXML_INVALID_STRUCTURE, scxml_syntax_node_location(root),
-                    "Empty QuickJS data must be the only declaration of its root field");
+                    "QuickJS data without expr must be the only declaration of its root field");
                 goto cleanup;
             }
         }

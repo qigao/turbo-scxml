@@ -1,6 +1,7 @@
 #include "scxml_assign.h"
 #include "scxml_quickjs.h"
 #include "scxml_location.h"
+#include "scxml_xml_decode.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -22,6 +23,7 @@ typedef enum scxml_assign_source_kind {
     SCXML_ASSIGN_SOURCE_EXPRESSION = 0,
     SCXML_ASSIGN_SOURCE_UNDEFINED,
     SCXML_ASSIGN_SOURCE_STRING_LITERAL,
+    SCXML_ASSIGN_SOURCE_QUICKJS_TEXT,
     SCXML_ASSIGN_SOURCE_EXTERNAL
 } scxml_assign_source_kind;
 
@@ -278,13 +280,13 @@ scxml_expr_status scxml_assign_compile_quickjs_with_scope(
     return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
 }
 
-scxml_expr_status scxml_assign_compile_string_literal(
+scxml_expr_status scxml_assign_compile_inline_data(
     scxml_assign_program *out,
     const char *location, size_t location_size,
     const char *bytes, size_t byte_count,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits_or_null,
-    scxml_assign_location_policy location_policy,
+    bool quickjs_profile,
     scxml_expr_diagnostic *diagnostic) {
     const scxml_expr_limits limits =
         limits_or_null != NULL ? *limits_or_null
@@ -297,10 +299,10 @@ scxml_expr_status scxml_assign_compile_string_literal(
                              "invalid CMeta literal assignment arguments");
     status = assign_create_program(
         &impl, location, location_size, root, NULL, &limits,
-        location_policy,
+        SCXML_ASSIGN_LOCATION_STRICT,
         diagnostic);
     if (status != SCXML_EXPR_OK) return status;
-    if (impl->destination_kind == SCXML_ASSIGN_DESTINATION_MUTABLE &&
+    if (!quickjs_profile && impl->destination_kind == SCXML_ASSIGN_DESTINATION_MUTABLE &&
         (impl->destination == NULL ||
          impl->destination->kind != CMETA_DATA_STRING)) {
         free(impl);
@@ -309,7 +311,7 @@ scxml_expr_status scxml_assign_compile_string_literal(
             "CMeta inline data content requires a string destination");
     }
     if (byte_count > limits.max_literal_bytes ||
-        byte_count > limits.max_string_bytes) {
+        (!quickjs_profile && byte_count > limits.max_string_bytes)) {
         free(impl);
         return assign_report(diagnostic, SCXML_EXPR_LIMIT_EXCEEDED, 0u,
                              "CMeta inline data content exceeds limits");
@@ -322,9 +324,21 @@ scxml_expr_status scxml_assign_compile_string_literal(
                 diagnostic, SCXML_EXPR_ALLOCATION_FAILED, 0u,
                 "CMeta inline data content allocation failed");
         }
-        memcpy(impl->literal_bytes, bytes, byte_count);
+        if (quickjs_profile) {
+            if (scxml_xml_decode_attribute_entities(
+                    bytes, byte_count, (char *)impl->literal_bytes, byte_count,
+                    &byte_count) != SCXML_XML_DECODE_OK) {
+                free(impl->literal_bytes);
+                free(impl);
+                return assign_report(diagnostic, SCXML_EXPR_SYNTAX_ERROR, 0u,
+                                     "Invalid XML reference in inline QuickJS data");
+            }
+        } else {
+            memcpy(impl->literal_bytes, bytes, byte_count);
+        }
     }
-    impl->source_kind = SCXML_ASSIGN_SOURCE_STRING_LITERAL;
+    impl->source_kind = quickjs_profile
+        ? SCXML_ASSIGN_SOURCE_QUICKJS_TEXT : SCXML_ASSIGN_SOURCE_STRING_LITERAL;
     impl->literal_byte_count = byte_count;
     out->impl = impl;
     return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
@@ -336,6 +350,7 @@ static scxml_expr_status scxml_assign_compile_external(
     const char *uri, size_t uri_size,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits_or_null,
+    bool quickjs_profile,
     scxml_expr_diagnostic *diagnostic) {
     const scxml_expr_limits limits =
         limits_or_null != NULL ? *limits_or_null
@@ -362,13 +377,16 @@ static scxml_expr_status scxml_assign_compile_external(
                              "CMeta external data destination is not mutable");
     }
     type = impl->destination->storage_type;
+    /* QuickJS publishes a descriptor-owned value. DataBind replaces
+     * native storage through the storage type's own operations. */
+    const bool replaceable = quickjs_profile
+        ? quickjs_cmeta_value_lifecycle_supported(impl->destination)
+        : (cmeta_type_require_traits(
+               type, CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY) == CMETA_OK ||
+           cmeta_type_require_traits(
+               type, CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY) == CMETA_OK);
     if (type->size == 0u || type->align == 0u ||
-        (type->align & (type->align - 1u)) != 0u ||
-        (cmeta_type_require_traits(
-             type, CMETA_TRAIT_TRIVIAL_COPY | CMETA_TRAIT_TRIVIAL_DESTROY) !=
-             CMETA_OK &&
-         cmeta_type_require_traits(
-             type, CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY) != CMETA_OK)) {
+        (type->align & (type->align - 1u)) != 0u || !replaceable) {
         free(impl);
         return assign_report(
             diagnostic, SCXML_EXPR_TYPE_MISMATCH, 0u,
@@ -626,10 +644,21 @@ static scxml_expr_status assign_apply(
          * the same native offsets as the live session. */
         quickjs_cmeta_presence *presence = check_destination_binding
             ? scxml_quickjs_optional_field(system_values, impl->destination_offset) : NULL;
-        if (impl->source_kind == SCXML_ASSIGN_SOURCE_UNDEFINED) {
+        if (impl->source_kind == SCXML_ASSIGN_SOURCE_UNDEFINED ||
+            impl->source_kind == SCXML_ASSIGN_SOURCE_QUICKJS_TEXT) {
             if (presence == NULL)
                 return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                                      "QuickJS data binding is unavailable");
+            if (impl->source_kind == SCXML_ASSIGN_SOURCE_QUICKJS_TEXT) {
+                status = scxml_quickjs_bind_data(
+                    system_values->datamodel_user,
+                    (scxml_expr_string_view){(const char *)impl->literal_bytes,
+                                             impl->literal_byte_count},
+                    impl->destination, (unsigned char *)destination_root + impl->destination_offset,
+                    diagnostic);
+                presence->defined = status == SCXML_EXPR_OK;
+                return status;
+            }
             presence->defined = false;
             return assign_report(diagnostic, SCXML_EXPR_OK, 0u, NULL);
         }
@@ -796,7 +825,7 @@ scxml_expr_status scxml_assign_compile_external_plan(
     const char *uri, size_t uri_size,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits,
-    size_t max_data_depth, size_t max_data_items,
+    bool quickjs_profile, size_t max_data_depth, size_t max_data_items,
     scxml_expr_diagnostic *diagnostic) {
     scxml_assign_program_impl *impl;
     DataBindNativeOptions options = DATA_BIND_NATIVE_OPTIONS_INIT;
@@ -807,13 +836,13 @@ scxml_expr_status scxml_assign_compile_external_plan(
     void *workspace = NULL;
     scxml_expr_status status;
 
-    if (max_data_depth == 0u || max_data_items == 0u)
+    if (!quickjs_profile && (max_data_depth == 0u || max_data_items == 0u))
         return assign_report(
             diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
             "DataBind native plan admission bounds must be positive");
     status = scxml_assign_compile_external(
-        out, location, location_size, uri, uri_size, root, limits, diagnostic);
-    if (status != SCXML_EXPR_OK) return status;
+        out, location, location_size, uri, uri_size, root, limits, quickjs_profile, diagnostic);
+    if (status != SCXML_EXPR_OK || quickjs_profile) return status;
     impl = (scxml_assign_program_impl *)out->impl;
     if (impl == NULL || impl->destination == NULL) {
         scxml_assign_program_destroy(out);

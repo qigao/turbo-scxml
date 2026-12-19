@@ -2486,12 +2486,12 @@ static scxml_status analyze_datamodel(
             return scxml_analyze_fail(build, SCXML_INVALID_STRUCTURE,
                               scxml_syntax_node_location(child),
                               "CMeta data requires a nonempty id and exactly one of expr, src, or inline content");
-        /* SCXML QuickJS has no external-data resource acquisition API. */
-        if (build->quickjs_profile && source.impl != NULL)
+        if (build->quickjs_profile && expression.impl == NULL && source.impl == NULL &&
+            content_kind == SCXML_CONTENT_XML_UTF8)
             return scxml_analyze_fail(
                 build, SCXML_UNSUPPORTED_FEATURE,
                 scxml_syntax_node_location(child),
-                "QuickJS data src requires an unsupported resource profile");
+                "QuickJS data with XML markup requires DOM support");
         if (expression.impl != NULL && source.impl != NULL)
             return scxml_analyze_fail(
                 build, SCXML_INVALID_STRUCTURE,

@@ -77,8 +77,9 @@ scxml_status scxml_quickjs_compile(
     const scxml_quickjs_compile_options_v1 *options,
     scxml_diagnostic *diagnostic);
 
-cflow_statechart_instance_status scxml_quickjs_session_init(
-    scxml_session *session, const scxml_session_config *config,
-    const scxml_quickjs_session_options_v1 *options);
+bool scxml_quickjs_text_adapter_valid(const scxml_text_resource_adapter_v1 *adapter);
+scxml_expr_status scxml_quickjs_bind_data(
+    scxml_session_impl *session, scxml_expr_string_view text,
+    const cmeta_data_desc *type, void *destination, scxml_expr_diagnostic *diagnostic);
 
 #endif

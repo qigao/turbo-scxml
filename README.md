@@ -75,11 +75,15 @@ SCXML / CCXML / VoiceXML bytes
   -> Salts XmlParser
   -> TurboSCXML W3C semantic compiler
 
-<data src> resource bytes
+CMeta <data src> resource bytes
   -> explicit DataBind format provider
   -> CSerde
   -> precompiled DataBindNativePlan
   -> CMeta-native session state
+
+SCXML QuickJS <data src> authorized UTF-8
+  -> bounded JSON or normalized plain text
+  -> typed CMeta field
 ```
 
 An XML-formatted external data resource uses the DataBind XML provider; it is
@@ -244,6 +248,12 @@ The `quickjs` and `full` presets enable the bounded QuickJS-NG profiles. They im
 | SCXML datamodel | `turbo_scxml`, `<scxml/scxml.h>` |
 | CCXML conditions and dynamic strings | `turbo_ccxml_quickjs`, `<ccxml/quickjs.h>` |
 | VoiceXML datamodel | `turbo_voicexml_quickjs`, `<voicexml/quickjs.h>` |
+
+SCXML QuickJS callers must rebuild with `scxml_quickjs_session_options_v2`.
+For `<data src>`, supply a session data adapter and byte limit separately
+from the compile-time script adapter. The
+[migration example and error handling](docs/specs/scxml-remaining-conformance-design.md#quickjs-data-resources)
+cover authorization, early and late binding, JSON and normalized UTF-8 text.
 
 CCXML imports the current CMeta state and `event$` into a fresh context for each
 evaluation. Conditions use JavaScript truth conversion; dynamic destinations
@@ -423,8 +433,10 @@ matching static SDK family and its included dependency lock.
 - Use `vxml_session_submit_v4`, `vxml_session_navigation_request` and
   `vxml_dialog_manager_init_v4`. Migrate old submit/navigation projections
   and manager configurations directly.
-- Use the current VoiceXML V2 Collect and PromptMedia adapter records and
-  V3 completion/progress records. Retired layouts are not admitted.
+- Rebuild SCXML QuickJS sessions with V2 options and provide separate data
+  authorization for documents that use `<data src>`.
+- Use the VoiceXML V3 Collect adapter with V3 menu and V2 initial requests,
+  the V2 PromptMedia adapter and V3 completion/progress records.
 - Rebuild CCXML callers against the current exact datamodel and telephony
   adapter contracts.
 

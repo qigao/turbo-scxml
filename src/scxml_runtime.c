@@ -2639,24 +2639,59 @@ static scxml_expr_status apply_raw_external_data_initializer(
     return status;
 }
 
-static scxml_expr_status apply_external_data_initializer(
+static scxml_expr_status apply_quickjs_external_data(
     const scxml_assign_program *assignment,
-    scxml_session_impl *session, void *state,
-    scxml_expr_diagnostic *diagnostic) {
-    const cmeta_data_desc *destination = NULL;
-    const char *uri = NULL;
-    size_t uri_size = 0u;
-    if (assignment == NULL || session == NULL || state == NULL ||
-        !session->has_data_resources ||
-        !scxml_assign_external_source(
-            assignment, &uri, &uri_size, &destination) ||
-        uri == NULL || uri_size == 0u || destination == NULL ||
-        session->data_decode_storage == NULL ||
-        session->data_decode_storage_size == 0u)
+    const scxml_expr_system_values *system_values,
+    scxml_session_impl *session, const char *uri, size_t uri_size,
+    const cmeta_data_desc *destination, void *state, scxml_expr_diagnostic *diagnostic) {
+    scxml_text_resource resource = {0};
+    size_t offset, size;
+    if (!scxml_assign_destination_range(assignment, &offset, &size))
         return SCXML_EXPR_INVALID_ARGUMENT;
-
-    return apply_raw_external_data_initializer(
-        assignment, session, uri, uri_size, state, diagnostic);
+    quickjs_cmeta_presence *presence = scxml_quickjs_optional_field(system_values, offset);
+    if (presence == NULL) return SCXML_EXPR_INVALID_ARGUMENT;
+    /* SCXML 5.2 leaves an empty binding on failure, even when the native
+     * snapshot contains a host value or an earlier script assigned it. */
+    presence->defined = false;
+    const scxml_resource_status acquired = session->quickjs_data_resources.open(
+        session->data_resource_user, uri, uri_size,
+        session->max_data_resource_bytes, &resource);
+    if (acquired != SCXML_RESOURCE_OK) {
+        store_data_resource_diagnostic(
+            session, uri, uri_size, SCXML_DATA_RESOURCE_DIAGNOSTIC_ACQUIRE,
+            acquired, false, DATA_BIND_FORMAT_BINARY, DATA_BIND_OK, CSERDE_OK,
+            NULL, "QuickJS data resource acquisition failed");
+        return data_resource_failure(acquired);
+    }
+    scxml_expr_status status;
+    if (resource.size > session->max_data_resource_bytes ||
+        (resource.data == NULL && resource.size != 0u)) {
+        const scxml_resource_status invalid = resource.size > session->max_data_resource_bytes
+            ? SCXML_RESOURCE_LIMIT_EXCEEDED : SCXML_RESOURCE_INVALID_DATA;
+        store_data_resource_diagnostic(
+            session, uri, uri_size, SCXML_DATA_RESOURCE_DIAGNOSTIC_ACQUIRE,
+            invalid, false, DATA_BIND_FORMAT_BINARY, DATA_BIND_OK, CSERDE_OK,
+            NULL, "QuickJS data resource violates its byte view bounds");
+        status = data_resource_failure(invalid);
+    } else {
+        status = scxml_quickjs_bind_data(
+            session, (scxml_expr_string_view){resource.data != NULL ? resource.data : "",
+                                             resource.size},
+            destination, (unsigned char *)state + offset, diagnostic);
+        if (status != SCXML_EXPR_OK) {
+            const scxml_resource_status reason =
+                status == SCXML_EXPR_LIMIT_EXCEEDED ? SCXML_RESOURCE_LIMIT_EXCEEDED :
+                status == SCXML_EXPR_ALLOCATION_FAILED ? SCXML_RESOURCE_FAILED :
+                SCXML_RESOURCE_INVALID_DATA;
+            store_data_resource_diagnostic(
+                session, uri, uri_size, SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND,
+                reason, false, DATA_BIND_FORMAT_BINARY, DATA_BIND_OK, CSERDE_OK,
+                NULL, diagnostic->message);
+        }
+    }
+    session->quickjs_data_resources.close(session->data_resource_user, &resource);
+    presence->defined = status == SCXML_EXPR_OK;
+    return status;
 }
 
 static bool apply_data_initializers(
@@ -2713,8 +2748,17 @@ static bool apply_data_initializers(
         if (scxml_assign_external_source(
                 &block->assignments[index], &external_uri,
                 &external_uri_size, &external_destination)) {
-            status = apply_external_data_initializer(
-                &block->assignments[index], session, state, &diagnostic);
+            if (session == NULL || !session->has_data_resources) {
+                status = SCXML_EXPR_INVALID_ARGUMENT;
+            } else if (session->program->quickjs_profile) {
+                status = apply_quickjs_external_data(
+                    &block->assignments[index], system_values, session, external_uri, external_uri_size,
+                    external_destination, state, &diagnostic);
+            } else {
+                status = apply_raw_external_data_initializer(
+                    &block->assignments[index], session, external_uri, external_uri_size,
+                    state, &diagnostic);
+            }
         } else {
             status = scxml_assign_apply_with_system(
                 &block->assignments[index], state, is_active, active_user,

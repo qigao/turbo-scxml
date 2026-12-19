@@ -12,7 +12,9 @@ flowchart TB
     AST["TurboSCXML syntax snapshot<br/>bounded immutable copied views"]
     SEM["TurboSCXML semantic compiler<br/>W3C language rules"]
 
-    URI["external data resource bytes"]
+    URI["CMeta external data resource bytes"]
+    TEXT["SCXML QuickJS session data adapter"]
+    BIND["bounded JSON or normalized plain text"]
     FORMAT["explicit DataBind format provider<br/>JSON / YAML / CSV / XML"]
     CSERDE["CSerde token stream"]
     PLAN["precompiled DataBindNativePlan"]
@@ -21,6 +23,7 @@ flowchart TB
     SRC --> XML --> AST --> SEM
     SEM --> PLAN
     URI --> FORMAT --> CSERDE --> PLAN --> CMETA
+    TEXT --> BIND --> CMETA
 ```
 
 The two XML paths are intentionally different.
@@ -39,10 +42,9 @@ well-formedness engine.
 bounded immutable program-build storage so later compiler phases do not retain
 the parser document.
 
-`scxml_xml_decode.c` is also not a parser. It performs the narrow XML
-attribute entity unescape required before an already-parsed CMeta expression
-attribute is compiled. Structural XML validity and namespace processing have
-already completed in XmlParser.
+`scxml_xml_decode.c` decodes references in admitted attribute and inline
+text views, including QuickJS data literals. Structural XML validation and
+namespace processing have already completed in XmlParser.
 
 ## External typed data
 
@@ -88,7 +90,13 @@ Runtime owns only bounded mutable resources:
 - owned/buffer byte budgets;
 - diagnostic snapshot.
 
-Every admitted CMeta external initializer owns a compiled DataBindNativePlan. Runtime uses that plan for initialization, decoding and clearing; absence of a plan is an invalid configuration, not a reason to measure or rebuild the descriptor graph. The Session V5 boundary consumes bounded raw bytes and explicit DataBind formats only. SCXML QuickJS does not expose a data-resource acquisition contract and rejects `<data src>` at compilation; its separate script resource path remains unchanged.
+Every admitted CMeta external initializer owns a compiled DataBindNativePlan.
+Runtime uses the plan for initialization, decoding and clearing. A missing plan
+is an invalid configuration. CMeta Session V5 consumes bounded raw bytes and
+explicit DataBind formats. [SCXML QuickJS Session V2](scxml-remaining-conformance-design.md#quickjs-data-resources)
+uses its own authorized text adapter for `<data src>`. QuickJS parses JSON or
+normalizes plain text and publishes a typed CMeta value with its existing
+snapshot operations. Script acquisition retains its compile-time boundary.
 
 ## Ownership rules
 

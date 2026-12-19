@@ -13,8 +13,8 @@ The remaining assertions are implemented as four independently testable
 features over one shared execution model:
 
 1. `<data src>` uses a host-owned resource adapter at the exact early/late
-   binding point. The adapter exposes a CSerde reader and TurboSCXML uses
-   CBind to decode one value into the destination CMeta descriptor.
+   binding point. CMeta consumes explicitly formatted bytes through DataBind.
+   QuickJS consumes separately authorized UTF-8 through a session adapter.
 2. `<foreach>` may create a finite, program-declared supplemental variable
    when `item` or `index` is absent from the application CMeta root.
 3. CMeta value expressions retain unresolved data paths under an explicit
@@ -33,52 +33,73 @@ acquisition through `Salts::CHTTP`; it is not linked into the SCXML core.
 
 ## Data resource boundary
 
-`<data src>` is not fetched while XML is parsed or the program is compiled.
-The program retains the URI bytes and the exact destination descriptor. A
-session receives an optional versioned resource adapter through additive CMeta
-session options V3.
+Compilation retains the decoded URI and destination descriptor. The session
+opens resources at early binding or on the first late entry. The host
+authorizes each logical URI and enforces transport policy and deadlines.
+Every successful open gets exactly one close, even on conversion failure.
+The session copies adapter operations. The host keeps the adapter user
+alive through session destruction.
+
+CMeta session V5 uses `scxml_data_resource_adapter_v2` for counted bytes
+and an explicit DataBind format. The compiled native plan and session
+workspace govern decoding, replacement and cleanup. Environment overrides
+can suppress top-level initialization. See the
+[DataBind boundary](scxml-xml-databind-boundary.md) for ownership details.
+
+### QuickJS data resources
+
+[SCXML §5.2](https://www.w3.org/TR/scxml/#data) and
+[§B.2.1](https://www.w3.org/TR/scxml/#ecma-datamodel) specify the binding
+time and interpretation. Using the compile-time script loader for data
+would extend its authority and fetch late data too early. Session V2
+accepts an independently configured instance of the existing UTF-8 text
+adapter type. A document with `<data src>` requires it and a positive
+byte limit below `SIZE_MAX`. Missing authorization or invalid configuration
+returns `CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT` before the first read.
+
+Given a compiled program in `config`, a host adapter `authorized_data`,
+its context `policy` and a matching native object `initial`, initialize the
+session as follows.
 
 ```c
-typedef enum scxml_resource_status {
-    SCXML_RESOURCE_OK = 0,
-    SCXML_RESOURCE_NOT_FOUND,
-    SCXML_RESOURCE_TIMEOUT,
-    SCXML_RESOURCE_DENIED,
-    SCXML_RESOURCE_LIMIT_EXCEEDED,
-    SCXML_RESOURCE_INVALID_DATA,
-    SCXML_RESOURCE_FAILED
-} scxml_resource_status;
-
-typedef struct scxml_data_resource {
-    cserde_reader reader;
-    void *lease;
-} scxml_data_resource;
-
-typedef struct scxml_data_resource_adapter_v1 {
-    uint32_t abi_version;
-    size_t struct_size;
-    scxml_resource_status (*open)(
-        void *user, const char *uri, size_t uri_size,
-        const cmeta_data_desc *expected, scxml_data_resource *out);
-    void (*close)(void *user, scxml_data_resource *resource);
-} scxml_data_resource_adapter_v1;
+scxml_quickjs_session_options_v2 options = {
+    .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+    .struct_size = sizeof(options),
+    .initial_state = &initial,
+    .data_resources = &authorized_data,
+    .data_resource_user = policy,
+    .max_data_resource_bytes = 4096u
+};
+cflow_statechart_instance_status status =
+    scxml_session_init_quickjs(&session, &config, &options);
 ```
 
-Successful `open` returns one READY CSerde reader and an optional adapter-owned
-lease. TurboSCXML calls `close` exactly once after decode, including decode
-failure. The reader must contain exactly one value; trailing tokens are an
-error. The adapter and its user pointer remain borrowed until session destroy.
+Use the session only on `CFLOW_STATECHART_INSTANCE_OK`. The provider returns
+a counted UTF-8 view borrowed until close. The engine checks the byte bound
+before copying, rejects embedded NUL and invalid UTF-8, and accepts an
+initial UTF-8 BOM. Inline input is limited by `max_literal_bytes` before
+XML reference decoding. External text bypasses XML reference decoding.
+The conversion owns one temporary input copy plus its terminator.
+Provider I/O precedes the QuickJS evaluation deadline.
 
-The session owns aligned zero-state decode scratch, bounded CBind scratch, and
-the staged destination. Decode completes before the destination is replaced.
-Provider error, malformed tokens, type/range mismatch, trailing tokens, or a
-limit violation raises `error.execution`; no partial destination is published.
-Top-level environment overrides suppress resource loading exactly as they
-suppress expression/inline initializers.
+The parser reads JSON without executing the bytes. Only a JSON syntax
+mismatch selects plain text with collapsed XML whitespace. JSON string
+spacing survives. Data beginning with `<` after leading XML whitespace
+is reserved for unsupported DOM input. Inline markup fails compilation.
+At runtime, XML input, invalid data, quota violations and provider failures
+queue `error.execution`. The native destination remains intact, scripts
+see `undefined` and sibling initializers continue.
+`scxml_session_copy_data_resource_diagnostic` reports the last external
+failure at acquisition or native binding with `has_format == false`.
+The profile supports simple named scalar and one-level sequence fields
+subject to conversion, heap, stack and snapshot limits. Tests 446 and 558
+exercise both inline and external sources.
 
-The core never interprets a URI, opens a file, performs HTTP, guesses a media
-type, or falls back to inline content. A host may implement `file:`, HTTPS, an
-artifact store, or an in-memory test source behind the same adapter and policy.
+Migrate callers to V2 and recompile. Leave the data adapter fields zeroed
+for programs without external data. Budget a scope effect ticket for
+declarations without `expr`. To roll back, remove external data, replace
+inline data with explicit typed initializers and rebuild with the matching
+previous SDK.
 
 ### Optional CHTTP transport adapter
 
@@ -105,9 +126,9 @@ introspection, so the adapter cannot verify this precondition. The adapter
 passes a positive HTTP-result wait deadline to CHTTP and checks its own
 source/decode limit after transport completion. CHTTP may continue terminal
 cancellation/drain after the result deadline, so that deadline is not a hard
-wall-clock bound for `open()`. A data decoder selected by one unambiguous,
-exact configured `Content-Type` owns any DOM and CSerde reader until `close`.
-Script text additionally requires valid UTF-8 before compilation.
+wall-clock bound for `open()`. CMeta data acquisition maps an authorized
+`Content-Type` to an explicit format and holds the response bytes until
+`close`. The text adapter requires valid UTF-8.
 
 Current CHTTP supports HTTP/1 over `tcp://` or local Pipe only; it has no TLS.
 Consequently the adapter rejects `https` rather than downgrading it. TLS can
@@ -156,7 +177,7 @@ fabricated and no undefined/null fallback is introduced.
 The prior QuickJS/HTTP design from the original TurboUtils repository is
 retained with current names and boundaries:
 
-- build option `TURBOSCXML_ENABLE_QUICKJS`, default `OFF`;
+- the Slate `quickjs` and `full` presets enable the sandbox;
 - exact `datamodel="quickjs-sandbox"` admission only through
   `scxml_compile_quickjs()`;
 - no QuickJS type appears in an installed header;
@@ -178,7 +199,7 @@ retained with current names and boundaries:
   Use a distinct processor name and explicit boolean guards for documents
   shared with the previous SDK. The QuickJS regression suite runs the
   [local W3C transformations](../../tests/w3c/README.md) for assertions
-  278, 444, 445, 448, 449, 451, 456, 457, 459, 460, 560, 562, 569 and 578.
+  278, 444, 445, 446, 448, 449, 451, 456, 457, 459, 460, 558, 560, 562, 569 and 578.
   Tests 560, 562 and 578 use
   `#_internal` to exercise event conversion independently of transport.
   The standard `ecmascript` profile
@@ -195,7 +216,7 @@ retained with current names and boundaries:
   The session tracks presence separately because a zero sentinel would
   conflate valid values and replacing the host field would break the ABI.
   Native storage keeps its normal ownership and destruction rules.
-  Only documents using empty declarations pay for three presence tables
+  Documents with declarations lacking `expr` use three presence tables
   indexed by root field under `max_storage_bytes`. One additional table
   fits within each script's `max_snapshot_bytes`. Publication and rollback
   share one effect ticket with script variables. Budget for that ticket
@@ -237,7 +258,7 @@ retained with current names and boundaries:
   XML markup, typed scalar payloads and CMeta sessions keep their previous
   representation. To pass literal text such as `[1]`, select a typed string.
   Before rolling back, remove guards that depend on structured JSON data.
-  This does not add DOM conversion or external `data src` to SCXML.
+  Event DOM conversion remains outside this profile.
 - Named internal parameters and completion data can select or reorder
   fields from the root layout. Only the selected fields are visible on
   `_event.data`. The shared bridge checks each field's offset and native
@@ -274,10 +295,10 @@ discard adapters.
 
 ## Compatibility and dependencies
 
-- Existing null/CMeta compile and session entry points retain their layout and
-  behavior. New behavior is exposed through additive versioned entry points.
-- `Salts::CSerde` is a public type dependency only for the V3 resource
-  adapter; `Salts::CBind` is a private implementation dependency.
+- Null and CMeta entry points retain their layout. QuickJS sessions use
+  V2 exclusively. Compile options and the shared text adapter remain V1.
+- The CMeta data provider returns bytes with an explicit DataBind format.
+  The engine owns the format reader and native plan.
 - `Salts::CHTTP` is required only by the separately exported optional
   `TurboSCXML::CHttpResource` target. Its blocking client has one progress
   owner and is not shared concurrently between sessions.
@@ -289,9 +310,12 @@ discard adapters.
 
 ## Verification
 
-Each feature starts with a failing focused TinyTest and then promotes only its
-covered W3C rows. Required evidence is:
+Each feature starts with a failing focused TinyTest and promotes only its
+covered W3C rows. The suites exercise the following cases.
 
+- Tests 446 and 558 cover typed arrays and normalized text. Adjacent tests
+  check V2 admission, late reentry, provider denial, byte and array limits,
+  invalid UTF-8, XML references, cleanup, diagnostic copies and recovery.
 - 552: open timing for early and late binding, one decode, exactly-once close,
   environment override suppression, provider/decode/trailing-token failures,
   and bound limits;

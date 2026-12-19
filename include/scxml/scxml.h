@@ -31,7 +31,7 @@ extern "C" {
 #define SCXML_DATA_RESOURCE_DIAGNOSTIC_PATH_CAPACITY 260u
 #define SCXML_DATA_RESOURCE_DIAGNOSTIC_MESSAGE_CAPACITY 512u
 #define SCXML_QUICKJS_COMPILE_OPTIONS_ABI_V1 1u
-#define SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1 1u
+#define SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2 2u
 #define SCXML_TEXT_RESOURCE_ADAPTER_ABI_V1 1u
 #define SCXML_CMETA_DEFAULT_MAX_ITERATIONS 65536u
 #define SCXML_CMETA_DEFAULT_MAX_DATA_DEPTH 32u
@@ -239,7 +239,7 @@ typedef struct scxml_cmeta_session_options_v5 {
     size_t max_data_resource_bytes;
 } scxml_cmeta_session_options_v5;
 
-/** Adapter-owned immutable UTF-8 text returned during program admission. */
+/** Adapter-owned immutable UTF-8 text, borrowed until the matching close. */
 typedef struct scxml_text_resource {
     const char *data;
     size_t size;
@@ -247,9 +247,10 @@ typedef struct scxml_text_resource {
 } scxml_text_resource;
 
 /**
- * Synchronous compile-time boundary for `<script src>`. URI and result views
- * are borrowed only for the call. A successful `open` is paired with exactly
- * one `close`, after TurboSCXML has copied the bounded source text.
+ * Synchronous UTF-8 acquisition for separately configured script and data
+ * resources. The provider authorizes the URI and enforces deadlines and the
+ * byte limit. The URI is borrowed during open. Each successful open has
+ * exactly one close, including on errors.
  */
 typedef struct scxml_text_resource_adapter_v1 {
     uint32_t abi_version;
@@ -268,8 +269,9 @@ typedef struct scxml_text_resource_adapter_v1 {
  * integer range. Bool, integer, float, string, enum, struct, and one-level
  * sequence values are admitted; unsupported or nested generic shapes fail
  * compilation instead of failing during session execution.
- * An empty declaration such as `<data id="value"/>` binds an existing
- * scalar or sequence root field to JavaScript undefined. The session
+ * A declaration without expr, such as `<data id="value"/>`, binds an existing
+ * scalar or sequence root field to JavaScript undefined until a value is
+ * assigned. This includes inline and provider data. The session
  * retains its typed storage and tracks presence separately. Declare that
  * field once with a simple non-reserved name. Presence counts toward
  * max_storage_bytes and script max_snapshot_bytes and shares the script
@@ -310,12 +312,21 @@ typedef struct scxml_quickjs_compile_options_v1 {
     void *script_resource_user;
 } scxml_quickjs_compile_options_v1;
 
-/** Initial CMeta object copied by one QuickJS-profile session. */
-typedef struct scxml_quickjs_session_options_v1 {
+/**
+ * Initial state is copied during session creation. Only data_resources
+ * authorizes QuickJS `<data src>` reads. Supply a positive byte limit with
+ * that adapter. Its operations are copied and its user must outlive the
+ * session. Acquisition runs synchronously at early or first late binding.
+ * Plain text and JSON are data only. XML documents are unsupported.
+ */
+typedef struct scxml_quickjs_session_options_v2 {
     uint32_t abi_version;
     size_t struct_size;
     const void *initial_state;
-} scxml_quickjs_session_options_v1;
+    const scxml_text_resource_adapter_v1 *data_resources;
+    void *data_resource_user;
+    size_t max_data_resource_bytes;
+} scxml_quickjs_session_options_v2;
 
 typedef enum scxml_program_requirement {
     SCXML_REQUIREMENT_NONE = 0u,
@@ -837,11 +848,17 @@ cflow_statechart_instance_status scxml_session_init_cmeta_v5(
     const scxml_session_config *config,
     const scxml_cmeta_session_options_v5 *options);
 
-/** Initialize one session for a QuickJS-compiled program. */
+/**
+ * Missing required data authorization or invalid bounds return
+ * CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT. Resource or conversion failures
+ * at binding raise error.execution and expose undefined to scripts while
+ * retaining native ownership of the previous typed value.
+ * See scxml_session_copy_data_resource_diagnostic.
+ */
 cflow_statechart_instance_status scxml_session_init_quickjs(
     scxml_session *session,
     const scxml_session_config *config,
-    const scxml_quickjs_session_options_v1 *options);
+    const scxml_quickjs_session_options_v2 *options);
 
 cflow_mailbox_status scxml_session_try_send(
     scxml_session *session, const cflow_event_view *event);

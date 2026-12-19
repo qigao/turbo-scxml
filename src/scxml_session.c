@@ -257,7 +257,8 @@ static cflow_statechart_instance_status retain_supplemental_scope(
 
 static cflow_statechart_instance_status retain_data_resource_options(
     scxml_session_impl *session,
-    const scxml_cmeta_session_options_v5 *options) {
+    const scxml_cmeta_session_options_v5 *options,
+    const scxml_quickjs_session_options_v2 *quickjs) {
     size_t assignment;
     size_t max_size = 0u;
     size_t max_align = 0u;
@@ -290,6 +291,15 @@ static cflow_statechart_instance_status retain_data_resource_options(
     if (max_size == 0u) return CFLOW_STATECHART_INSTANCE_OK;
     /* Supplied resource configuration was admitted at the public entry.
        Here require it only if a compiled external initializer needs it. */
+    if (quickjs != NULL) {
+        if (quickjs->data_resources == NULL)
+            return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
+        session->quickjs_data_resources = *quickjs->data_resources;
+        session->data_resource_user = quickjs->data_resource_user;
+        session->max_data_resource_bytes = quickjs->max_data_resource_bytes;
+        session->has_data_resources = true;
+        return CFLOW_STATECHART_INSTANCE_OK;
+    }
     if (options == NULL || max_size > SIZE_MAX - (max_align - 1u))
         return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
     allocation_size = max_size + max_align - 1u;
@@ -684,7 +694,8 @@ static cflow_statechart_instance_status scxml_session_init_model(
     const scxml_cmeta_environment_override *environment_overrides,
     size_t environment_override_count,
     const scxml_cmeta_session_options_v5 *resource_options,
-    bool quickjs_profile) {
+    const scxml_quickjs_session_options_v2 *quickjs) {
+    const bool quickjs_profile = quickjs != NULL;
     scxml_session_impl *impl;
     const scxml_program_impl *program;
     cflow_statechart_instance_config native_config;
@@ -854,7 +865,7 @@ static cflow_statechart_instance_status scxml_session_init_model(
             free(impl);
             return status;
         }
-        status = retain_data_resource_options(impl, resource_options);
+        status = retain_data_resource_options(impl, resource_options, quickjs);
         if (status != CFLOW_STATECHART_INSTANCE_OK) {
             session_free_storage(impl);
             free(impl);
@@ -1106,7 +1117,7 @@ cflow_statechart_instance_status scxml_session_init(
     scxml_session *session,
     const scxml_session_config *config) {
     return scxml_session_init_model(
-        session, config, SCXML_DATA_MODEL_NULL, NULL, NULL, 0u, NULL, false);
+        session, config, SCXML_DATA_MODEL_NULL, NULL, NULL, 0u, NULL, NULL);
 }
 
 cflow_statechart_instance_status scxml_session_init_cmeta_v5(
@@ -1129,26 +1140,24 @@ cflow_statechart_instance_status scxml_session_init_cmeta_v5(
         session, config, SCXML_DATA_MODEL_CMETA,
         options->initial_state, options->environment_overrides,
         options->environment_override_count,
-        options->data_resources != NULL ? options : NULL, false);
-}
-
-cflow_statechart_instance_status scxml_session_init_quickjs_model(
-    scxml_session *session, const scxml_session_config *config,
-    const scxml_quickjs_session_options_v1 *options) {
-    if (options == NULL ||
-        options->abi_version != SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1 ||
-        options->struct_size != sizeof(*options) ||
-        options->initial_state == NULL)
-        return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
-    return scxml_session_init_model(
-        session, config, SCXML_DATA_MODEL_CMETA,
-        options->initial_state, NULL, 0u, NULL, true);
+        options->data_resources != NULL ? options : NULL, NULL);
 }
 
 cflow_statechart_instance_status scxml_session_init_quickjs(
     scxml_session *session, const scxml_session_config *config,
-    const scxml_quickjs_session_options_v1 *options) {
-    return scxml_quickjs_session_init(session, config, options);
+    const scxml_quickjs_session_options_v2 *options) {
+    if (options == NULL ||
+        options->abi_version != SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2 ||
+        options->struct_size != sizeof(*options) ||
+        options->initial_state == NULL ||
+        (options->data_resources != NULL &&
+         (!scxml_quickjs_text_adapter_valid(options->data_resources) ||
+          options->max_data_resource_bytes == 0u ||
+          options->max_data_resource_bytes == SIZE_MAX)))
+        return CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
+    return scxml_session_init_model(
+        session, config, SCXML_DATA_MODEL_CMETA,
+        options->initial_state, NULL, 0u, NULL, options);
 }
 
 cflow_mailbox_status scxml_session_try_send(

@@ -1,7 +1,6 @@
 #include "scxml_quickjs.h"
 #include "scxml_analyze.h"
 #include "scxml_program.h"
-#include "scxml_session.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -10,6 +9,7 @@
 #include <string.h>
 
 #if TURBOSCXML_HAS_QUICKJS
+#include <core/vstr.h>
 #include <quickjs.h>
 #endif
 
@@ -815,69 +815,72 @@ static JSValue quickjs_in_state(
 }
 
 /* Only visit freshly parsed JSON. It has no getters, cycles or inherited
- * enumerable entries to charge. The input is bounded by event metadata. */
-static bool quickjs_json_fits(
+ * enumerable entries to charge. Each caller enforces its input byte limit. */
+static scxml_expr_status quickjs_check_json(
     quickjs_conversion *conversion, JSValueConst value, size_t depth) {
     JSContext *context = conversion->context;
     const scxml_quickjs_compile_options_v1 *limits = conversion->limits;
     JSPropertyEnum *properties = NULL;
     uint32_t count = 0u;
-    bool ok;
-    if (depth > limits->max_conversion_depth) return false;
+    scxml_expr_status status = SCXML_EXPR_OK;
+    if (depth > limits->max_conversion_depth) return SCXML_EXPR_LIMIT_EXCEEDED;
     if (JS_IsString(value)) {
         size_t size;
         const char *text = JS_ToCStringLen(context, &size, value);
-        if (text == NULL) return false;
+        if (text == NULL) return SCXML_EXPR_EVALUATION_ERROR;
         JS_FreeCString(context, text);
-        return size <= limits->max_string_bytes;
+        return size <= limits->max_string_bytes ? SCXML_EXPR_OK : SCXML_EXPR_LIMIT_EXCEEDED;
     }
-    if (!JS_IsObject(value)) return true;
+    if (!JS_IsObject(value)) return SCXML_EXPR_OK;
     if (JS_GetOwnPropertyNames(context, &properties, &count, value,
                                JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0)
-        return false;
-    ok = !JS_IsArray(value) || count <= limits->max_array_items;
-    for (uint32_t i = 0u; ok && i < count; ++i) {
+        return SCXML_EXPR_EVALUATION_ERROR;
+    if (JS_IsArray(value) && count > limits->max_array_items)
+        status = SCXML_EXPR_LIMIT_EXCEEDED;
+    for (uint32_t i = 0u; status == SCXML_EXPR_OK && i < count; ++i) {
         const JSAtom key = properties[i].atom;
         if (!quickjs_property_budget(conversion)) {
-            ok = false;
+            status = SCXML_EXPR_LIMIT_EXCEEDED;
             break;
         }
         if (!JS_IsArray(value)) {
             size_t size;
             const char *name = JS_AtomToCStringLen(context, &size, key);
             if (name == NULL) {
-                ok = false;
+                status = SCXML_EXPR_EVALUATION_ERROR;
                 break;
             }
             JS_FreeCString(context, name);
             if (size > limits->max_string_bytes) {
-                ok = false;
+                status = SCXML_EXPR_LIMIT_EXCEEDED;
                 break;
             }
         }
         JSValue child = JS_GetProperty(context, value, key);
-        ok = !JS_IsException(child) && quickjs_json_fits(conversion, child, depth + 1u);
+        status = JS_IsException(child) ? SCXML_EXPR_EVALUATION_ERROR
+                                       : quickjs_check_json(conversion, child, depth + 1u);
         JS_FreeValue(context, child);
     }
     JS_FreePropertyEnum(context, properties, count);
-    return ok;
+    return status;
 }
 
-static JSValue quickjs_event_text(
-    quickjs_conversion *conversion, scxml_expr_string_view text) {
+/* Input has a trailing NUL. Scratch has room for text.size + 1 bytes and
+ * may alias the input because normalization only removes characters. */
+static JSValue quickjs_text_value(
+    quickjs_conversion *conversion, scxml_expr_string_view text,
+    char *normalized, const char *source_name, scxml_expr_status *error) {
     JSContext *context = conversion->context;
-    char normalized[SCXML_EVENT_METADATA_CAPACITY + 1u];
-    if (text.data == NULL || text.size > SCXML_EVENT_METADATA_CAPACITY)
-        return JS_EXCEPTION;
-    /* The row or completion slot owns a terminated copy. Preserve spaces
-     * inside JSON strings by parsing before XML whitespace normalization. */
-    JSValue data = JS_ParseJSON(context, text.data, text.size, "<scxml-event>");
+    /* Preserve whitespace inside JSON strings. */
+    JSValue data = JS_ParseJSON(context, text.data, text.size, source_name);
     if (!JS_IsException(data)) {
-        if (quickjs_json_fits(conversion, data, 1u)) return data;
+        const scxml_expr_status status = quickjs_check_json(conversion, data, 1u);
+        if (status == SCXML_EXPR_OK) return data;
+        if (error != NULL) *error = status;
         JS_FreeValue(context, data);
         return JS_EXCEPTION;
     }
-    /* B.2.8.1 classifies non-JSON text as a string. Heap, stack and other
+    /* B.2.1 and B.2.8.1 classify plain text as a string. Heap, stack and other
      * runtime errors must still fail the evaluation. */
     JSValue exception = JS_GetException(context);
     JSValue name = JS_IsError(exception)
@@ -889,8 +892,19 @@ static JSValue quickjs_event_text(
     JS_FreeValue(context, exception);
     if (!syntax_error) return JS_EXCEPTION;
     const size_t size = scxml_analyze_normalize_text(normalized, text.data, text.size);
-    if (size > conversion->limits->max_string_bytes) return JS_EXCEPTION;
+    if (size > conversion->limits->max_string_bytes) {
+        if (error != NULL) *error = SCXML_EXPR_LIMIT_EXCEEDED;
+        return JS_EXCEPTION;
+    }
     return JS_NewStringLen(context, normalized, size);
+}
+
+static JSValue quickjs_event_text(
+    quickjs_conversion *conversion, scxml_expr_string_view text) {
+    char normalized[SCXML_EVENT_METADATA_CAPACITY + 1u];
+    if (text.data == NULL || text.size > SCXML_EVENT_METADATA_CAPACITY)
+        return JS_EXCEPTION;
+    return quickjs_text_value(conversion, text, normalized, "<scxml-event>", NULL);
 }
 
 static bool quickjs_install_system_values(
@@ -1021,6 +1035,45 @@ static scxml_expr_status quickjs_expression_report(
     return status;
 }
 
+static scxml_expr_status quickjs_stage_field(
+    quickjs_conversion *conversion, const cmeta_data_desc *type,
+    JSValueConst result, quickjs_cmeta_state_scratch *staged) {
+    if (type->storage_type->size > conversion->limits->max_snapshot_bytes)
+        return SCXML_EXPR_LIMIT_EXCEEDED;
+    if (!quickjs_cmeta_value_zero_snapshot(
+            staged, type, conversion->limits->max_snapshot_bytes))
+        return SCXML_EXPR_ALLOCATION_FAILED;
+    return quickjs_export_value(
+        conversion, type, type->storage_type, result, staged->value, 1u)
+        ? SCXML_EXPR_OK : SCXML_EXPR_TYPE_MISMATCH;
+}
+
+static scxml_expr_status quickjs_finish_evaluation(
+    scxml_session_impl *session, bool owns_deadline, JSValue result,
+    scxml_expr_status status, const char *message, scxml_expr_diagnostic *diagnostic) {
+    scxml_quickjs_runtime *runtime = session->quickjs_runtime;
+    if (runtime->core.interrupted && status != SCXML_EXPR_OK) {
+        status = SCXML_EXPR_LIMIT_EXCEEDED;
+        message = "QuickJS transaction deadline exceeded";
+    }
+    quickjs_deadline_end(runtime, owns_deadline);
+    if (runtime->core.context != NULL) {
+        JS_SetContextOpaque((JSContext *)runtime->core.context, NULL);
+        JS_FreeValue((JSContext *)runtime->core.context, result);
+        quickjs_context_destroy(runtime);
+    }
+    if (status != SCXML_EXPR_OK) {
+        scxml_quickjs_runtime_destroy(runtime);
+        if (scxml_quickjs_runtime_init(
+                runtime, &session->program->quickjs_options, NULL, 0u) != SCXML_QUICKJS_OK) {
+            message = "QuickJS runtime recovery failed";
+            status = SCXML_EXPR_EVALUATION_ERROR;
+        }
+    }
+    return quickjs_expression_report(
+        diagnostic, status, status == SCXML_EXPR_OK ? NULL : message);
+}
+
 static bool quickjs_convert_scalar_result(
     scxml_quickjs_runtime *runtime, JSValueConst result,
     scxml_expr_value_kind expected_kind,
@@ -1085,6 +1138,80 @@ static bool quickjs_convert_scalar_result(
     return true;
 }
 #endif
+
+scxml_expr_status scxml_quickjs_bind_data(
+    scxml_session_impl *session, scxml_expr_string_view text,
+    const cmeta_data_desc *type, void *destination, scxml_expr_diagnostic *diagnostic) {
+#if !TURBOSCXML_HAS_QUICKJS
+    (void)session;
+    (void)text;
+    (void)type;
+    (void)destination;
+    (void)diagnostic;
+    return SCXML_EXPR_EVALUATION_ERROR;
+#else
+    if (session == NULL || session->quickjs_runtime == NULL || type == NULL ||
+        destination == NULL || text.data == NULL || text.size == SIZE_MAX)
+        return quickjs_expression_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT,
+                                         "Invalid QuickJS data binding");
+    if (memchr(text.data, '\0', text.size) != NULL ||
+        !vstr_utf8_valid(vstr_from_buf(text.data, text.size)))
+        return quickjs_expression_report(diagnostic, SCXML_EXPR_EVALUATION_ERROR,
+                                         "QuickJS data requires UTF-8 without NUL");
+    if (text.size >= 3u && memcmp(text.data, "\xef\xbb\xbf", 3u) == 0) {
+        text.data += 3u;
+        text.size -= 3u;
+    }
+    /* Providers return counted views. JS_ParseJSON requires a sentinel.
+     * This buffer also holds normalized text after a syntax mismatch. */
+    char *bytes = malloc(text.size + 1u);
+    if (bytes == NULL)
+        return quickjs_expression_report(diagnostic, SCXML_EXPR_ALLOCATION_FAILED,
+                                         "QuickJS data allocation failed");
+    memcpy(bytes, text.data, text.size);
+    bytes[text.size] = '\0';
+    if (bytes[strspn(bytes, " \r\n\t")] == '<') {
+        free(bytes);
+        return quickjs_expression_report(diagnostic, SCXML_EXPR_EVALUATION_ERROR,
+                                         "QuickJS XML data requires DOM support");
+    }
+    scxml_quickjs_runtime *runtime = session->quickjs_runtime;
+    const scxml_quickjs_compile_options_v1 *options = &session->program->quickjs_options;
+    quickjs_conversion conversion;
+    quickjs_cmeta_state_scratch staged = {0};
+    JSValue result = JS_UNDEFINED;
+    bool owns_deadline = false;
+    scxml_expr_status status = SCXML_EXPR_EVALUATION_ERROR;
+    const char *message = "QuickJS data context creation failed";
+    if (quickjs_context_recreate(runtime, NULL, 0u) != SCXML_QUICKJS_OK ||
+        !quickjs_conversion_init(&conversion, runtime, options, session->program->cmeta_root))
+        goto cleanup;
+    owns_deadline = quickjs_deadline_begin(runtime, options->max_eval_milliseconds);
+    result = quickjs_text_value(
+        &conversion, (scxml_expr_string_view){bytes, text.size}, bytes, "<scxml-data>", &status);
+    if (JS_IsException(result)) {
+        message = "QuickJS data parsing failed or exceeded conversion limits";
+        goto cleanup;
+    }
+    /* Validation and native export are separate traversals of the same value. */
+    conversion.properties = 0u;
+    status = quickjs_stage_field(&conversion, type, result, &staged);
+    if (status != SCXML_EXPR_OK) {
+        message = "QuickJS data is incompatible or exceeds conversion limits";
+        goto cleanup;
+    }
+    if (quickjs_deadline_expired(runtime)) {
+        status = SCXML_EXPR_LIMIT_EXCEEDED;
+        message = "QuickJS data transaction deadline exceeded";
+        goto cleanup;
+    }
+    quickjs_cmeta_state_publish(destination, &staged);
+cleanup:
+    quickjs_cmeta_state_scratch_destroy(&staged);
+    free(bytes);
+    return quickjs_finish_evaluation(session, owns_deadline, result, status, message, diagnostic);
+#endif
+}
 
 scxml_expr_status scxml_quickjs_evaluate_expression(
     const char *source, size_t source_size,
@@ -1222,18 +1349,8 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     } else if (output.typed != NULL && !clears_field) {
         /* Undefined has no native representation. A typed replacement is
          * staged separately so a getter or conversion cannot destroy it. */
-        if (!quickjs_cmeta_value_zero_snapshot(
-                &typed, output.typed,
-                program->quickjs_options.max_snapshot_bytes)) {
-            expression_status = SCXML_EXPR_ALLOCATION_FAILED;
-            quickjs_diagnostic(quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
-                               "QuickJS field staging failed");
-            goto cleanup;
-        }
-        if (!quickjs_export_value(
-                &conversion, output.typed, output.typed->storage_type,
-                result, typed.value, 1u)) {
-            expression_status = SCXML_EXPR_TYPE_MISMATCH;
+        expression_status = quickjs_stage_field(&conversion, output.typed, result, &typed);
+        if (expression_status != SCXML_EXPR_OK) {
             quickjs_diagnostic(quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
                                "QuickJS field is incompatible or exceeds conversion limits");
             goto cleanup;
@@ -1258,38 +1375,11 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     expression_status = SCXML_EXPR_OK;
 cleanup:
     quickjs_cmeta_state_scratch_destroy(&typed);
-    if (runtime != NULL && runtime->core.interrupted &&
-        expression_status != SCXML_EXPR_OK) {
-        expression_status = SCXML_EXPR_LIMIT_EXCEEDED;
-        quickjs_diagnostic(
-            quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
-            "QuickJS expression transaction deadline exceeded");
-    }
-    if (runtime != NULL) quickjs_deadline_end(runtime, owns_deadline);
-    if (runtime != NULL && runtime->core.context != NULL) {
-        JS_SetContextOpaque((JSContext *)runtime->core.context, NULL);
-        if (!JS_IsUndefined(result))
-            JS_FreeValue((JSContext *)runtime->core.context, result);
-        quickjs_context_destroy(runtime);
-    }
-    if (runtime != NULL && expression_status != SCXML_EXPR_OK) {
-        scxml_quickjs_runtime_destroy(runtime);
-        if (scxml_quickjs_runtime_init(
-                runtime, &program->quickjs_options,
-                NULL, 0u) != SCXML_QUICKJS_OK) {
-            quickjs_diagnostic(
-                quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
-                "QuickJS expression runtime recovery failed");
-            expression_status = SCXML_EXPR_EVALUATION_ERROR;
-        }
-    }
     free(wrapped);
-    return quickjs_expression_report(
-        diagnostic, expression_status,
-        expression_status == SCXML_EXPR_OK ? NULL
-            : quickjs_diagnostic_text[0] != '\0'
-                ? quickjs_diagnostic_text
-                : "QuickJS expression evaluation failed");
+    return quickjs_finish_evaluation(
+        session, owns_deadline, result, expression_status,
+        quickjs_diagnostic_text[0] != '\0'
+            ? quickjs_diagnostic_text : "QuickJS expression evaluation failed", diagnostic);
 #endif
 }
 
@@ -1576,8 +1666,9 @@ scxml_status scxml_quickjs_compile(
 #endif
 }
 
-cflow_statechart_instance_status scxml_quickjs_session_init(
-    scxml_session *session, const scxml_session_config *config,
-    const scxml_quickjs_session_options_v1 *options) {
-    return scxml_session_init_quickjs_model(session, config, options);
+bool scxml_quickjs_text_adapter_valid(const scxml_text_resource_adapter_v1 *adapter) {
+    return adapter != NULL &&
+        adapter->abi_version == SCXML_TEXT_RESOURCE_ADAPTER_ABI_V1 &&
+        adapter->struct_size >= sizeof(*adapter) &&
+        adapter->open != NULL && adapter->close != NULL;
 }

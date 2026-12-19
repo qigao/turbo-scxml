@@ -494,14 +494,6 @@ bool scxml_emit_evaluate_session_transition_guard(
 
 static scxml_status emit_executable_node(scxml_build *build, scxml_syntax_node node);
 
-static bool text_resource_adapter_valid(
-    const scxml_text_resource_adapter_v1 *adapter) {
-    return adapter != NULL &&
-        adapter->abi_version == SCXML_TEXT_RESOURCE_ADAPTER_ABI_V1 &&
-        adapter->struct_size >= sizeof(*adapter) &&
-        adapter->open != NULL && adapter->close != NULL;
-}
-
 static scxml_status emit_script_descriptor(
     scxml_build *build, scxml_syntax_node node, bool root,
     size_t *out_script) {
@@ -522,7 +514,7 @@ static scxml_status emit_script_descriptor(
         build->script_index >= build->script_capacity)
         return SCXML_NATIVE_IR_REJECTED;
     if (source_attribute.impl != NULL) {
-        if (!text_resource_adapter_valid(
+        if (!scxml_quickjs_text_adapter_valid(
                 build->quickjs_options.script_resources))
             return scxml_analyze_fail(
                 build, SCXML_INVALID_STRUCTURE,
@@ -1512,6 +1504,22 @@ static scxml_status emit_data_initializer(
     status = decode_cmeta_attribute_source(
         build, location, "data id", &location_source, &location_size);
     if (status != SCXML_OK) return status;
+    /* Uninitialized declarations and failed data reads both need an
+     * ECMAScript undefined binding independent of the native value. */
+    if (build->quickjs_profile && expression.impl == NULL) {
+        const cmeta_data_struct_shape *shape = build->cmeta_root->shape;
+        const cmeta_data_field_desc *field =
+            find_root_data_field(build->cmeta_root, location_source, location_size);
+        if (field == NULL || field->value->kind == CMETA_DATA_STRUCT ||
+            location_source[0] == '_' ||
+            !scxml_quickjs_binding_name_valid(location_source, location_size)) {
+            free(location_source);
+            return scxml_analyze_fail(
+                build, SCXML_INVALID_STRUCTURE, scxml_syntax_attribute_location(location),
+                "QuickJS data without expr requires a scalar or sequence root variable");
+        }
+        optional_field = (size_t)(field - shape->fields);
+    }
     if (source.impl != NULL) {
         status = decode_cmeta_attribute_source(
             build, source, "data src", &resource_source, &resource_size);
@@ -1520,7 +1528,7 @@ static scxml_status emit_data_initializer(
                 &build->assignments[build->assignment_index],
                 location_source, location_size, resource_source,
                 resource_size, build->cmeta_root, &build->expression_limits,
-                build->data_bind_max_depth, build->data_bind_max_items,
+                build->quickjs_profile, build->data_bind_max_depth, build->data_bind_max_items,
                 &diagnostic);
         } else {
             free(location_source);
@@ -1552,26 +1560,13 @@ static scxml_status emit_data_initializer(
             return status;
         }
     } else if (build->quickjs_profile && scxml_syntax_serialized_children(data).size == 0u) {
-        const cmeta_data_struct_shape *shape = build->cmeta_root->shape;
-        const cmeta_data_field_desc *field =
-            find_root_data_field(build->cmeta_root, location_source, location_size);
-        if (field == NULL || field->value->kind == CMETA_DATA_STRUCT ||
-            location_source[0] == '_' ||
-            !scxml_quickjs_binding_name_valid(location_source, location_size)) {
-            free(location_source);
-            return scxml_analyze_fail(
-                build, SCXML_INVALID_STRUCTURE, scxml_syntax_attribute_location(location),
-                "Empty QuickJS data requires a scalar or sequence root variable");
-        }
-        optional_field = (size_t)(field - shape->fields);
         expression_status = scxml_assign_compile_quickjs_with_scope(
             &build->assignments[build->assignment_index], location_source, location_size,
             NULL, 0u, build->cmeta_root, &build->supplemental_scope,
             &build->quickjs_options, &build->expression_limits,
             SCXML_ASSIGN_LOCATION_STRICT, &diagnostic);
     } else {
-        const xml_string_view literal =
-            scxml_syntax_serialized_children(data);
+        const xml_string_view literal = scxml_syntax_serialized_children(data);
         if (literal.data == NULL || literal.size == 0u) {
             free(location_source);
             return scxml_analyze_fail(
@@ -1579,11 +1574,11 @@ static scxml_status emit_data_initializer(
                 scxml_syntax_node_location(data),
                 "CMeta inline data content mismatched admission");
         }
-        expression_status = scxml_assign_compile_string_literal(
+        expression_status = scxml_assign_compile_inline_data(
             &build->assignments[build->assignment_index],
             location_source, location_size, literal.data, literal.size,
             build->cmeta_root, &build->expression_limits,
-            SCXML_ASSIGN_LOCATION_STRICT, &diagnostic);
+            build->quickjs_profile, &diagnostic);
     }
     free(location_source);
     free(expression_source);

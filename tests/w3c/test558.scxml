@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" datamodel="quickjs-sandbox"
+       version="1.0" initial="check">
+  <datamodel>
+    <data id="text">
+      this  is
+      a string
+    </data>
+    <data id="loadedText" src="memory:test558.txt"/>
+  </datamodel>
+  <state id="check">
+    <transition cond="text === 'this is a string'" target="external"/>
+    <transition target="fail"/>
+  </state>
+  <state id="external">
+    <transition cond="loadedText === 'this is a string'" target="pass"/>
+    <transition target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

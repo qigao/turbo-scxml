@@ -6,8 +6,8 @@ The inventory follows the upstream 10 March 2015 report: 200 assertions expand
 to 202 test documents because assertion 403 has three starts. Of those
 documents, 168 are mandatory and 34 optional. TurboSCXML records all 168
 mandatory local transformations, 13 BasicHTTP optional transformations, the
-targetless SCXML Event Processor transformation and fourteen ECMAScript
-transformations as PASS. The remaining six optional documents are N/A.
+targetless SCXML Event Processor transformation and sixteen ECMAScript
+transformations as PASS. The remaining four optional documents are N/A.
 The inventory test checks fixture coverage. The QuickJS-enabled
 `scxml_quickjs_test` runs the script and ECMAScript fixtures with
 `datamodel="quickjs-sandbox"`, mapping data names to typed fields where
@@ -133,6 +133,7 @@ mixed completion-data outcomes.
 | `test278.scxml` | [test278.txml](https://www.w3.org/Voice/2013/scxml-irp/278/test278.txml) | A state reads data declared in a sibling before that sibling is entered. |
 | `test444.scxml` | [test444.txml](https://www.w3.org/Voice/2013/scxml-irp/444/test444.txml) | A guard increments the initialized variable by name and checks the result. |
 | `test445.scxml` | [test445.txml](https://www.w3.org/Voice/2013/scxml-irp/445/test445.txml) | The declared global property exists and its value is strictly `undefined`. |
+| `test446.scxml` | [test446.txml](https://www.w3.org/Voice/2013/scxml-irp/446/test446.txml) | Both inline JSON and a memory provider serving [test446.txt](https://www.w3.org/Voice/2013/scxml-irp/446/test446.txt) produce arrays containing 1, 2 and 3. |
 | `test448.scxml` | [test448.txml](https://www.w3.org/Voice/2013/scxml-irp/448/test448.txml) | A parent reads child data and a parallel region reads sibling data. |
 | `test449.scxml` | [test449.txml](https://www.w3.org/Voice/2013/scxml-irp/449/test449.txml) | The conditional converts the string to true. |
 | `test451.scxml` | [test451.txml](https://www.w3.org/Voice/2013/scxml-irp/451/test451.txml) | The other region is active when the guard runs. |
@@ -140,6 +141,7 @@ mixed completion-data outcomes.
 | `test457.scxml` | [test457.txml](https://www.w3.org/Voice/2013/scxml-irp/457/test457.txml) | A non-array and an invalid item must each abort their block with `error.execution` before a legal loop sums three integers. |
 | `test459.scxml` | [test459.txml](https://www.w3.org/Voice/2013/scxml-irp/459/test459.txml) | Verify every item and zero-based index, then read both final bindings after the loop. |
 | `test460.scxml` | [test460.txml](https://www.w3.org/Voice/2013/scxml-irp/460/test460.txml) | Appending to the typed sequence during each iteration grows the live array to six elements while iteration stops after three. |
+| `test558.scxml` | [test558.txml](https://www.w3.org/Voice/2013/scxml-irp/558/test558.txml) | Inline multiline text and a memory provider serving [test558.txt](https://www.w3.org/Voice/2013/scxml-irp/558/test558.txt) have the same normalized string value. |
 | `test560.scxml` | [test560.txml](https://www.w3.org/Voice/2013/scxml-irp/560/test560.txml) | An internal send exposes a named integer parameter as a property of `_event.data`. |
 | `test562.scxml` | [test562.txml](https://www.w3.org/Voice/2013/scxml-irp/562/test562.txml) | An internal send exposes plain multiline text as a space-normalized string. |
 | `test578.scxml` | [test578.txml](https://www.w3.org/Voice/2013/scxml-irp/578/test578.txml) | An internal send exposes a JSON object with a number and repeated spaces preserved inside a string. |

@@ -52,13 +52,13 @@ scxml_expr_status scxml_assign_compile_quickjs_with_scope(
     scxml_assign_location_policy location_policy,
     scxml_expr_diagnostic *diagnostic);
 
-scxml_expr_status scxml_assign_compile_string_literal(
+scxml_expr_status scxml_assign_compile_inline_data(
     scxml_assign_program *out,
     const char *location, size_t location_size,
     const char *bytes, size_t byte_count,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits,
-    scxml_assign_location_policy location_policy,
+    bool quickjs_profile,
     scxml_expr_diagnostic *diagnostic);
 
 scxml_expr_status scxml_assign_compile_external_plan(
@@ -67,7 +67,7 @@ scxml_expr_status scxml_assign_compile_external_plan(
     const char *uri, size_t uri_size,
     const cmeta_data_desc *root,
     const scxml_expr_limits *limits,
-    size_t max_data_depth, size_t max_data_items,
+    bool quickjs_profile, size_t max_data_depth, size_t max_data_items,
     scxml_expr_diagnostic *diagnostic);
 
 bool scxml_assign_external_plan_requirements(

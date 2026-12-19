@@ -21,3 +21,9 @@ Windows x64 使用新版 SDK 运行 `slate build --preset full --compiler llvm-m
 若旧、新两轮播放的完成通知都返回 `STALE`，检查旧写入者是否跨过取消和重新提交。过去的邮箱分开检查 generation 和槽位状态，旧回调可能关闭新槽位。现在写入者独占载荷，只有精确匹配的 generation 才能原子发布。单纯在菜单切换后发送旧回调无法覆盖这个时序。
 
 使用 `slate test --preset release-mingw --build-dir out/menu-prompt-fixes --filter voicexml_cmeta_session_test` 运行正式回归。Windows x64 上另用临时双线程用例在复制与发布之间暂停旧写入者，推进菜单后验证槽位占用期间返回 `FULL`，旧写入者恢复后返回 `STALE`，新一轮完成返回 `ACCEPTED`。
+
+# SCXML QuickJS 外部数组绑定
+
+若同一数组字段用 `expr` 赋值成功，改为 `<data src>` 却在编译时出现 `CMeta external data destination lacks replacement traits`，先核对执行绑定的模块。DataBind 通过原生存储类型替换值。QuickJS 使用 CMeta 数据描述符创建、移动和销毁值，集合的存储类型可能没有独立的原生移动操作。QuickJS 的准入与快照现在都使用 `quickjs_cmeta_value_lifecycle_supported`，CMeta 仍检查原生替换操作。
+
+Windows x64 使用 `slate test --preset full --compiler llvm-mingw --build-dir out/full-484809237-mingw --filter scxml_quickjs_test` 验证 W3C 446、558 和失败回滚，56 个用例全部通过。

@@ -662,6 +662,7 @@ struct scxml_session_impl {
     size_t *environment_override_assignments;
     size_t environment_override_count;
     scxml_data_resource_adapter_v2 raw_data_resources;
+    scxml_text_resource_adapter_v1 quickjs_data_resources;
     void *data_resource_user;
     size_t max_data_resource_bytes;
     void *data_decode_allocation;

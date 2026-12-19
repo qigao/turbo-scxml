@@ -459,24 +459,75 @@ static const cmeta_data_desc quickjs_sequence_state_data = {
     .storage_type = &quickjs_sequence_state_type,
     .shape = &quickjs_sequence_state_shape};
 
+typedef struct quickjs_data_state {
+    QuickjsIntVec values;
+    QuickjsIntVec loadedValues;
+    quickjs_slow_text text;
+    quickjs_slow_text loadedText;
+} quickjs_data_state;
+
+static const cmeta_data_desc quickjs_data_state_data;
+CMETA_DEFINE_DATA_TRAITS(quickjs_data_state, &quickjs_data_state_data);
+static const cmeta_type_identity quickjs_data_identity =
+    CMETA_TYPE_ID_ATOM_INIT("test.scxml.quickjs.data");
+static const cmeta_type_desc quickjs_data_type = {
+    .name = "quickjs_data_state", .size = sizeof(quickjs_data_state),
+    .align = _Alignof(quickjs_data_state), .kind = CMETA_T_OBJECT,
+    .traits = &cmeta_traits_quickjs_data_state, .identity = &quickjs_data_identity};
+static const cmeta_data_field_desc quickjs_data_fields[] = {
+    {"test.data.values", "values", offsetof(quickjs_data_state, values),
+     &QuickjsIntVec_collection_data},
+    {"test.data.loadedValues", "loadedValues", offsetof(quickjs_data_state, loadedValues),
+     &QuickjsIntVec_collection_data},
+    {"test.data.text", "text", offsetof(quickjs_data_state, text), &quickjs_slow_text_data},
+    {"test.data.loadedText", "loadedText", offsetof(quickjs_data_state, loadedText),
+     &quickjs_slow_text_data}};
+static const cmeta_field_desc quickjs_data_layout_fields[] = {
+    {"values", "QuickjsIntVec", offsetof(quickjs_data_state, values),
+     sizeof(QuickjsIntVec), _Alignof(QuickjsIntVec), &QuickjsIntVec_cmeta_type, NULL},
+    {"loadedValues", "QuickjsIntVec", offsetof(quickjs_data_state, loadedValues),
+     sizeof(QuickjsIntVec), _Alignof(QuickjsIntVec), &QuickjsIntVec_cmeta_type, NULL},
+    {"text", "quickjs_slow_text", offsetof(quickjs_data_state, text),
+     sizeof(quickjs_slow_text), _Alignof(quickjs_slow_text), &quickjs_slow_text_type, NULL},
+    {"loadedText", "quickjs_slow_text", offsetof(quickjs_data_state, loadedText),
+     sizeof(quickjs_slow_text), _Alignof(quickjs_slow_text), &quickjs_slow_text_type, NULL}};
+static const cmeta_struct_desc quickjs_data_layout = {
+    .name = "quickjs_data_state", .size = sizeof(quickjs_data_state),
+    .align = _Alignof(quickjs_data_state),
+    .fields = quickjs_data_layout_fields, .field_count = 4u};
+static const cmeta_data_reflection_shape quickjs_data_shape = {
+    .structure = {&quickjs_data_layout, quickjs_data_fields, 4u},
+    .struct_size = sizeof(cmeta_data_reflection_shape), .mode = CMETA_DATA_REFLECTION_VALUE};
+static const cmeta_data_desc quickjs_data_state_data = {
+    .struct_size = sizeof(cmeta_data_desc), .abi_version = CMETA_DATA_DESC_REFLECTION_ABI_VERSION,
+    .stable_id = "test.scxml.quickjs.data", .display_name = "QuickJS data state",
+    .kind = CMETA_DATA_STRUCT, .storage_type = &quickjs_data_type, .shape = &quickjs_data_shape};
+
 typedef struct quickjs_text_probe {
     const char *source;
     scxml_resource_status status;
     size_t open_count;
     size_t close_count;
+    const char *expected_uri;
+    size_t expected_limit;
+    size_t source_size;
 } quickjs_text_probe;
 
 static scxml_resource_status quickjs_text_open(
     void *user, const char *uri, size_t uri_size, size_t max_bytes,
     scxml_text_resource *out) {
     quickjs_text_probe *probe = (quickjs_text_probe *)user;
-    (void)max_bytes;
     if (probe == NULL || out == NULL || uri == NULL || uri_size == 0u)
         return SCXML_RESOURCE_FAILED;
     ++probe->open_count;
+    if (probe->expected_uri != NULL &&
+        (strlen(probe->expected_uri) != uri_size ||
+         memcmp(uri, probe->expected_uri, uri_size) != 0 ||
+         probe->expected_limit != max_bytes))
+        return SCXML_RESOURCE_FAILED;
     if (probe->status != SCXML_RESOURCE_OK) return probe->status;
     *out = (scxml_text_resource){
-        probe->source, strlen(probe->source), probe};
+        probe->source, probe->source_size != 0u ? probe->source_size : strlen(probe->source), probe};
     return SCXML_RESOURCE_OK;
 }
 
@@ -495,17 +546,13 @@ static const scxml_text_resource_adapter_v1 quickjs_text_adapter = {
 };
 
 #if TURBOSCXML_HAS_QUICKJS
-static cflow_statechart_instance_stats quickjs_run_to_idle_with_options(
+static cflow_statechart_instance_stats quickjs_run_session(
     const char *source,
     const scxml_quickjs_compile_options_v1 *compile_options,
-    const void *initial,
+    const scxml_quickjs_session_options_v2 *session_options,
     cflow_statechart_instance_status *out_init_status,
     const scxml_ioprocessor_descriptor *ioprocessors,
-    size_t ioprocessor_count) {
-    const scxml_quickjs_session_options_v1 session_options = {
-        SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1,
-        sizeof(scxml_quickjs_session_options_v1),
-        initial};
+    size_t ioprocessor_count, scxml_data_resource_diagnostic *resource_error) {
     scxml_program program = {0};
     scxml_diagnostic diagnostic = {0};
     scxml_session session = {0};
@@ -532,16 +579,29 @@ static cflow_statechart_instance_stats quickjs_run_to_idle_with_options(
     }
     check_true(cflow_executor_serial_init(&executor));
     *out_init_status =
-        scxml_session_init_quickjs(&session, &config, &session_options);
+        scxml_session_init_quickjs(&session, &config, session_options);
     if (*out_init_status == CFLOW_STATECHART_INSTANCE_OK) {
         check_true(cflow_executor_wait_idle(&executor));
         check_true(scxml_session_get_stats(&session, &stats));
+        if (resource_error != NULL)
+            check_true(scxml_session_copy_data_resource_diagnostic(&session, resource_error));
         check_equal(
             scxml_session_destroy(&session), CFLOW_STATECHART_INSTANCE_OK);
     }
     cflow_executor_destroy(&executor);
     scxml_program_destroy(&program);
     return stats;
+}
+
+static cflow_statechart_instance_stats quickjs_run_to_idle_with_options(
+    const char *source, const scxml_quickjs_compile_options_v1 *compile_options,
+    const void *initial, cflow_statechart_instance_status *out_init_status,
+    const scxml_ioprocessor_descriptor *ioprocessors, size_t ioprocessor_count) {
+    const scxml_quickjs_session_options_v2 options = {
+        .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+        .struct_size = sizeof(options), .initial_state = initial};
+    return quickjs_run_session(source, compile_options, &options, out_init_status,
+                               ioprocessors, ioprocessor_count, NULL);
 }
 
 static cflow_statechart_instance_stats quickjs_run_to_idle_with_root(
@@ -606,7 +666,7 @@ spec("SCXML optional QuickJS sandbox profile") {
         const cmeta_data_desc *roots[] = {
             &traitless_root, cmeta_reflected_data(quickjs_view_state)};
         for (size_t index = 0u; index < sizeof(roots) / sizeof(roots[0]); ++index) {
-            quickjs_text_probe probe = {"value = 2;", SCXML_RESOURCE_OK, 0u, 0u};
+            quickjs_text_probe probe = {.source = "value = 2;"};
             scxml_quickjs_compile_options_v1 options =
                 scxml_quickjs_default_compile_options(roots[index]);
             scxml_program program = {0};
@@ -642,7 +702,7 @@ spec("SCXML optional QuickJS sandbox profile") {
             root.storage_type = &storage;
             check_true(cmeta_data_desc_valid(&root));
             check_false(cmeta_data_value_traits_supported(&root));
-            quickjs_text_probe probe = {"value = 2;", SCXML_RESOURCE_OK, 0u, 0u};
+            quickjs_text_probe probe = {.source = "value = 2;"};
             scxml_quickjs_compile_options_v1 options = scxml_quickjs_default_compile_options(&root);
             scxml_program program = {0};
             scxml_diagnostic diagnostic = {0};
@@ -687,8 +747,7 @@ spec("SCXML optional QuickJS sandbox profile") {
             "<state id='s'><onentry><script src='memory:test'/></onentry>"
             "<transition cond='value == 2' target='done'/>"
             "</state><final id='done'/></scxml>";
-        quickjs_text_probe probe = {
-            "value = 2;", SCXML_RESOURCE_OK, 0u, 0u};
+        quickjs_text_probe probe = {.source = "value = 2;"};
         scxml_quickjs_compile_options_v1 options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
         scxml_program program = {0};
@@ -697,9 +756,9 @@ spec("SCXML optional QuickJS sandbox profile") {
         cflow_executor executor = {0};
         cflow_statechart_instance_stats stats = {0};
         const quickjs_test_state initial = {0};
-        scxml_quickjs_session_options_v1 session_options = {
-            SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1,
-            sizeof(scxml_quickjs_session_options_v1), &initial};
+        scxml_quickjs_session_options_v2 session_options = {
+            .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+            .struct_size = sizeof(session_options), .initial_state = &initial};
         const scxml_session_config config = {
             .program = &program, .executor = &executor,
             .external_event_capacity = 2u, .internal_event_capacity = 4u,
@@ -748,8 +807,7 @@ spec("SCXML optional QuickJS sandbox profile") {
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
             "datamodel='quickjs-sandbox'><script src='memory:missing'/>"
             "<state id='s'/></scxml>";
-        quickjs_text_probe probe = {
-            "", SCXML_RESOURCE_NOT_FOUND, 0u, 0u};
+        quickjs_text_probe probe = {.status = SCXML_RESOURCE_NOT_FOUND};
         scxml_quickjs_compile_options_v1 options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
         scxml_program program = {0};
@@ -1308,8 +1366,9 @@ spec("SCXML optional QuickJS sandbox profile") {
         const quickjs_test_state initial = {0};
         const scxml_quickjs_compile_options_v1 options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
-        const scxml_quickjs_session_options_v1 data = {
-            SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1, sizeof(data), &initial};
+        const scxml_quickjs_session_options_v2 data = {
+            .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+            .struct_size = sizeof(data), .initial_state = &initial};
         scxml_program program = {0};
         scxml_session session = {0};
         cflow_executor executor = {0};
@@ -1372,8 +1431,7 @@ spec("SCXML optional QuickJS sandbox profile") {
         size_t source_size = 0u;
         char *source = quickjs_read_w3c_fixture(
             "test301.scxml", &source_size);
-        quickjs_text_probe probe = {
-            "", SCXML_RESOURCE_TIMEOUT, 0u, 0u};
+        quickjs_text_probe probe = {.status = SCXML_RESOURCE_TIMEOUT};
         scxml_quickjs_compile_options_v1 options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
         scxml_program program = {0};
@@ -1416,6 +1474,245 @@ spec("SCXML optional QuickJS sandbox profile") {
             check_false(stats.errored);
             free(source);
         }
+    }
+
+    it("binds both inline and authorized external data in W3C 446 and 558") {
+        static const struct { const char *document, *uri, *response; } fixtures[] = {
+            {"test446.scxml", "memory:test446.txt", "[1,2,3]"},
+            {"test558.scxml", "memory:test558.txt", "this  is\na string"}};
+        for (size_t i = 0u; i < sizeof(fixtures) / sizeof(fixtures[0]); ++i) {
+            quickjs_data_state initial = {0};
+            cflow_statechart_instance_status status;
+            size_t size = 0u;
+            char *source = quickjs_read_w3c_fixture(fixtures[i].document, &size);
+            quickjs_text_probe probe = {
+                .source = fixtures[i].response, .expected_uri = fixtures[i].uri,
+                .expected_limit = strlen(fixtures[i].response)};
+            const scxml_quickjs_session_options_v2 data = {
+                .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+                .struct_size = sizeof(data), .initial_state = &initial,
+                .data_resources = &quickjs_text_adapter, .data_resource_user = &probe,
+                .max_data_resource_bytes = strlen(probe.source)};
+            const scxml_quickjs_compile_options_v1 options =
+                scxml_quickjs_default_compile_options(&quickjs_data_state_data);
+            info("W3C fixture %s", fixtures[i].document);
+            check_not_null(source);
+            check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+            check_equal(QuickjsIntVec_construct_init_zero(&initial.loadedValues), CMETA_OK);
+            check_equal(QuickjsIntVec_init(&initial.values, 4u), STL_OK);
+            check_equal(QuickjsIntVec_init(&initial.loadedValues, 4u), STL_OK);
+            const cflow_statechart_instance_stats stats =
+                quickjs_run_session(source, &options, &data, &status, NULL, 0u, NULL);
+            cmeta_data_trait_destroy(&quickjs_data_state_data, &initial);
+            free(source);
+            check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+            check_equal(probe.open_count, 1u);
+            check_equal(probe.close_count, 1u);
+            check_true(stats.done);
+            check_false(stats.errored);
+        }
+    }
+
+    it("requires separate data authorization and a bounded V2 configuration") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='value' src='memory:data'/>"
+            "</datamodel><state id='start'/></scxml>";
+        const quickjs_test_state initial = {7, 8};
+        quickjs_text_probe script = {.source = "42"};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        options.script_resources = &quickjs_text_adapter;
+        options.script_resource_user = &script;
+        for (size_t i = 0u; i < 6u; ++i) {
+            scxml_text_resource_adapter_v1 adapter = quickjs_text_adapter;
+            scxml_quickjs_session_options_v2 data = {
+                .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+                .struct_size = sizeof(data), .initial_state = &initial,
+                .data_resources = &adapter, .data_resource_user = &script,
+                .max_data_resource_bytes = 64u};
+            cflow_statechart_instance_status status;
+            if (i == 0u) data.data_resources = NULL;
+            if (i == 1u) data.abi_version = 1u;
+            if (i == 2u) data.struct_size = offsetof(scxml_quickjs_session_options_v2, data_resources);
+            if (i == 3u) data.max_data_resource_bytes = 0u;
+            if (i == 4u) data.max_data_resource_bytes = SIZE_MAX;
+            if (i == 5u) adapter.close = NULL;
+            quickjs_run_session(source, &options, &data, &status, NULL, 0u, NULL);
+            check_equal(status, CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT);
+            check_equal(script.open_count, 0u);
+            check_equal(script.close_count, 0u);
+        }
+    }
+
+    it("reads a counted data lease only on first late entry and never evaluates it") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox' binding='late'><state id='outside'>"
+            "<transition target='inside'/></state><state id='inside'>"
+            "<datamodel><data id='text' src='memory:a&amp;b'/></datamodel>"
+            "<onentry><if cond='marker === 0 &amp;&amp; text === &quot;marker=99&quot;'>"
+            "<assign location='marker' expr='1'/><assign location='text' expr='&quot;kept&quot;'/>"
+            "<raise event='again'/><else/><raise event='check'/></if></onentry>"
+            "<transition event='again' target='inside'/>"
+            "<transition event='check' cond='marker === 1 &amp;&amp; text === &quot;kept&quot;' "
+            "target='pass'/><transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        static const char response[] = {'m','a','r','k','e','r','=','9','9'};
+        quickjs_text_probe probe = {
+            .source = response, .source_size = sizeof(response),
+            .expected_uri = "memory:a&b", .expected_limit = sizeof(response)};
+        const quickjs_slow_state initial = {0};
+        const scxml_quickjs_session_options_v2 data = {
+            .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+            .struct_size = sizeof(data), .initial_state = &initial,
+            .data_resources = &quickjs_text_adapter, .data_resource_user = &probe,
+            .max_data_resource_bytes = sizeof(response)};
+        const scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_slow_state_data);
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_session(source, &options, &data, &status, NULL, 0u, NULL);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(probe.open_count, 1u);
+        check_equal(probe.close_count, 1u);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("decodes inline XML entities once and preserves spaces inside JSON strings") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='text'>"
+            "&quot;a  &amp;amp; b&quot;</data><data id='marker'>42</data></datamodel>"
+            "<state id='start'><transition cond='text === &quot;a  &amp;amp; b&quot; "
+            "&amp;&amp; marker === 42' target='pass'/><transition target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        const quickjs_slow_state initial = {0};
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle_with_root(source, &quickjs_slow_state_data, &initial, &status);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("leaves invalid inline data undefined and reads external JSON without XML decoding") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='marker'>[1,2]</data>"
+            "<data id='text' src='memory:text'/></datamodel><state id='start'>"
+            "<transition event='error.execution' cond='marker === undefined "
+            "&amp;&amp; text === &quot;x  &amp;amp; y&quot;' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        const quickjs_slow_state initial = {.marker = 17};
+        quickjs_text_probe probe = {
+            .source = "\xef\xbb\xbf\"x  &amp; y\"", .expected_uri = "memory:text",
+            .expected_limit = 16u};
+        const scxml_quickjs_session_options_v2 data = {
+            .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+            .struct_size = sizeof(data), .initial_state = &initial,
+            .data_resources = &quickjs_text_adapter, .data_resource_user = &probe,
+            .max_data_resource_bytes = probe.expected_limit};
+        const scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_slow_state_data);
+        cflow_statechart_instance_status status;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_session(source, &options, &data, &status, NULL, 0u, NULL);
+        check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+        check_equal(probe.open_count, 1u);
+        check_equal(probe.close_count, 1u);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("hides stale host data, continues sibling initializers and permits recovery after errors") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='values' src='memory:items'/>"
+            "<data id='value'>42</data></datamodel><state id='start'>"
+            "<transition event='error.execution' "
+            "cond='values === undefined &amp;&amp; value === 42' "
+            "target='recover'/><transition event='*' target='fail'/></state>"
+            "<state id='recover'><onentry><assign location='values' expr='[8,9]'/>"
+            "</onentry><transition cond='values.length === 2 &amp;&amp; values[1] === 9' "
+            "target='pass'/><transition target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        static const struct {
+            const char *response;
+            size_t count;
+            scxml_resource_status open_status;
+            scxml_resource_status expected;
+            scxml_data_resource_diagnostic_stage stage;
+        } cases[] = {
+            {NULL, 0u, SCXML_RESOURCE_DENIED, SCXML_RESOURCE_DENIED,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_ACQUIRE},
+            {NULL, 0u, SCXML_RESOURCE_TIMEOUT, SCXML_RESOURCE_TIMEOUT,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_ACQUIRE},
+            {NULL, 1u, SCXML_RESOURCE_OK, SCXML_RESOURCE_INVALID_DATA,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_ACQUIRE},
+            {"[1,2,3,4]", 0u, SCXML_RESOURCE_OK, SCXML_RESOURCE_LIMIT_EXCEEDED,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_ACQUIRE},
+            {"[1,1.5]", 0u, SCXML_RESOURCE_OK, SCXML_RESOURCE_INVALID_DATA,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND},
+            {"[1,2,3]", 0u, SCXML_RESOURCE_OK, SCXML_RESOURCE_LIMIT_EXCEEDED,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND},
+            {"[7]\0x", 5u, SCXML_RESOURCE_OK, SCXML_RESOURCE_INVALID_DATA,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND},
+            {"[\xff]", 0u, SCXML_RESOURCE_OK, SCXML_RESOURCE_INVALID_DATA,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND},
+            {" <x/>", 0u, SCXML_RESOURCE_OK, SCXML_RESOURCE_INVALID_DATA,
+             SCXML_DATA_RESOURCE_DIAGNOSTIC_NATIVE_BIND}};
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            quickjs_sequence_state initial = {0};
+            quickjs_text_probe probe = {
+                .source = cases[i].response, .source_size = cases[i].count,
+                .status = cases[i].open_status, .expected_uri = "memory:items",
+                .expected_limit = 8u};
+            const scxml_quickjs_session_options_v2 data = {
+                .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+                .struct_size = sizeof(data), .initial_state = &initial,
+                .data_resources = &quickjs_text_adapter, .data_resource_user = &probe,
+                .max_data_resource_bytes = probe.expected_limit};
+            scxml_quickjs_compile_options_v1 options =
+                scxml_quickjs_default_compile_options(&quickjs_sequence_state_data);
+            options.max_array_items = 2u;
+            scxml_data_resource_diagnostic diagnostic = {0};
+            cflow_statechart_instance_status status;
+            info("data resource case %zu", i);
+            check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+            check_equal(QuickjsIntVec_init(&initial.values, 4u), STL_OK);
+            check_equal(QuickjsIntVec_push(&initial.values, 77), STL_OK);
+            const cflow_statechart_instance_stats stats =
+                quickjs_run_session(source, &options, &data, &status, NULL, 0u, &diagnostic);
+            cmeta_data_trait_destroy(&quickjs_sequence_state_data, &initial);
+            check_equal(status, CFLOW_STATECHART_INSTANCE_OK);
+            check_equal(probe.open_count, 1u);
+            check_equal(probe.close_count, cases[i].open_status == SCXML_RESOURCE_OK ? 1u : 0u);
+            check_true(stats.done);
+            check_false(stats.errored);
+            check_equal(diagnostic.stage, cases[i].stage);
+            check_equal(diagnostic.resource_status, cases[i].expected);
+            check_true(strcmp(diagnostic.uri, "memory:items") == 0);
+            check_false(diagnostic.has_format);
+            check_true(diagnostic.message[0] != '\0');
+        }
+    }
+
+    it("rejects inline XML instead of reinterpreting markup as script data") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><datamodel><data id='text'><entry/></data>"
+            "</datamodel><state id='start'/></scxml>";
+        const scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_slow_state_data);
+        scxml_program program = {0};
+        scxml_diagnostic diagnostic = {0};
+        check_equal(scxml_compile_quickjs(&program, source, sizeof(source) - 1u,
+                                          NULL, &options, &diagnostic),
+                    SCXML_UNSUPPORTED_FEATURE);
+        check_null(program.impl);
     }
 
     it("runs W3C array binding, order and snapshot assertions on managed sequences") {
@@ -1673,10 +1970,9 @@ spec("SCXML optional QuickJS sandbox profile") {
         scxml_quickjs_compile_options_v1 compile_options =
             scxml_quickjs_default_compile_options(
                 &quickjs_sequence_state_data);
-        scxml_quickjs_session_options_v1 session_options = {
-            SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1,
-            sizeof(scxml_quickjs_session_options_v1),
-            &initial};
+        scxml_quickjs_session_options_v2 session_options = {
+            .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+            .struct_size = sizeof(session_options), .initial_state = &initial};
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         scxml_session session = {0};
@@ -1763,10 +2059,9 @@ spec("SCXML optional QuickJS sandbox profile") {
         const quickjs_test_state initial = {7, 0};
         scxml_quickjs_compile_options_v1 compile_options =
             scxml_quickjs_default_compile_options(&quickjs_test_data);
-        const scxml_quickjs_session_options_v1 session_options = {
-            SCXML_QUICKJS_SESSION_OPTIONS_ABI_V1,
-            sizeof(scxml_quickjs_session_options_v1),
-            &initial};
+        const scxml_quickjs_session_options_v2 session_options = {
+            .abi_version = SCXML_QUICKJS_SESSION_OPTIONS_ABI_V2,
+            .struct_size = sizeof(session_options), .initial_state = &initial};
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
         size_t iteration;
