@@ -176,8 +176,9 @@ retained with current names and boundaries:
   string IDs. `_ioprocessors` is an array with named processor properties.
   Its reserved `length` property cannot serve as a QuickJS processor name.
   Use a distinct processor name and explicit boolean guards for documents
-  shared with the previous SDK. The QuickJS regression tests exercise these
-  behaviors separately from the W3C corpus. The standard `ecmascript` profile
+  shared with the previous SDK. The QuickJS regression suite runs the
+  [local W3C transformations](../../tests/w3c/README.md) for assertions
+  278, 444, 448, 449, 451, 456 and 569. The standard `ecmascript` profile
   remains outside the admitted datamodels.
 - scripts run synchronously; Promise/async work is rejected;
 - schema-backed state and the staged supplemental scope are imported into a

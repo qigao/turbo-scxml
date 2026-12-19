@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="check">
+  <state id="check" initial="child">
+    <transition cond="value === 1" target="next"/>
+    <transition target="fail"/>
+    <state id="child">
+      <datamodel><data id="value" expr="1"/></datamodel>
+    </state>
+  </state>
+  <state id="next" initial="regions">
+    <parallel id="regions">
+      <state id="reader">
+        <transition cond="marker === 1" target="pass"/>
+        <transition target="fail"/>
+      </state>
+      <state id="writer">
+        <datamodel><data id="marker" expr="1"/></datamodel>
+      </state>
+    </parallel>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

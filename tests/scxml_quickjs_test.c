@@ -1035,9 +1035,7 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_null(program.impl);
     }
 
-    it("passes W3C-derived script assertions 301 through 304") {
-        static const char *const runnable[] = {
-            "test302.scxml", "test303.scxml", "test304.scxml"};
+    it("rejects the unavailable external script in W3C assertion 301") {
         size_t source_size = 0u;
         char *source = quickjs_read_w3c_fixture(
             "test301.scxml", &source_size);
@@ -1047,7 +1045,6 @@ spec("SCXML optional QuickJS sandbox profile") {
             scxml_quickjs_default_compile_options(&quickjs_test_data);
         scxml_program program = {0};
         scxml_diagnostic diagnostic = {0};
-        size_t index;
 
         check_not_null(source);
         options.script_resources = &quickjs_text_adapter;
@@ -1060,13 +1057,22 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_equal(probe.open_count, (size_t)1u);
         check_equal(probe.close_count, (size_t)0u);
         free(source);
+    }
 
+    it("completes W3C-derived script and ECMAScript assertions in QuickJS") {
+        static const char *const runnable[] = {
+            "test278.scxml", "test302.scxml", "test303.scxml", "test304.scxml",
+            "test444.scxml", "test448.scxml", "test449.scxml", "test451.scxml",
+            "test456.scxml", "test569.scxml"};
+        size_t index;
         for (index = 0u;
              index < sizeof(runnable) / sizeof(runnable[0]); ++index) {
             cflow_statechart_instance_status init_status =
                 CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
             cflow_statechart_instance_stats stats;
-            source = quickjs_read_w3c_fixture(
+            size_t source_size = 0u;
+            info("W3C fixture %s", runnable[index]);
+            char *source = quickjs_read_w3c_fixture(
                 runnable[index], &source_size);
             check_not_null(source);
             stats = quickjs_run_to_idle(

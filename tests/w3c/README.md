@@ -5,11 +5,14 @@ These fixtures are local transformations of documents from the
 The inventory follows the upstream 10 March 2015 report: 200 assertions expand
 to 202 test documents because assertion 403 has three starts. Of those
 documents, 168 are mandatory and 34 optional. TurboSCXML records all 168
-mandatory local transformations, 13 BasicHTTP optional transformations, and
-the targetless SCXML Event Processor transformation as PASS; the remaining 20
-optional-profile documents are N/A. Passing this corpus is not W3C
-certification and is not, by itself, a claim of complete SCXML processor
-conformance.
+mandatory local transformations, 13 BasicHTTP optional transformations, the
+targetless SCXML Event Processor transformation and seven ECMAScript
+transformations as PASS. The remaining 13 optional documents are N/A.
+The inventory test checks fixture coverage. The QuickJS-enabled
+`scxml_quickjs_test` runs the script and ECMAScript fixtures with
+`datamodel="quickjs-sandbox"`, mapping data names to typed fields where
+needed. Only the pass state is final. These results cover the assertions
+listed below and confer no W3C certification or full ECMAScript conformance.
 
 `manifest.tsv` is the single machine-readable corpus fact source. Every
 upstream start document has one row. Its nine tab-separated columns record the
@@ -127,6 +130,13 @@ mixed completion-data outcomes.
 | `test343.scxml` | [test343.txml](https://www.w3.org/Voice/2013/scxml-irp/343/test343.txml) | A valid `sequence` param survives in completion data when a later invalid `send_id` location queues `error.execution`; the projected schema omits only `send_id`. |
 | `test487.scxml` | [test487.txml](https://www.w3.org/Voice/2013/scxml-irp/487/test487.txml) | A finite numeric value that cannot be represented by its valid integer location raises `error.execution` and aborts the remaining executable-content block. |
 | `test488.scxml` | [test488.txml](https://www.w3.org/Voice/2013/scxml-irp/488/test488.txml) | A failed param expression queues `error.execution` before completion and leaves that completion Event's `_event.data` empty. |
+| `test278.scxml` | [test278.txml](https://www.w3.org/Voice/2013/scxml-irp/278/test278.txml) | A state reads data declared in a sibling before that sibling is entered. |
+| `test444.scxml` | [test444.txml](https://www.w3.org/Voice/2013/scxml-irp/444/test444.txml) | A guard increments the initialized variable by name and checks the result. |
+| `test448.scxml` | [test448.txml](https://www.w3.org/Voice/2013/scxml-irp/448/test448.txml) | A parent reads child data and a parallel region reads sibling data. |
+| `test449.scxml` | [test449.txml](https://www.w3.org/Voice/2013/scxml-irp/449/test449.txml) | The conditional converts the string to true. |
+| `test451.scxml` | [test451.txml](https://www.w3.org/Voice/2013/scxml-irp/451/test451.txml) | The other region is active when the guard runs. |
+| `test456.scxml` | [test456.txml](https://www.w3.org/Voice/2013/scxml-irp/456/test456.txml) | The guard sees the mutation made by the entry script. |
+| `test569.scxml` | [test569.txml](https://www.w3.org/Voice/2013/scxml-irp/569/test569.txml) | The named processor exposes a nonempty location. |
 | `test301.scxml` | [test301.txml](https://www.w3.org/Voice/2013/scxml-irp/301/test301.txml) | A timeout from the compile-time script resource provider rejects the document before program publication. |
 | `test302.scxml` | [test302.txml](https://www.w3.org/Voice/2013/scxml-irp/302/test302.txml) | A root script runs before the initial configuration evaluates its first transition. |
 | `test303.scxml` | [test303.txml](https://www.w3.org/Voice/2013/scxml-irp/303/test303.txml) | A nested script executes in document order and overwrites the preceding assignment before transition selection. |

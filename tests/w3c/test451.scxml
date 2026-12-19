@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="check">
+  <parallel id="check">
+    <state id="first">
+      <transition cond="In('second')" target="pass"/>
+      <transition target="fail"/>
+    </state>
+    <state id="second"/>
+  </parallel>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>
