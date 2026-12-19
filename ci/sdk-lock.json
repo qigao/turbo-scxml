@@ -7,15 +7,15 @@
       "version": "0.1.17",
       "root": "SALTS_BASE_ROOT",
       "pkg": "SaltsBase",
-      "producer": "47030941571",
+      "producer": "49800663010",
       "manifest": {
         "name": "salts-base-0.1.17-manifest.json",
         "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-manifest.json",
-        "sha256": "c2c47f24c5bc9d92d57d78b8ad03f3d63d1050f07ec1ef2c8e733a831466bc86",
-        "size": 7933
+        "sha256": "82f6fcd4db5a808840017ccaa29dc65cda4d74b1db8be2d0d3ae7f55e4357f09",
+        "size": 7930
       },
-      "source": "f5645fe2c062ca175c140d9e39bf1bb67059e4e0",
-      "release_id": 467237632
+      "source": "fa81cc8dabc857916cce6b21986821708721c091",
+      "release_id": 484809237
     },
     {
       "repo": "cmeta",
@@ -85,8 +85,8 @@
         "salts-base": {
           "name": "salts-base-0.1.17-linux-clang-x64.tar",
           "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-linux-clang-x64.tar",
-          "sha256": "423f31875b71daa7285ac18de85d9543dee1aa23961436bc96cafe31208fe437",
-          "size": 7117824,
+          "sha256": "748dbec6d83ac5dbe9d693527232d865a2c297f7ad6f6925f31c955820ca280e",
+          "size": 5822976,
           "profile": "linux-clang-x64"
         },
         "cmeta": {
@@ -125,8 +125,8 @@
         "salts-base": {
           "name": "salts-base-0.1.17-linux-clang-arm64.tar",
           "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-linux-clang-arm64.tar",
-          "sha256": "515d51d53cf9379e0b630a5e2889c881bf70c73b894a3dbd6793cbb7b20589ed",
-          "size": 6661120,
+          "sha256": "8f9dd2c9455c512b749c1d9c9e4ef44445b254bf1987f8afea0d046f81175d82",
+          "size": 5501952,
           "profile": "linux-clang-arm64"
         },
         "cmeta": {
@@ -165,8 +165,8 @@
         "salts-base": {
           "name": "salts-base-0.1.17-macos-clang-arm64.tar",
           "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-macos-clang-arm64.tar",
-          "sha256": "dc1f0b11091c665907f1c92fe00f04473e5fce5f2e1b9196c289c2d777839cae",
-          "size": 5587456,
+          "sha256": "f704d82967a52072437a4370ecc8ed2942dd65f11bc26af7dd88d660435e7764",
+          "size": 4938240,
           "profile": "macos-clang-arm64"
         },
         "cmeta": {
@@ -205,8 +205,8 @@
         "salts-base": {
           "name": "salts-base-0.1.17-windows-llvm-mingw-x64.tar",
           "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-windows-llvm-mingw-x64.tar",
-          "sha256": "3ae8f64c08afc8367fc4da9b3da2d688796857264fe688387b5bf6ffcffc1d37",
-          "size": 13479936,
+          "sha256": "7caeef823397cbf673e811c51a4730246fc535dea6984e22fa0fa5187076fc89",
+          "size": 9552896,
           "profile": "windows-llvm-mingw-x64"
         },
         "cmeta": {
@@ -245,8 +245,8 @@
         "salts-base": {
           "name": "salts-base-0.1.17-windows-llvm-mingw-arm64.tar",
           "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-windows-llvm-mingw-arm64.tar",
-          "sha256": "8a60deb8898206829012c591abc5df15cac22979c5de39801871bf22d14a761e",
-          "size": 13601280,
+          "sha256": "996f39271613c354ffa0744c22eca77491083c675f0b6fb7551ea558ca51a483",
+          "size": 10485760,
           "profile": "windows-llvm-mingw-arm64"
         },
         "cmeta": {
@@ -285,8 +285,8 @@
         "salts-base": {
           "name": "salts-base-0.1.17-android-x64.tar",
           "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-android-x64.tar",
-          "sha256": "bd360cafcb972518cd38554a1886298f48ea4030969d78c89d4c9f217553b4bf",
-          "size": 13710336,
+          "sha256": "14f42a13213ae0b704ef1d2304807d2acae235c22cbbff5563f65bd19353c998",
+          "size": 10829312,
           "profile": "android-x64"
         },
         "cmeta": {
@@ -325,8 +325,8 @@
         "salts-base": {
           "name": "salts-base-0.1.17-android-arm64.tar",
           "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-android-arm64.tar",
-          "sha256": "2722d53e30c536b02fb4519481e584120423e4db19602442752729134401a658",
-          "size": 13723136,
+          "sha256": "f66d335693be7c5b40be58c12fa4ada9c263bd98edc3b4cb271f17d6f5f09f7a",
+          "size": 11276288,
           "profile": "android-arm64"
         },
         "cmeta": {

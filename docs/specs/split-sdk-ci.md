@@ -7,6 +7,11 @@ the upstream lock; TurboDB is not a TurboSCXML dependency. The lock contains
 only the seven ordinary released SDK profiles.
 
 - Shared vcpkg-cache v0.1.9 installed target archives and verified curl transport.
+- [SaltsBase 0.1.17 was reissued](https://github.com/qigao/salts-base/releases/tag/v0.1.17).
+  Use release 484809237. Its [producer](https://github.com/qigao/salts-base/actions/runs/49800663010)
+  tested the same source tree as [the tagged commit](https://github.com/qigao/salts-base/commit/fa81cc8dabc857916cce6b21986821708721c091).
+  Keep a separate installation and build directory for the reissue. Verify the
+  manifest and archive digests against the lock even when the version matches.
 - Seven architecture-matched Release configurations: Linux and Windows x64/ARM64,
   macOS ARM64, Android x64/ARM64. Windows uses llvm-mingw; native POSIX uses runner Clang.
 - Linux ASan+UBSan instruments TurboSCXML against ordinary released SDKs; it does

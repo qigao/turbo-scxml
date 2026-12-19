@@ -10,6 +10,12 @@ LLVM-MinGW 报告 `runtime staging collision ... libc++.dll` 时，检查工具�
 
 MSVC x64 Release 的 `voicexml_cmeta_session_test` 曾以 `0xC00000FD` 退出。反汇编显示，一个 TinyTest 套件函数的栈帧为 1,107,736 字节，超过 PE 默认的 1 MiB 保留值。该测试目标在 MSVC 下使用 2 MiB 栈。
 
+## SaltsBase 0.1.17 同版本重发
+
+若各平台均在 `ci/restore-sdk.py` 下载清单时报告 `source download digest mismatch`，先核对上游发布 ID。[SaltsBase 0.1.17](https://github.com/qigao/salts-base/releases/tag/v0.1.17) 已从 467237632 重发为 484809237。发布提交 `fa81cc8` 和生产者 CI 49800663010 检出的源码树相同，均为 `1bb2a287`。按发布 API、清单和生产者记录核对七个平台的包名、triplet、大小和摘要，更新锁后将 SDK 恢复到带发布 ID 的独立目录。保留旧安装，禁止跳过摘要校验。
+
+Windows x64 使用新版 SDK 运行 `slate build --preset full --compiler llvm-mingw --tests --build-dir out/full-484809237-mingw` 和相同目录的 `slate test`，53 个目标全部通过。vcpkg 目录取自对应 triplet 的 `receipt.json` 中的 `root`。
+
 # VoiceXML 菜单切换后的播放回调
 
 若旧、新两轮播放的完成通知都返回 `STALE`，检查旧写入者是否跨过取消和重新提交。过去的邮箱分开检查 generation 和槽位状态，旧回调可能关闭新槽位。现在写入者独占载荷，只有精确匹配的 generation 才能原子发布。单纯在菜单切换后发送旧回调无法覆盖这个时序。
