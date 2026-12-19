@@ -663,10 +663,10 @@ scxml_adapter_status ccxml_cmeta_compile_foreach_scope(
             ? SCXML_ADAPTER_INVALID_CONTRACT
             : SCXML_ADAPTER_ERROR_EXECUTION;
     }
-    status = scxml_foreach_compile_with_scope(
-        out_program, array, array_size, item, item_size,
+    status = scxml_foreach_bind(
+        out_program, &sequence, item, item_size,
         index_or_null, index_size,
-        impl->root, scope, impl->max_path_depth, max_iterations, &diagnostic);
+        scope, impl->max_path_depth, max_iterations, &diagnostic);
     if (status != SCXML_EXPR_OK) {
         set_error(out_error, "CCXML CMeta foreach compilation failed");
         return map_expression_status(status);

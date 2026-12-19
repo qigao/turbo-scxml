@@ -1143,6 +1143,99 @@ spec("SCXML optional QuickJS sandbox profile") {
         }
     }
 
+    it("runs W3C array binding, order and snapshot assertions on managed sequences") {
+        static const char *const fixtures[] = {
+            "test457.scxml", "test459.scxml", "test460.scxml"};
+        for (size_t i = 0u; i < sizeof(fixtures) / sizeof(fixtures[0]); ++i) {
+            quickjs_sequence_state initial = {0};
+            cflow_statechart_instance_status init_status;
+            size_t size = 0u;
+            char *source = quickjs_read_w3c_fixture(fixtures[i], &size);
+            info("W3C fixture %s", fixtures[i]);
+            check_not_null(source);
+            check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+            check_equal(QuickjsIntVec_init(&initial.values, 4u), STL_OK);
+            const cflow_statechart_instance_stats stats = quickjs_run_to_idle_with_root(
+                source, &quickjs_sequence_state_data, &initial, &init_status);
+            check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+            check_true(stats.done);
+            check_false(stats.errored);
+            cmeta_data_trait_destroy(&quickjs_sequence_state_data, &initial);
+            free(source);
+        }
+    }
+
+    it("enforces the QuickJS array limit before binding a foreach item") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+            "datamodel='quickjs-sandbox'><state id='start'><onentry>"
+            "<foreach array='values' item='current'><raise event='visited'/></foreach>"
+            "<raise event='empty'/></onentry>"
+            "<transition event='error.execution' target='pass'/>"
+            "<transition event='*' target='fail'/></state>"
+            "<final id='pass'/><state id='fail'/></scxml>";
+        quickjs_sequence_state initial = {0};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_sequence_state_data);
+        cflow_statechart_instance_status init_status;
+        options.max_array_items = 1u;
+        check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+        check_equal(QuickjsIntVec_init(&initial.values, 2u), STL_OK);
+        check_equal(QuickjsIntVec_push(&initial.values, 1), STL_OK);
+        check_equal(QuickjsIntVec_push(&initial.values, 2), STL_OK);
+        const cflow_statechart_instance_stats stats = quickjs_run_to_idle_with_options(
+            source, &options, &initial, &init_status, NULL, 0u);
+        check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+        cmeta_data_trait_destroy(&quickjs_sequence_state_data, &initial);
+    }
+
+    it("preserves live arrays on conversion, getter, length and property failures") {
+        static const struct {
+            const char *expression;
+            size_t max_properties;
+        } cases[] = {
+            {"[8, 2.5]", 0u}, {"({0:7,length:1})", 0u}, {"[8,9,10]", 0u},
+            {"Object.defineProperty([8,9],1,{get(){throw 7}})", 0u},
+            /* Two root fields and one imported element leave one output item. */
+            {"[8,9]", 4u},
+            {"Object.defineProperty([8,9],1,{get(){for(;;){}}})", 0u}};
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            char source[1024];
+            quickjs_sequence_state initial = {0};
+            scxml_quickjs_compile_options_v1 options =
+                scxml_quickjs_default_compile_options(&quickjs_sequence_state_data);
+            cflow_statechart_instance_status init_status;
+            const int written = snprintf(source, sizeof(source),
+                "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "
+                "datamodel='quickjs-sandbox'><state id='start'><onentry>"
+                "<assign location='values' expr='%s'/><raise event='bad'/>"
+                "</onentry><transition event='error.execution' "
+                "cond='values.length === 1 &amp;&amp; values[0] === 42' target='recover'/>"
+                "<transition event='*' target='fail'/></state>"
+                "<state id='recover'><onentry><assign location='values' expr='[]'/>"
+                "<raise event='ready'/></onentry>"
+                "<transition event='ready' cond='values.length === 0' target='pass'/>"
+                "<transition event='*' target='fail'/></state>"
+                "<final id='pass'/><state id='fail'/></scxml>", cases[i].expression);
+            info("array expression %s", cases[i].expression);
+            check_true(written > 0 && (size_t)written < sizeof(source));
+            options.max_array_items = 2u;
+            if (cases[i].max_properties != 0u)
+                options.max_properties = cases[i].max_properties;
+            check_equal(QuickjsIntVec_construct_init_zero(&initial.values), CMETA_OK);
+            check_equal(QuickjsIntVec_init(&initial.values, 4u), STL_OK);
+            check_equal(QuickjsIntVec_push(&initial.values, 42), STL_OK);
+            const cflow_statechart_instance_stats stats = quickjs_run_to_idle_with_options(
+                source, &options, &initial, &init_status, NULL, 0u);
+            check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+            check_true(stats.done);
+            check_false(stats.errored);
+            cmeta_data_trait_destroy(&quickjs_sequence_state_data, &initial);
+        }
+    }
+
     it("rolls back state when a nested script throws") {
         static const char source[] =
             "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' "

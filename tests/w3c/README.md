@@ -6,8 +6,8 @@ The inventory follows the upstream 10 March 2015 report: 200 assertions expand
 to 202 test documents because assertion 403 has three starts. Of those
 documents, 168 are mandatory and 34 optional. TurboSCXML records all 168
 mandatory local transformations, 13 BasicHTTP optional transformations, the
-targetless SCXML Event Processor transformation and nine ECMAScript
-transformations as PASS. The remaining 11 optional documents are N/A.
+targetless SCXML Event Processor transformation and twelve ECMAScript
+transformations as PASS. The remaining eight optional documents are N/A.
 The inventory test checks fixture coverage. The QuickJS-enabled
 `scxml_quickjs_test` runs the script and ECMAScript fixtures with
 `datamodel="quickjs-sandbox"`, mapping data names to typed fields where
@@ -136,6 +136,9 @@ mixed completion-data outcomes.
 | `test449.scxml` | [test449.txml](https://www.w3.org/Voice/2013/scxml-irp/449/test449.txml) | The conditional converts the string to true. |
 | `test451.scxml` | [test451.txml](https://www.w3.org/Voice/2013/scxml-irp/451/test451.txml) | The other region is active when the guard runs. |
 | `test456.scxml` | [test456.txml](https://www.w3.org/Voice/2013/scxml-irp/456/test456.txml) | The guard sees the mutation made by the entry script. |
+| `test457.scxml` | [test457.txml](https://www.w3.org/Voice/2013/scxml-irp/457/test457.txml) | A non-array and an invalid item must each abort their block with `error.execution` before a legal loop sums three integers. |
+| `test459.scxml` | [test459.txml](https://www.w3.org/Voice/2013/scxml-irp/459/test459.txml) | Verify every item and zero-based index, then read both final bindings after the loop. |
+| `test460.scxml` | [test460.txml](https://www.w3.org/Voice/2013/scxml-irp/460/test460.txml) | Appending to the typed sequence during each iteration grows the live array to six elements while iteration stops after three. |
 | `test560.scxml` | [test560.txml](https://www.w3.org/Voice/2013/scxml-irp/560/test560.txml) | An internal send exposes a named integer parameter as a property of `_event.data`. |
 | `test562.scxml` | [test562.txml](https://www.w3.org/Voice/2013/scxml-irp/562/test562.txml) | An internal send exposes plain multiline text as a space-normalized string. |
 | `test569.scxml` | [test569.txml](https://www.w3.org/Voice/2013/scxml-irp/569/test569.txml) | The named processor exposes a nonempty location. |
@@ -321,10 +324,9 @@ extension function to a strict host `send` effect that appends a fourth value
 to the staged CMeta Vec during the first child body. The terminal witness
 requires the loop to finish at the original third value and zero-based index
 two; the host probe also requires the mutation effect to prepare and commit
-exactly once. Tests 150 and 151 remain `UNSUPPORTED`
-because CMeta variables are declared by the caller's static schema; test 152
-remains `UNSUPPORTED` because illegal array and item locations are rejected at
-document compilation.
+exactly once. Tests 150 and 151 bind a previously absent item or index to a
+typed supplemental slot. The QuickJS fixtures 457, 459 and 460 additionally
+use array-valued expressions and the sandbox's binding-name rules.
 
 Tests 198 and 200 replace the generator's pass/fail vocabulary with strict
 result Events and omit the one-second timeout, which is only a liveness safety

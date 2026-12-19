@@ -297,6 +297,26 @@ static bool quickjs_identifier_continue(unsigned char value) {
            (value >= (unsigned char)'0' && value <= (unsigned char)'9');
 }
 
+bool scxml_quickjs_binding_name_valid(const char *name, size_t size) {
+    /* The sandbox admits the same ASCII identifier subset as script vars.
+     * Foreach names never pass through the ECMAScript declaration parser. */
+    static const char *const reserved[] = {
+        "break", "case", "catch", "class", "const", "continue", "debugger",
+        "default", "delete", "do", "else", "enum", "export", "extends",
+        "false", "finally", "for", "function", "if", "import", "in",
+        "instanceof", "new", "null", "return", "super", "switch", "this",
+        "throw", "true", "try", "typeof", "var", "void", "while", "with",
+        "In", "Infinity", "NaN", "undefined"};
+    if (size == 0u || !quickjs_identifier_start((unsigned char)name[0]))
+        return false;
+    for (size_t i = 1u; i < size; ++i)
+        if (!quickjs_identifier_continue((unsigned char)name[i])) return false;
+    for (size_t i = 0; i < sizeof(reserved) / sizeof(reserved[0]); ++i)
+        if (size == strlen(reserved[i]) && memcmp(name, reserved[i], size) == 0)
+            return false;
+    return true;
+}
+
 static size_t quickjs_skip_space(
     const char *source, size_t source_size, size_t offset) {
     while (offset < source_size &&
@@ -982,7 +1002,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     const void *root_object,
     scxml_expr_is_active_fn is_active, void *active_user,
     const scxml_expr_system_values *system_values,
-    scxml_expr_value *out_value,
+    scxml_expr_external_output output,
     scxml_expr_diagnostic *diagnostic) {
 #if !TURBOSCXML_HAS_QUICKJS
     (void)source;
@@ -993,7 +1013,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     (void)is_active;
     (void)active_user;
     (void)system_values;
-    (void)out_value;
+    (void)output;
     if (diagnostic != NULL) {
         memset(diagnostic, 0, sizeof(*diagnostic));
         diagnostic->status = SCXML_EXPR_EVALUATION_ERROR;
@@ -1012,6 +1032,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     scxml_quickjs_runtime *runtime =
         session != NULL ? session->quickjs_runtime : NULL;
     quickjs_conversion conversion;
+    quickjs_cmeta_state_scratch sequence = {0};
     quickjs_active_context active;
     JSValue result = JS_UNDEFINED;
     char *wrapped = NULL;
@@ -1021,7 +1042,11 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     scxml_quickjs_status status;
     scxml_expr_status expression_status = SCXML_EXPR_EVALUATION_ERROR;
     if (source == NULL || source_size == 0u || root_object == NULL ||
-        is_active == NULL || system_values == NULL || out_value == NULL ||
+        is_active == NULL || system_values == NULL ||
+        (output.sequence != NULL
+            ? condition || output.sequence->kind != CMETA_DATA_SEQUENCE ||
+              output.destination == NULL || output.scalar != NULL
+            : output.scalar == NULL) ||
         session == NULL || program == NULL || runtime == NULL ||
         !program->quickjs_profile || program->cmeta_root == NULL ||
         system_values->supplemental == NULL ||
@@ -1101,10 +1126,29 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
             expression_status = SCXML_EXPR_EVALUATION_ERROR;
             goto cleanup;
         }
-        *out_value = (scxml_expr_value){
+        *output.scalar = (scxml_expr_value){
             .kind = SCXML_EXPR_VALUE_BOOL, .data.boolean = truth != 0};
+    } else if (output.sequence != NULL) {
+        /* The collector resets its target before visiting elements. Keep
+         * partial writes and getter failures out of the live sequence. */
+        if (!quickjs_cmeta_value_zero_snapshot(
+                &sequence, output.sequence,
+                program->quickjs_options.max_snapshot_bytes)) {
+            expression_status = SCXML_EXPR_ALLOCATION_FAILED;
+            quickjs_diagnostic(quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
+                               "QuickJS sequence staging failed");
+            goto cleanup;
+        }
+        if (!quickjs_export_value(
+                &conversion, output.sequence, output.sequence->storage_type,
+                result, sequence.value, 1u)) {
+            expression_status = SCXML_EXPR_TYPE_MISMATCH;
+            quickjs_diagnostic(quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
+                               "QuickJS array is incompatible or exceeds conversion limits");
+            goto cleanup;
+        }
     } else if (!quickjs_convert_scalar_result(
-            runtime, result, expected_kind, out_value)) {
+            runtime, result, expected_kind, output.scalar)) {
         quickjs_diagnostic(
             quickjs_diagnostic_text, sizeof(quickjs_diagnostic_text),
             "QuickJS expression result is not an exact admitted scalar");
@@ -1118,8 +1162,11 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
             "QuickJS expression transaction deadline exceeded");
         goto cleanup;
     }
+    if (output.sequence != NULL)
+        quickjs_cmeta_state_publish(output.destination, &sequence);
     expression_status = SCXML_EXPR_OK;
 cleanup:
+    quickjs_cmeta_state_scratch_destroy(&sequence);
     if (runtime != NULL && runtime->core.interrupted &&
         expression_status != SCXML_EXPR_OK) {
         expression_status = SCXML_EXPR_LIMIT_EXCEEDED;

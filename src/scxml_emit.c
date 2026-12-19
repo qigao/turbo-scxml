@@ -106,19 +106,13 @@ static scxml_status decode_cmeta_attribute_source(
 
 static scxml_status collect_supplemental_location(
     scxml_build *build, scxml_syntax_attribute attribute,
-    const char *subject, const cmeta_data_desc *value) {
-    char *name = NULL;
-    size_t name_size = 0u;
+    const char *name, size_t name_size, const cmeta_data_desc *value) {
     scxml_location location = {0};
     scxml_expr_diagnostic diagnostic = {0};
     scxml_expr_status expression_status;
-    scxml_status status;
     size_t slot = SIZE_MAX;
     bool conflict = false;
     char message[SCXML_DIAGNOSTIC_CAPACITY];
-    status = decode_cmeta_attribute_source(
-        build, attribute, subject, &name, &name_size);
-    if (status != SCXML_OK) return status;
     expression_status = scxml_location_compile(
         &location, name, name_size, build->cmeta_root,
         build->expression_limits.max_path_depth, true, &diagnostic);
@@ -128,7 +122,6 @@ static scxml_status collect_supplemental_location(
             cmeta_type_equal(location.value->storage_type,
                              value->storage_type) &&
             location.storage_size == value->storage_type->size;
-        free(name);
         return matches
             ? SCXML_OK
             : scxml_analyze_fail(
@@ -137,7 +130,6 @@ static scxml_status collect_supplemental_location(
                   "foreach location type conflicts with its inferred type");
     }
     if (expression_status != SCXML_EXPR_UNKNOWN_LOCATION) {
-        free(name);
         return scxml_analyze_fail(
             build,
             expression_status == SCXML_EXPR_LIMIT_EXCEEDED
@@ -147,11 +139,9 @@ static scxml_status collect_supplemental_location(
                 ? diagnostic.message : "foreach location is invalid");
     }
     if (memchr(name, '.', name_size) != NULL) {
-        free(name);
         return SCXML_OK;
     }
     if (name[0] == '_') {
-        free(name);
         return scxml_analyze_fail(
             build, SCXML_INVALID_STRUCTURE,
             scxml_syntax_attribute_location(attribute),
@@ -167,54 +157,102 @@ static scxml_status collect_supplemental_location(
                 : "unable to retain bounded foreach supplemental variable '%.*s'",
             (int)(name_size > (size_t)INT_MAX ? (size_t)INT_MAX : name_size),
             name);
-        free(name);
         return scxml_analyze_fail(
             build,
             conflict ? SCXML_INVALID_STRUCTURE : SCXML_ALLOCATION_FAILED,
             scxml_syntax_attribute_location(attribute), message);
     }
-    free(name);
     return SCXML_OK;
+}
+
+/* Both the scope pass and emission use the same decoded operands. Invalid
+ * ECMAScript bindings are executable errors (SCXML 4.6.3), so they neither
+ * declare slots nor suppress validation of the loop's child instructions. */
+static scxml_status resolve_foreach(
+    scxml_build *build, scxml_syntax_node node,
+    scxml_foreach_program *program, bool *execution_error) {
+    const scxml_syntax_attribute array_attr = scxml_analyze_find_attribute(node, "array");
+    const scxml_syntax_attribute item_attr = scxml_analyze_find_attribute(node, "item");
+    const scxml_syntax_attribute index_attr = scxml_analyze_find_attribute(node, "index");
+    char *array = NULL, *item = NULL, *index = NULL;
+    size_t array_size = 0u, item_size = 0u, index_size = 0u;
+    size_t iterations = build->max_iterations;
+    scxml_sequence_program sequence = {0};
+    scxml_expr_diagnostic diagnostic = {0};
+    scxml_expr_status expr_status;
+    scxml_status status = decode_cmeta_attribute_source(
+        build, array_attr, "foreach array", &array, &array_size);
+    if (status != SCXML_OK) return status;
+    status = decode_cmeta_attribute_source(
+        build, item_attr, "foreach item", &item, &item_size);
+    if (status != SCXML_OK) goto cleanup;
+    if (index_attr.impl != NULL) {
+        status = decode_cmeta_attribute_source(
+            build, index_attr, "foreach index", &index, &index_size);
+        if (status != SCXML_OK) goto cleanup;
+    }
+    expr_status = scxml_sequence_compile(
+        &sequence, array, array_size, build->cmeta_root,
+        build->expression_limits.max_path_depth, &diagnostic);
+    if (build->quickjs_profile &&
+        (expr_status == SCXML_EXPR_TYPE_MISMATCH ||
+         expr_status == SCXML_EXPR_UNKNOWN_LOCATION)) {
+        *execution_error = true;
+        goto cleanup;
+    }
+    if (expr_status != SCXML_EXPR_OK) {
+        status = scxml_analyze_fail(
+            build, expr_status == SCXML_EXPR_LIMIT_EXCEEDED
+                ? SCXML_LIMIT_EXCEEDED : SCXML_INVALID_STRUCTURE,
+            scxml_syntax_attribute_location(array_attr),
+            diagnostic.message[0] != '\0' ? diagnostic.message : "foreach array is invalid");
+        goto cleanup;
+    }
+    if (build->quickjs_profile) {
+        if (!scxml_quickjs_binding_name_valid(item, item_size) ||
+            (index != NULL && !scxml_quickjs_binding_name_valid(index, index_size))) {
+            *execution_error = true;
+            goto cleanup;
+        }
+        if (iterations > build->quickjs_options.max_array_items)
+            iterations = build->quickjs_options.max_array_items;
+    }
+    if (program == NULL) {
+        status = collect_supplemental_location(
+            build, item_attr, item, item_size, sequence.element);
+        if (status == SCXML_OK && index != NULL)
+            status = collect_supplemental_location(
+                build, index_attr, index, index_size, &cmeta_data_size);
+    } else {
+        expr_status = scxml_foreach_bind(
+            program, &sequence, item, item_size, index, index_size,
+            &build->supplemental_scope, build->expression_limits.max_path_depth,
+            iterations, &diagnostic);
+        if (expr_status != SCXML_EXPR_OK) {
+            char message[SCXML_DIAGNOSTIC_CAPACITY];
+            (void)snprintf(message, sizeof(message), "CMeta foreach byte %zu: %s",
+                           diagnostic.byte_offset, diagnostic.message[0] != '\0'
+                               ? diagnostic.message : "foreach compilation failed");
+            status = scxml_analyze_fail(
+                build, expr_status == SCXML_EXPR_LIMIT_EXCEEDED ? SCXML_LIMIT_EXCEEDED
+                    : expr_status == SCXML_EXPR_ALLOCATION_FAILED ? SCXML_ALLOCATION_FAILED
+                    : SCXML_INVALID_STRUCTURE, scxml_syntax_node_location(node), message);
+        }
+    }
+cleanup:
+    free(array);
+    free(item);
+    free(index);
+    return status;
 }
 
 static scxml_status collect_supplemental_node(
     scxml_build *build, scxml_syntax_node node) {
     size_t child_index;
     if (scxml_analyze_element_kind(node) == SCXML_ELEMENT_FOREACH) {
-        const scxml_syntax_attribute array_attribute =
-            scxml_analyze_find_attribute(node, "array");
-        const scxml_syntax_attribute item_attribute =
-            scxml_analyze_find_attribute(node, "item");
-        const scxml_syntax_attribute index_attribute =
-            scxml_analyze_find_attribute(node, "index");
-        scxml_sequence_program sequence = {0};
-        scxml_expr_diagnostic diagnostic = {0};
-        char *array = NULL;
-        size_t array_size = 0u;
-        scxml_status status = decode_cmeta_attribute_source(
-            build, array_attribute, "foreach array", &array, &array_size);
-        scxml_expr_status expression_status;
+        bool execution_error = false;
+        const scxml_status status = resolve_foreach(build, node, NULL, &execution_error);
         if (status != SCXML_OK) return status;
-        expression_status = scxml_sequence_compile(
-            &sequence, array, array_size, build->cmeta_root,
-            build->expression_limits.max_path_depth, &diagnostic);
-        free(array);
-        if (expression_status != SCXML_EXPR_OK)
-            return scxml_analyze_fail(
-                build,
-                expression_status == SCXML_EXPR_LIMIT_EXCEEDED
-                    ? SCXML_LIMIT_EXCEEDED : SCXML_INVALID_STRUCTURE,
-                scxml_syntax_attribute_location(array_attribute),
-                diagnostic.message[0] != '\0'
-                    ? diagnostic.message : "foreach array is invalid");
-        status = collect_supplemental_location(
-            build, item_attribute, "foreach item", sequence.element);
-        if (status != SCXML_OK) return status;
-        if (index_attribute.impl != NULL) {
-            status = collect_supplemental_location(
-                build, index_attribute, "foreach index", &cmeta_data_size);
-            if (status != SCXML_OK) return status;
-        }
     }
     for (child_index = 0u;
          child_index < scxml_syntax_node_child_count(node); ++child_index) {
@@ -1893,75 +1931,21 @@ scxml_status scxml_emit_done_data(
     return SCXML_OK;
 }
 
-static scxml_status emit_foreach_step(scxml_build *build,
-                                            scxml_syntax_node node) {
-    const scxml_syntax_attribute array_attribute = scxml_analyze_find_attribute(node, "array");
-    const scxml_syntax_attribute item_attribute = scxml_analyze_find_attribute(node, "item");
-    const scxml_syntax_attribute index_attribute = scxml_analyze_find_attribute(node, "index");
+static scxml_status emit_foreach_step(scxml_build *build, scxml_syntax_node node) {
     const size_t step = build->step_index;
     const size_t foreach_index = build->foreach_index;
     scxml_foreach_descriptor *descriptor;
-    scxml_expr_diagnostic foreach_diagnostic = {0};
-    scxml_expr_status foreach_status;
-    char *array = NULL;
-    size_t array_size = 0u;
-    char *item = NULL;
-    size_t item_size = 0u;
-    char *index = NULL;
-    size_t index_size = 0u;
     size_t child_index;
     scxml_status status;
-    char message[SCXML_DIAGNOSTIC_CAPACITY];
+    bool execution_error = false;
     if (step >= build->step_capacity ||
         foreach_index >= build->foreach_capacity)
         return scxml_analyze_fail(build, SCXML_NATIVE_IR_REJECTED,
                           scxml_syntax_node_location(node),
                           "foreach exceeded admitted descriptor storage");
-    status = decode_cmeta_attribute_source(
-        build, array_attribute, "foreach array", &array, &array_size);
-    if (status != SCXML_OK) return status;
-    status = decode_cmeta_attribute_source(
-        build, item_attribute, "foreach item", &item, &item_size);
-    if (status != SCXML_OK) {
-        free(array);
-        return status;
-    }
-    if (index_attribute.impl != NULL) {
-        status = decode_cmeta_attribute_source(
-            build, index_attribute, "foreach index", &index, &index_size);
-        if (status != SCXML_OK) {
-            free(array);
-            free(item);
-            return status;
-        }
-    }
     descriptor = &build->foreach_descriptors[foreach_index];
-    foreach_status = scxml_foreach_compile_with_scope(
-        &descriptor->program, array, array_size, item, item_size,
-        index, index_size, build->cmeta_root,
-        &build->supplemental_scope,
-        build->expression_limits.max_path_depth,
-        build->max_iterations, &foreach_diagnostic);
-    free(array);
-    free(item);
-    free(index);
-    if (foreach_status != SCXML_EXPR_OK) {
-        const scxml_status public_status =
-            foreach_status == SCXML_EXPR_LIMIT_EXCEEDED
-                ? SCXML_LIMIT_EXCEEDED
-                : foreach_status ==
-                          SCXML_EXPR_ALLOCATION_FAILED
-                      ? SCXML_ALLOCATION_FAILED
-                      : SCXML_INVALID_STRUCTURE;
-        (void)snprintf(
-            message, sizeof(message), "CMeta foreach byte %zu: %s",
-            foreach_diagnostic.byte_offset,
-            foreach_diagnostic.message[0] != '\0'
-                ? foreach_diagnostic.message
-                : "foreach compilation failed");
-        return scxml_analyze_fail(build, public_status,
-                          scxml_syntax_node_location(node), message);
-    }
+    status = resolve_foreach(build, node, &descriptor->program, &execution_error);
+    if (status != SCXML_OK) return status;
     ++build->step_index;
     ++build->foreach_index;
     descriptor->step_begin = build->step_index;
@@ -1974,7 +1958,7 @@ static scxml_status emit_foreach_step(scxml_build *build,
     }
     descriptor->step_end = build->step_index;
     build->steps[step] = (scxml_step){
-        .kind = SCXML_STEP_FOREACH,
+        .kind = execution_error ? SCXML_STEP_EXECUTION_ERROR : SCXML_STEP_FOREACH,
         .next = build->step_index,
         .foreach_descriptor = foreach_index};
     return SCXML_OK;

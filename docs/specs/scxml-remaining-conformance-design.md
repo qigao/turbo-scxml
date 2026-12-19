@@ -178,10 +178,31 @@ retained with current names and boundaries:
   Use a distinct processor name and explicit boolean guards for documents
   shared with the previous SDK. The QuickJS regression suite runs the
   [local W3C transformations](../../tests/w3c/README.md) for assertions
-  278, 444, 448, 449, 451, 456, 560, 562 and 569. Tests 560 and 562 use
+  278, 444, 448, 449, 451, 456, 457, 459, 460, 560, 562 and 569. Tests 560 and 562 use
   `#_internal` to exercise event conversion independently of transport.
   The standard `ecmascript` profile
   remains outside the admitted datamodels.
+- A QuickJS `<data id="values" expr="[1, 2, 3]"/>` can initialize an
+  owning sequence field. An `<assign location="values" expr="values.concat([4])"/>`
+  exports into a separate, zero-initialized value under the existing item,
+  property, depth, snapshot and deadline limits. The collector clears its
+  destination before visiting elements. Staging allows a single move after
+  success and preserves the live field on conversion, getter or timeout
+  failure. The sandbox discards expression side effects on other fields.
+  No JS object is retained across evaluations.
+- [SCXML §4.6](https://www.w3.org/TR/scxml/#foreach) iteration uses a snapshot
+  of the typed sequence at entry, limited by both `max_iterations` and
+  `max_array_items`. Tests 457, 459 and 460 cover integer arrays, inferred
+  item and index slots, and replacement during iteration. Array sources
+  remain CMeta paths. Arbitrary array expressions and persistent JS object
+  identity are outside this profile. In QuickJS, an unresolved or non-array
+  path or an invalid binding name raises `error.execution` when reached
+  and terminates the enclosing block. Use simple ASCII identifiers for
+  item and index, avoiding keywords, system names and dotted paths.
+  Malformed array syntax, incompatible field types and invalid children
+  still fail admission. To migrate, handle the event and keep arrays
+  within both limits. Before rolling back, remove array-valued assignments
+  and any reliance on runtime binding errors.
 - In the sandbox, plain UTF-8 event content and inline completion text
   collapse XML whitespace to single spaces and trim both ends. The original
   byte count must fit the metadata limit before normalization. XML, typed

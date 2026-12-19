@@ -26,18 +26,21 @@ scxml_expr_status scxml_foreach_compile(
     const cmeta_data_desc *root, size_t max_path_depth,
     size_t max_iterations,
     scxml_expr_diagnostic *diagnostic) {
-    return scxml_foreach_compile_with_scope(
-        out, array, array_size, item, item_size,
-        index_or_null, index_size, root, NULL,
+    scxml_sequence_program sequence = {0};
+    const scxml_expr_status status = scxml_sequence_compile(
+        &sequence, array, array_size, root, max_path_depth, diagnostic);
+    if (status != SCXML_EXPR_OK) return status;
+    return scxml_foreach_bind(
+        out, &sequence, item, item_size,
+        index_or_null, index_size, NULL,
         max_path_depth, max_iterations, diagnostic);
 }
 
-scxml_expr_status scxml_foreach_compile_with_scope(
+scxml_expr_status scxml_foreach_bind(
     scxml_foreach_program *out,
-    const char *array, size_t array_size,
+    const scxml_sequence_program *sequence,
     const char *item, size_t item_size,
     const char *index_or_null, size_t index_size,
-    const cmeta_data_desc *root,
     const scxml_scope_schema *supplemental,
     size_t max_path_depth, size_t max_iterations,
     scxml_expr_diagnostic *diagnostic) {
@@ -46,19 +49,16 @@ scxml_expr_status scxml_foreach_compile_with_scope(
     const cmeta_trait_flags lifecycle_traits =
         CMETA_TRAIT_COPY | CMETA_TRAIT_MOVE | CMETA_TRAIT_DESTROY;
     scxml_expr_status status;
-    if (out == NULL || out->sequence.root != NULL || array == NULL ||
-        array_size == 0u || item == NULL || item_size == 0u ||
+    if (out == NULL || out->sequence.root != NULL || sequence == NULL ||
+        sequence->root == NULL || item == NULL || item_size == 0u ||
         (index_or_null == NULL) != (index_size == 0u) ||
         max_path_depth == 0u || max_iterations == 0u)
         return foreach_report(diagnostic,
                               SCXML_EXPR_INVALID_ARGUMENT,
                               "invalid CMeta foreach compile arguments");
-    status = scxml_sequence_compile(
-        &compiled.sequence, array, array_size, root, max_path_depth,
-        diagnostic);
-    if (status != SCXML_EXPR_OK) return status;
+    compiled.sequence = *sequence;
     status = scxml_location_compile_with_scope(
-        &compiled.item, item, item_size, root, supplemental,
+        &compiled.item, item, item_size, sequence->root, supplemental,
         max_path_depth, true, diagnostic);
     if (status != SCXML_EXPR_OK && status != SCXML_EXPR_UNKNOWN_LOCATION)
         return status;
@@ -86,7 +86,7 @@ scxml_expr_status scxml_foreach_compile_with_scope(
     }
     if (index_or_null != NULL) {
         status = scxml_location_compile_with_scope(
-            &compiled.index, index_or_null, index_size, root, supplemental,
+            &compiled.index, index_or_null, index_size, sequence->root, supplemental,
             max_path_depth, true, diagnostic);
         if (status != SCXML_EXPR_OK) return status;
         if (compiled.index.value->kind != CMETA_DATA_UINT ||

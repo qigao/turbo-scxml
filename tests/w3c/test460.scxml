@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="iterate">
+  <datamodel>
+    <data id="values" expr="[1, 2, 3]"/>
+    <data id="value" expr="0"/>
+  </datamodel>
+  <state id="iterate">
+    <onentry>
+      <foreach array="values" item="current">
+        <assign location="values" expr="values.concat([4])"/>
+        <assign location="value" expr="value + 1"/>
+      </foreach>
+    </onentry>
+    <transition cond="value === 3 &amp;&amp; values.join(',') === '1,2,3,4,4,4'" target="pass"/>
+    <transition target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

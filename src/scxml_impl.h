@@ -63,6 +63,7 @@ typedef struct scxml_synthetic_initial {
 
 typedef enum scxml_step_kind {
     SCXML_STEP_RAISE = 1,
+    SCXML_STEP_EXECUTION_ERROR,
     SCXML_STEP_IF,
     SCXML_STEP_LOG,
     SCXML_STEP_ASSIGN,

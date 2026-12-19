@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="nonArray">
+  <datamodel>
+    <data id="value" expr="0"/>
+    <data id="values" expr="[1, 2, 3]"/>
+  </datamodel>
+  <state id="nonArray">
+    <onentry>
+      <foreach array="value" item="current" index="pos">
+        <assign location="value" expr="99"/>
+      </foreach>
+      <raise event="unexpected"/>
+    </onentry>
+    <transition event="error.execution" target="badName"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <state id="badName">
+    <onentry>
+      <foreach array="values" item="'continue'" index="pos">
+        <assign location="value" expr="99"/>
+      </foreach>
+      <raise event="unexpected"/>
+    </onentry>
+    <transition event="error.execution" cond="value === 0 &amp;&amp; typeof pos === 'undefined'" target="sum"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <state id="sum">
+    <onentry>
+      <foreach array="values" item="current">
+        <assign location="value" expr="value + current"/>
+      </foreach>
+      <raise event="complete"/>
+    </onentry>
+    <transition event="complete" cond="value === 6" target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

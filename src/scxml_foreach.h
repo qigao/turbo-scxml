@@ -39,12 +39,11 @@ scxml_expr_status scxml_foreach_compile(
     size_t max_iterations,
     scxml_expr_diagnostic *diagnostic);
 
-scxml_expr_status scxml_foreach_compile_with_scope(
+scxml_expr_status scxml_foreach_bind(
     scxml_foreach_program *out,
-    const char *array, size_t array_size,
+    const scxml_sequence_program *sequence,
     const char *item, size_t item_size,
     const char *index_or_null, size_t index_size,
-    const cmeta_data_desc *root,
     const scxml_scope_schema *supplemental,
     size_t max_path_depth, size_t max_iterations,
     scxml_expr_diagnostic *diagnostic);

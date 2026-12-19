@@ -294,6 +294,8 @@ typedef struct scxml_quickjs_compile_options_v1 {
     size_t max_conversion_depth;
     /** Cumulative import/export properties, including supplemental slots. */
     size_t max_properties;
+    /** Bounds each array conversion and, together with max_iterations,
+     * each foreach snapshot. A failed array assignment retains the old value. */
     size_t max_array_items;
     size_t max_snapshot_bytes;
     const scxml_text_resource_adapter_v1 *script_resources;

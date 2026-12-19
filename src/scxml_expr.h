@@ -150,13 +150,21 @@ typedef bool (*scxml_expr_resolve_state_fn)(
 typedef bool (*scxml_expr_is_active_fn)(
     void *user, cflow_machine_state_id state, bool *out_active);
 
+/* A scalar result or a live typed sequence to replace atomically. The
+ * destination is borrowed for this evaluation, including result export. */
+typedef struct scxml_expr_external_output {
+    scxml_expr_value *scalar;
+    const cmeta_data_desc *sequence;
+    void *destination;
+} scxml_expr_external_output;
+
 typedef scxml_expr_status (*scxml_expr_external_evaluate_fn)(
     const char *source, size_t source_size,
     scxml_expr_value_kind expected_kind, bool condition,
     const void *root_object,
     scxml_expr_is_active_fn is_active, void *active_user,
     const scxml_expr_system_values *system_values,
-    scxml_expr_value *out_value,
+    scxml_expr_external_output output,
     scxml_expr_diagnostic *diagnostic);
 
 scxml_expr_limits scxml_expr_default_limits(void);
@@ -284,6 +292,14 @@ scxml_expr_evaluate_value_with_system(
     void *active_user,
     const scxml_expr_system_values *system_values,
     scxml_expr_value *out_value,
+    scxml_expr_diagnostic *diagnostic);
+
+scxml_expr_status scxml_expr_evaluate_external(
+    const scxml_expr_program *program,
+    const void *root_object,
+    scxml_expr_is_active_fn is_active, void *active_user,
+    const scxml_expr_system_values *system_values,
+    scxml_expr_external_output output,
     scxml_expr_diagnostic *diagnostic);
 
 void scxml_expr_program_destroy(

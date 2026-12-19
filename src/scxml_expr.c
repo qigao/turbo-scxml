@@ -2916,7 +2916,8 @@ static scxml_expr_status expr_evaluate_condition(
         status = impl->external_evaluate(
             impl->external_source, impl->external_source_size,
             SCXML_EXPR_VALUE_BOOL, true, root_object, is_active, active_user,
-            system_values, &external, diagnostic);
+            system_values, (scxml_expr_external_output){.scalar = &external},
+            diagnostic);
         if (status != SCXML_EXPR_OK) return status;
         if (external.kind != SCXML_EXPR_VALUE_BOOL)
             return expr_report(diagnostic, SCXML_EXPR_TYPE_MISMATCH, 0u,
@@ -2956,6 +2957,23 @@ scxml_expr_status scxml_expr_evaluate_with_system(
                                    diagnostic);
 }
 
+scxml_expr_status scxml_expr_evaluate_external(
+    const scxml_expr_program *program,
+    const void *root_object,
+    scxml_expr_is_active_fn is_active, void *active_user,
+    const scxml_expr_system_values *system_values,
+    scxml_expr_external_output output,
+    scxml_expr_diagnostic *diagnostic) {
+    const scxml_expr_program_impl *impl = program != NULL ? program->impl : NULL;
+    if (impl == NULL || !impl->external)
+        return expr_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
+                           "expected an external expression");
+    return impl->external_evaluate(
+        impl->external_source, impl->external_source_size,
+        (scxml_expr_value_kind)impl->result_kind, false,
+        root_object, is_active, active_user, system_values, output, diagnostic);
+}
+
 static scxml_expr_status expr_evaluate_public_value(
     const scxml_expr_program *program,
     const void *root_object,
@@ -2977,11 +2995,9 @@ static scxml_expr_status expr_evaluate_public_value(
             program != NULL
                 ? (const scxml_expr_program_impl *)program->impl : NULL;
         if (impl != NULL && impl->external)
-            return impl->external_evaluate(
-                impl->external_source, impl->external_source_size,
-                (scxml_expr_value_kind)impl->result_kind, false,
-                root_object, is_active, active_user, system_values,
-                out_value, diagnostic);
+            return scxml_expr_evaluate_external(
+                program, root_object, is_active, active_user, system_values,
+                (scxml_expr_external_output){.scalar = out_value}, diagnostic);
     }
     status = expr_evaluate(program, root_object, is_active, active_user,
                            system_values, &result, diagnostic);

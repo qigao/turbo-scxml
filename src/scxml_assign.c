@@ -613,6 +613,14 @@ static scxml_expr_status assign_apply(
     if (impl->source_kind == SCXML_ASSIGN_SOURCE_EXTERNAL)
         return assign_report(diagnostic, SCXML_EXPR_INVALID_ARGUMENT, 0u,
                              "CMeta external data requires a resource reader");
+    if (impl->destination_kind == SCXML_ASSIGN_DESTINATION_MUTABLE &&
+        impl->destination->kind == CMETA_DATA_SEQUENCE)
+        return scxml_expr_evaluate_external(
+            &impl->expression, source_root, is_active, active_user, system_values,
+            (scxml_expr_external_output){
+                .sequence = impl->destination,
+                .destination = (unsigned char *)destination_root + impl->destination_offset},
+            diagnostic);
     if (impl->source_kind == SCXML_ASSIGN_SOURCE_STRING_LITERAL) {
         source = (scxml_expr_value){
             .kind = SCXML_EXPR_VALUE_STRING,

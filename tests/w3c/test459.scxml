@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="iterate">
+  <datamodel>
+    <data id="values" expr="[1, 2, 3]"/>
+    <data id="value" expr="0"/>
+  </datamodel>
+  <state id="iterate">
+    <onentry>
+      <foreach array="values" item="current" index="pos">
+        <if cond="current === value + 1 &amp;&amp; pos === value">
+          <assign location="value" expr="current"/>
+          <else/>
+          <assign location="value" expr="-10"/>
+        </if>
+      </foreach>
+    </onentry>
+    <transition cond="values instanceof Array &amp;&amp; value === 3 &amp;&amp; pos === 2 &amp;&amp; current === 3" target="pass"/>
+    <transition target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

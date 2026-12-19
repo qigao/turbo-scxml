@@ -3200,6 +3200,8 @@ static scxml_execute_outcome execute_scxml_range(
             if (!context->raise_internal(
                     context->raise_user, &raised, out_error))
                 return SCXML_EXECUTE_FATAL;
+        } else if (step->kind == SCXML_STEP_EXECUTION_ERROR) {
+            return raise_block_execution_error(block, context, out_error);
         } else if (step->kind == SCXML_STEP_SEND ||
                    step->kind == SCXML_STEP_CANCEL) {
             scxml_execute_outcome outcome;

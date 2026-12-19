@@ -18,6 +18,7 @@ struct scxml_quickjs_runtime {
 
 bool scxml_quickjs_limits_valid(
     const scxml_quickjs_compile_options_v1 *options);
+bool scxml_quickjs_binding_name_valid(const char *name, size_t size);
 bool scxml_quickjs_static_property_budget_valid(
     const scxml_quickjs_compile_options_v1 *options,
     size_t supplemental_properties);
@@ -46,7 +47,7 @@ scxml_expr_status scxml_quickjs_evaluate_expression(
     const void *root_object,
     scxml_expr_is_active_fn is_active, void *active_user,
     const scxml_expr_system_values *system_values,
-    scxml_expr_value *out_value,
+    scxml_expr_external_output output,
     scxml_expr_diagnostic *diagnostic);
 scxml_quickjs_status scxml_quickjs_collect_script_variables(
     scxml_scope_schema *scope, const cmeta_data_desc *root,
