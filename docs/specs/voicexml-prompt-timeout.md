@@ -45,7 +45,7 @@ There is no runtime string parsing.
 The existing canonical prompt selector remains authoritative:
 
 ```text
-field prompt rows
+field, initial or menu prompt rows
    -> prompt count
    -> cond evaluation
    -> highest eligible count
@@ -62,7 +62,8 @@ An explicit `timeout="0ms"` reports `has_timeout=true` with
 
 ## Provider contract
 
-`vxml_cmeta_collect_request_v2` includes the explicit timing fields:
+`vxml_cmeta_collect_request_v2`, `vxml_cmeta_initial_collect_request_v2` and
+`vxml_cmeta_menu_collect_request_v3` expose the selected silence interval.
 
 ```c
 bool has_timeout;
@@ -74,7 +75,11 @@ The request remains callback-borrowed and generation scoped.
 TurboSCXML does not start or own a timer. The recognition provider or host is
 responsible for applying the supplied interval to its own wait mechanism.
 
-All directed-field providers use the exact V2 adapter and complete request.
+All collect providers use the exact V3 adapter. A menu provider advertises
+`VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT` when it can honor an explicit interval.
+See the [migration and selection rules](voicexml-menu-collect.md#migrating-to-v3).
+An [INITIAL V2 provider](voicexml-initial-prompts.md#input-timing) uses
+`VXML_CMETA_COLLECT_CAP_INITIAL_TIMEOUT` for the same purpose.
 
 ## Deferred fetch timing
 

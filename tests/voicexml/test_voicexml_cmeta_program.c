@@ -216,7 +216,7 @@ static vxml_cmeta_compile_options_v1 menu_compile_options(void) {
     return options;
 }
 
-static vxml_cmeta_compile_options_v1 menu_v2_compile_options(void) {
+static vxml_cmeta_compile_options_v1 menu_grammar_compile_options(void) {
     vxml_cmeta_compile_options_v1 options = menu_compile_options();
     options.max_menu_grammar_bytes = 128u;
     return options;
@@ -878,7 +878,7 @@ spec("VoiceXML CMeta program compiler") {
         vxml_program_destroy(&program);
     }
 
-    it("retains approximate speech policy and explicit grammar in V2 side tables") {
+    it("retains approximate speech policy and explicit grammar in fixed-stride side tables") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><menu id='mixed'>"
@@ -890,7 +890,7 @@ spec("VoiceXML CMeta program compiler") {
             "<choice event='menu.exact'> weather </choice>"
             "</menu></vxml>";
         const vxml_cmeta_compile_options_v1 options =
-            menu_v2_compile_options();
+            menu_grammar_compile_options();
         vxml_program program = {0};
         const vxml_program_impl *impl;
         const vxml_cmeta_program_data *profile;
@@ -1003,6 +1003,30 @@ spec("VoiceXML CMeta program compiler") {
             0);
 
         vxml_program_destroy(&program);
+    }
+
+    it("enforces shared prompt limits and validates menu timeout precision") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<menu><prompt><audio src='welcome.wav'/></prompt>"
+            "<choice dtmf='1' event='done'/></menu>"
+            "<menu><prompt><audio src='next.wav'/></prompt>"
+            "<choice dtmf='1' event='done'/></menu></vxml>";
+        static const char timed[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<menu><prompt timeout='0.0000001s'><audio src='welcome.wav'/></prompt>"
+            "<choice dtmf='1' event='done'/></menu></vxml>";
+        vxml_cmeta_compile_options_v1 options = menu_compile_options();
+        options.max_prompts = 1u;
+        options.max_prompt_bytes = 64u;
+        options.max_prompt_segments = 1u;
+        vxml_program program = {0};
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL,
+            &options, &program, NULL), VXML_LIMIT_EXCEEDED);
+        check_null(program.impl);
+        check_equal(vxml_compile_cmeta(timed, sizeof(timed) - 1u, NULL,
+            &options, &program, NULL), VXML_LIMIT_EXCEEDED);
+        check_null(program.impl);
     }
 
     it("fails closed for invalid or deferred static menu syntax") {
@@ -3147,6 +3171,41 @@ spec("VoiceXML CMeta program compiler") {
                     NULL, &options, &program, NULL),
                 cases[index].expected);
             check_null(program.impl);
+        }
+    }
+
+    it("rejects unsupported dialog, prompt and metadata constructs before publication") {
+        static const char *const bodies[] = {
+            "<menu><prompt><enumerate/></prompt><choice dtmf='1' event='one'/></menu>",
+            "<form><field name='value'><option dtmf='1'>one</option></field></form>",
+            "<form><field name='value'><prompt><value expr='other'/></prompt>"
+            "<grammar type='application/srgs+xml' src='digits'/></field></form>",
+            "<form><object name='value' classid='urn:example:object'/></form>",
+            "<form><error><exit/></error><block><exit/></block></form>",
+            "<meta name='author' content='example'/><form><block><exit/></block></form>",
+            "<metadata><example xmlns='urn:example'/></metadata><form><block><exit/></block></form>"
+        };
+        vxml_cmeta_compile_options_v1 options = menu_compile_options();
+        options.max_fields = 2u;
+        options.max_grammar_bytes = 64u;
+        options.max_prompts = 2u;
+        options.max_prompt_bytes = 64u;
+        options.max_prompt_segments = 2u;
+        for (size_t i = 0u; i < sizeof(bodies) / sizeof(bodies[0]); ++i) {
+            char source[512];
+            vxml_program program = {0};
+            vxml_diagnostic diagnostic = {0};
+            const int written = snprintf(source, sizeof(source),
+                "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+                "datamodel='cmeta'>%s</vxml>", bodies[i]);
+            check_true(written > 0 && (size_t)written < sizeof(source));
+            const vxml_status status = vxml_compile_cmeta(
+                source, (size_t)written, NULL, &options, &program, &diagnostic);
+            check(status == VXML_UNSUPPORTED_FEATURE,
+                "unexpected status %d for %s", (int)status, bodies[i]);
+            check_equal(diagnostic.status, status);
+            check_null(program.impl);
+            vxml_program_destroy(&program);
         }
     }
 

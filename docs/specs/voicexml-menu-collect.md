@@ -27,9 +27,10 @@ traverse the array using `sizeof(vxml_cmeta_menu_choice_v1)`.
 
 ## Collect ABI
 
-The complete `vxml_cmeta_menu_collect_request_v2` covers DTMF, exact
-and approximate generated speech, and external grammar references.
-The exact `vxml_cmeta_collect_adapter_v2` has one typed `prepare_menu`
+The complete `vxml_cmeta_menu_collect_request_v3` covers DTMF, exact
+and approximate generated speech, external grammar references and the
+selected prompt's input timeout.
+The exact `vxml_cmeta_collect_adapter_v3` has one typed `prepare_menu`
 callback for every menu. FIELD and INITIAL remain distinct request types.
 
 A menu request always requires `VXML_CMETA_COLLECT_CAP_MENU_CHOICE`. If any
@@ -51,6 +52,85 @@ field prepare / menu prepare / commit / cancel
 ```
 
 The same committed generation cannot accept both completion forms.
+
+### Migrating to V3
+
+Rebuild the host and all collect providers together. Set the adapter type to
+`vxml_cmeta_collect_adapter_v3`, its ABI to `VXML_CMETA_COLLECT_ADAPTER_ABI_V3`
+and its size to `sizeof(*adapter)`. Update the `prepare_menu` parameter to
+`const vxml_cmeta_menu_collect_request_v3 *`. Migrate
+[`prepare_initial` to INITIAL V2](voicexml-initial-prompts.md#input-timing).
+FIELD V2, choice stride and menu completion V1 are unchanged. A V2 adapter fails Session
+initialization even if the pointer layout matches. The old query is removed.
+
+Growing the old request in place could write past a caller's output buffer.
+Storing timing on every choice would also break array traversal. The V3
+request exposes one interval per generation. Rollbacks must restore the
+matching SDK, host and providers together, and remove timed menu prompts
+from documents served to the old runtime.
+
+```c
+vxml_status preview_menu(const vxml_session *session) {
+    vxml_cmeta_menu_collect_request_v3 request;
+    vxml_status status = vxml_session_cmeta_menu_collect_request_v3(session, &request);
+    if (status != VXML_OK) return status;
+    /* A host that only admits untimed menus can reject the request here. */
+    return request.has_timeout ? VXML_UNSUPPORTED_FEATURE : VXML_OK;
+}
+```
+
+## Menu prompts
+
+A menu can declare `<prompt><audio src="welcome.wav"/></prompt>` alongside
+its choices. Prompts share the field and initial prompt limits and the
+`vxml_cmeta_prompt_media_adapter_v2` provider contract. The menu contributes
+its dialog scope for `cond` and its recovery-event count for `count`.
+Prompt requests for menus carry an empty `field` view and the same generation
+as the corresponding menu collect request.
+For `<prompt timeout="1.5s">`, the request carries `has_timeout=true` and
+`timeout_us=1500000`. An explicit zero also requires
+`VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT`. The host applies the interval after
+playback, including when the user did not speak. Omitting the attribute
+leaves the provider default in force. Without the required capability,
+collect prepare returns `VXML_UNSUPPORTED_FEATURE` before calling the provider.
+The [timing contract](voicexml-prompt-timeout.md) describes parsing and units.
+
+The aggregate runner attempts the selected prompt once per generation,
+before menu collection. A caught admission failure ends that attempt. If
+the handler leaves the Session running, the next step admits collection.
+The manual prepare API still returns the original refusal to the host.
+Preview and discard roll back writable condition effects. The selected
+row fixes the timeout through playback and collection, even if a handler
+changes its condition. A caught refusal keeps the row for input timing
+without replaying the rolled-back expression. Recovery selects a new row.
+
+The Session owner resolves competing inputs as follows.
+
+| Input | Owner action |
+| --- | --- |
+| Choice while playback is outstanding | Cancel the matching generation before dispatching the event or navigating. |
+| Choice with playback already published | Consume playback first, including failure events and mark timing. Leave the choice queued for the next step if still running. |
+| `noinput` or `nomatch` | Discard reservations, cancel outstanding collection and settle playback. Dispatch recovery if still running. A handled recovery that stays running starts a fresh generation. |
+| Recovery after a choice claims the mailbox | Return `VXML_INVALID_STATE` without altering either operation. |
+
+This ordering also applies to manual `vxml_session_cmeta_collect_run_ready()`.
+For example, after both completions are accepted, call it once for playback
+and again for the choice if the Session remains running. A terminal playback
+event supersedes the queued choice. Neither completed provider is canceled.
+The owner can still retrieve the one-shot `reprompt` bit. Reading it never
+starts another attempt or increments the recovery count.
+
+Checking a generation separately from claiming an empty slot lets a delayed
+callback claim a newly opened slot. Instead the prompt mailbox publishes by
+atomically replacing the exact open generation with READY. One producer
+reserves the fixed payload during its copy. Cancellation can retire the
+generation immediately while that writer finishes. Other producers receive
+`FULL` until it releases the payload. A stale writer cannot publish or
+disarm the next generation. The two highest 64-bit values denote READY and
+CLOSED. Generation exhaustion fails with `VXML_LIMIT_EXCEEDED` before reuse.
+
+This mailbox is private Session state. Stop producers before destruction.
+Hosts using manual progress must check Session state after each step.
 
 ## Static DTMF profile
 
@@ -119,7 +199,7 @@ Approximate matching is not expanded in core. The provider owns the
 platform/language-dependent approximation policy and advertises its capability.
 
 
-## V2 speech policy and explicit grammar
+## Speech policy and explicit grammar
 
 The V1 menu choice array remains fixed stride:
 
@@ -133,7 +213,7 @@ vxml_cmeta_menu_choice_v1 {
 Neither accept mode nor external grammar metadata is appended to that row.
 Providers may iterate V1 choices by `sizeof(vxml_cmeta_menu_choice_v1)`.
 
-V2 adds two fixed-stride Program-owned side tables:
+The request contains two fixed-stride Program-owned side tables.
 
 ```text
 speech_policy[] = { choice_index, APPROXIMATE }

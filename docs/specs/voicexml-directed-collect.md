@@ -74,7 +74,7 @@ vxml_session_start()
        vxml_session_cmeta_collect_discard()
 ```
 
-The exact V2 adapter is a borrowed C contract. The complete FIELD request
+The exact V3 adapter is a borrowed C contract. The complete FIELD request
 includes explicit recorded-utterance policy, even when capture is disabled. Capability mismatch is checked
 before `prepare()` and therefore cannot publish a provider reservation.
 

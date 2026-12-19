@@ -16,10 +16,10 @@ extern "C" {
 
 #define VXML_CMETA_COMPILE_OPTIONS_ABI_V1 1u
 #define VXML_CMETA_SESSION_OPTIONS_ABI_V1 1u
-#define VXML_CMETA_COLLECT_ADAPTER_ABI_V2 2u
+#define VXML_CMETA_COLLECT_ADAPTER_ABI_V3 3u
 #define VXML_CMETA_COLLECT_REQUEST_ABI_V2 2u
-#define VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V2 2u
-#define VXML_CMETA_INITIAL_COLLECT_REQUEST_ABI_V1 1u
+#define VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V3 3u
+#define VXML_CMETA_INITIAL_COLLECT_REQUEST_ABI_V2 2u
 #define VXML_CMETA_COLLECT_COMPLETION_ABI_V3 3u
 #define VXML_CMETA_COLLECT_UTTERANCE_RESULT_VIEW_ABI_V1 1u
 #define VXML_CMETA_RECORDING_REF_VIEW_ABI_V1 1u
@@ -43,6 +43,8 @@ extern "C" {
 #define VXML_CMETA_COLLECT_CAP_INITIAL_MULTI UINT64_C(32)
 #define VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE UINT64_C(64)
 #define VXML_CMETA_COLLECT_CAP_RECORD_UTTERANCE_TYPE UINT64_C(128)
+#define VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT UINT64_C(256)
+#define VXML_CMETA_COLLECT_CAP_INITIAL_TIMEOUT UINT64_C(512)
 #define VXML_CMETA_PROMPT_MEDIA_CAP_TEXT UINT64_C(1)
 #define VXML_CMETA_PROMPT_MEDIA_CAP_SSML UINT64_C(2)
 #define VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO UINT64_C(4)
@@ -219,7 +221,7 @@ typedef struct vxml_cmeta_session_options_v1 {
     size_t max_data_owned_bytes;
 
     /* Optional directed collect provider. */
-    const struct vxml_cmeta_collect_adapter_v2 *collect;
+    const struct vxml_cmeta_collect_adapter_v3 *collect;
     void *collect_user;
 
     /* Optional V2 multi-slot completion capacity; zero keeps V1. */
@@ -628,8 +630,9 @@ typedef struct vxml_cmeta_menu_grammar_ref_v1 {
     vxml_cmeta_name_view src;
 } vxml_cmeta_menu_grammar_ref_v1;
 
-/* Complete menu request; optional speech-policy and grammar side tables. */
-typedef struct vxml_cmeta_menu_collect_request_v2 {
+/* The provider applies the selected prompt's silence interval after playback.
+ * An explicit zero still requires MENU_TIMEOUT. All tables borrow the Program. */
+typedef struct vxml_cmeta_menu_collect_request_v3 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t generation;
@@ -640,23 +643,29 @@ typedef struct vxml_cmeta_menu_collect_request_v2 {
     size_t speech_policy_count;
     const vxml_cmeta_menu_grammar_ref_v1 *grammars;
     size_t grammar_count;
-} vxml_cmeta_menu_collect_request_v2;
+    bool has_timeout;
+    uint64_t timeout_us;
+} vxml_cmeta_menu_collect_request_v3;
 
 /**
  * Mixed-initiative initial collect request.
  *
  * INITIAL has its own form-level grammar contract, distinct from FIELD/MENU.
+ * The selected prompt supplies the input timeout. An explicit zero still
+ * requires INITIAL_TIMEOUT. The provider owns the timer after playback.
  */
-typedef struct vxml_cmeta_initial_collect_request_v1 {
+typedef struct vxml_cmeta_initial_collect_request_v2 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t generation;
     uint64_t required_capabilities;
     vxml_cmeta_name_view grammar_type;
     vxml_cmeta_name_view grammar_src;
-} vxml_cmeta_initial_collect_request_v1;
+    bool has_timeout;
+    uint64_t timeout_us;
+} vxml_cmeta_initial_collect_request_v2;
 
-typedef struct vxml_cmeta_collect_adapter_v2 {
+typedef struct vxml_cmeta_collect_adapter_v3 {
     uint32_t abi_version;
     size_t struct_size;
     uint64_t capabilities;
@@ -671,18 +680,18 @@ typedef struct vxml_cmeta_collect_adapter_v2 {
     /** MENU admission, required when menu capability is used. */
     vxml_status (*prepare_menu)(
         void *user,
-        const vxml_cmeta_menu_collect_request_v2 *request,
+        const vxml_cmeta_menu_collect_request_v3 *request,
         vxml_cmeta_collect_ticket_v1 *out_ticket,
         const char **out_error);
     /** INITIAL admission, required for mixed-initiative grammar. */
     vxml_status (*prepare_initial)(
         void *user,
-        const vxml_cmeta_initial_collect_request_v1 *request,
+        const vxml_cmeta_initial_collect_request_v2 *request,
         vxml_cmeta_collect_ticket_v1 *out_ticket,
         const char **out_error);
     /** Generation barrier required for recorded-utterance capture. */
     void (*quiesce)(void *user, uint64_t generation);
-} vxml_cmeta_collect_adapter_v2;
+} vxml_cmeta_collect_adapter_v3;
 
 typedef enum vxml_cmeta_collect_ingress_result {
     VXML_CMETA_COLLECT_INGRESS_ACCEPTED = 0,
@@ -1087,16 +1096,24 @@ vxml_status vxml_session_cmeta_collect_request_v2(
     vxml_cmeta_collect_request_v2 *out_request);
 
 /**
- * Borrow the active menu including any speech-policy / external-grammar side tables.
+ * Preview the running Session's active menu and selected input timeout without
+ * committing condition effects. On success out_request borrows the Program's
+ * tables. On error the output is cleared. A null output is INVALID_ARGUMENT,
+ * an inactive menu is INVALID_STATE and condition errors propagate.
  */
-vxml_status vxml_session_cmeta_menu_collect_request_v2(
+vxml_status vxml_session_cmeta_menu_collect_request_v3(
     const vxml_session *session,
-    vxml_cmeta_menu_collect_request_v2 *out_request);
+    vxml_cmeta_menu_collect_request_v3 *out_request);
 
-/** Borrow the active form-level grammar request selected through <initial>. */
-vxml_status vxml_session_cmeta_initial_collect_request(
+/**
+ * Preview the active <initial> grammar and timeout. Views are borrowed until
+ * the next projection or Session progress. A null output is INVALID_ARGUMENT,
+ * an inactive initial is INVALID_STATE and expression errors propagate.
+ * On failure out_request is cleared. Preview commits no expression effects.
+ */
+vxml_status vxml_session_cmeta_initial_collect_request_v2(
     const vxml_session *session,
-    vxml_cmeta_initial_collect_request_v1 *out_request);
+    vxml_cmeta_initial_collect_request_v2 *out_request);
 
 /**
  * Ask the configured provider to reserve the selected collect operation.
@@ -1172,6 +1189,8 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_menu_try_complete(
 /**
  * Single-owner progress point. Applies at most one accepted completion through
  * the CMeta transaction boundary and then returns to Directed FIA SELECT.
+ * If a menu choice and its prompt completion are both pending, this call
+ * handles playback first. Drive again for the choice while still RUNNING.
  *
  * No ready completion is not an error and reports *out_progressed == false.
  */
@@ -1189,8 +1208,9 @@ vxml_status vxml_session_cmeta_collect_run_ready(
  *
  * Never waits for provider completion. Idle returns OK/false. EXITED and
  * navigation/submit/script handoffs return OK/false for the enclosing owner
- * to consume. A handled admission Event is successful progress; otherwise
- * errors propagate unchanged and the enclosing owner must settle
+ * to consume. A handled prompt admission Event completes the prompt attempt
+ * for that generation. The next step admits collect if still RUNNING.
+ * Unhandled errors propagate unchanged and the enclosing owner must settle
  * the Session. Does not supply provider progress threads, timers or barriers.
  * Do not mix this driver with manual prepare/commit/discard for the same
  * Session. Completion ingress and owner-affine Event/barge-in APIs remain
@@ -1208,13 +1228,21 @@ vxml_status vxml_session_cmeta_run_ready(
  *
  * Event bytes are borrowed only for this call. Uncaught or cyclic rethrow
  * fails the Session without partially committing handler effects.
+ * For a menu or admitted initial, exact noinput and nomatch settle the current
+ * attempt as described by vxml_session_cmeta_noinput().
  */
 vxml_status vxml_session_cmeta_raise(
     vxml_session *session,
     const char *event_name,
     size_t event_name_size);
 
-/** Raise the standard field recovery Events through the scoped selector. */
+/**
+ * Raise noinput or nomatch through the scoped selector on the Session owner.
+ * A menu or admitted initial retires reservations and outstanding work, processes
+ * any accepted prompt result, then re-arms on a handled event if RUNNING.
+ * A claimed or queued completion wins over recovery (VXML_INVALID_STATE).
+ * The one-shot reprompt flag remains available to the owner.
+ */
 vxml_status vxml_session_cmeta_noinput(vxml_session *session);
 vxml_status vxml_session_cmeta_nomatch(vxml_session *session);
 
@@ -1226,8 +1254,8 @@ vxml_status vxml_session_cmeta_take_reprompt(
     vxml_session *session, bool *out_requested);
 
 /**
- * Borrow the tapered prompt selected for the current directed field/retry
- * state. Text bytes are immutable Program-owned storage.
+ * Borrow the tapered prompt selected for the active field, initial or menu.
+ * Only a field supplies a field name. Text bytes borrow immutable Program storage.
  */
 vxml_status vxml_session_cmeta_prompt(
     const vxml_session *session,
@@ -1235,6 +1263,7 @@ vxml_status vxml_session_cmeta_prompt(
 
 /**
  * Borrow the selected prompt as one ordered immutable Program segment batch.
+ * Menu and initial prompts carry an empty field view.
  * No selected prompt returns an empty batch. Dynamic marks and foreach
  * return VXML_UNSUPPORTED_FEATURE; prepare materializes the projected
  * generation-owned batch transactionally.
@@ -1263,6 +1292,8 @@ vxml_status vxml_session_cmeta_prompt_media_discard(vxml_session *session);
  * No borrowed provider data. FAILED requires a specific failure classification;
  * COMPLETED requires NONE. Optional playback timing is explicit and is
  * consumed by run_ready(); TurboSCXML does not read a clock.
+ * FULL includes a writer still finishing a canceled generation. Only
+ * ACCEPTED publishes a result. A late publication returns STALE.
  * Stop concurrent producers before close/destroy.
  */
 vxml_cmeta_prompt_media_ingress_result
@@ -1286,6 +1317,7 @@ vxml_status vxml_session_cmeta_prompt_media_run_ready(
  * UNSPECIFIED signal type is invalid. Explicit prompt bargeintype must match;
  * a prompt with unspecified bargeintype accepts either supported signal type.
  * Cancellation is generation-scoped and no-fail/nonblocking.
+ * A published completion takes priority and makes the barge signal stale.
  * The exact observation carries optional provider playback-timeline milliseconds.
  * Absent timing requires zero elapsed; present timing may be zero.
  */

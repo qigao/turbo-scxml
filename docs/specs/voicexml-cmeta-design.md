@@ -417,7 +417,7 @@ the Session uses or releases its lease. Recording bytes never enter CMeta scalar
 storage; the public utterance-result view only borrows the Session-owned media
 and bounded metadata.
 
-The exact V2 adapter uses one FIELD callback, one MENU callback and one
+The exact V3 adapter uses one FIELD callback, one MENU callback and one
 INITIAL callback as distinct typed operations. Recorded-utterance capture
 requires the explicit recording capability and generation quiescence barrier.
 

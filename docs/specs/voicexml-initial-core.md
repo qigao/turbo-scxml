@@ -32,14 +32,15 @@ No hidden application-root field is synthesized for an initial item.
 ## Provider boundary
 
 Initial recognition uses a separate caller-owned
-`vxml_cmeta_initial_collect_request_v1`. The exact Collect Adapter V2 exposes
+`vxml_cmeta_initial_collect_request_v2`. The exact Collect Adapter V3 exposes
 `prepare_initial` alongside its field/menu operations; capability admission
 determines which operations are available.
 
-Admission requires both:
+Admission requires the following capabilities.
 
 - `VXML_CMETA_COLLECT_CAP_SRGS_XML`
 - `VXML_CMETA_COLLECT_CAP_INITIAL_MULTI`
+- `VXML_CMETA_COLLECT_CAP_INITIAL_TIMEOUT` when the selected prompt has an explicit timeout
 
 Capability or required-callback mismatches fail before the provider callback.
 
@@ -66,9 +67,9 @@ when it belongs to the active form, under the same rules as multiple slots.
 `<clear/>` clears initial controls together with fields so mixed-initiative
 entry can be revisited deterministically.
 
-## Deferred
+## Recovery
 
-Initial-local prompts, retry counters, and initial-local
-`catch/help/noinput/nomatch` scope are deliberately deferred to #178. They
-reuse the existing prompt-media and scoped-Event ownership model rather than
-adding another recognizer or worker.
+Initial-local prompts and retry counters share the
+[prompt selection and timing rules](voicexml-initial-prompts.md).
+Initial handlers for `catch`, `help`, `noinput` and `nomatch` take
+precedence over form and document handlers.

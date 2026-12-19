@@ -124,6 +124,7 @@ static vxml_cmeta_compile_options_v1 compile_options(void) {
         .max_literal_bytes = 1024u, .max_string_bytes = 1024u, .max_scope_slots = 32u,
         .max_scope_storage_bytes = 4096u, .max_conditional_depth = 8u,
         .max_fields = 4u, .max_grammar_bytes = 256u,
+        .max_menus = 1u, .max_menu_choices = 2u, .max_menu_choice_bytes = 16u,
         .max_event_handlers = 8u, .max_event_name_bytes = 64u,
         .max_prompts = 8u, .max_prompt_bytes = 1024u,
         .max_prompt_segments = 16u, .max_dynamic_mark_name_bytes = 64u};
@@ -166,6 +167,7 @@ static vxml_cmeta_value_view exit_value(const vxml_session *session) {
 
 typedef struct collect_probe {
     uint64_t generation;
+    uint64_t menu_timeout_us;
     size_t commits, cancels, prepares, discards, quiesces, releases;
     vxml_status status;
     bool invalid_ticket;
@@ -192,16 +194,30 @@ static vxml_status prepare_collect(void *user, const vxml_cmeta_collect_request_
     return probe->status;
 }
 static vxml_status prepare_initial_collect(void *user,
-    const vxml_cmeta_initial_collect_request_v1 *request,
+    const vxml_cmeta_initial_collect_request_v2 *request,
     vxml_cmeta_collect_ticket_v1 *ticket, const char **error) {
     const vxml_cmeta_collect_request_v2 field = {
         .generation = request->generation, .grammar_src = request->grammar_src};
     return prepare_collect(user, &field, ticket, error);
 }
-static const vxml_cmeta_collect_adapter_v2 collect_adapter = {
-    .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V2, .struct_size = sizeof(collect_adapter),
+static vxml_status prepare_menu(void *user, const vxml_cmeta_menu_collect_request_v3 *request,
+    vxml_cmeta_collect_ticket_v1 *ticket, const char **error) {
+    collect_probe *probe = user;
+    (void)error;
+    ++probe->prepares;
+    probe->generation = request->generation;
+    probe->menu_timeout_us = request->timeout_us;
+    *ticket = (vxml_cmeta_collect_ticket_v1){commit_collect, discard_collect, probe};
+    return probe->status;
+}
+static const vxml_cmeta_collect_adapter_v3 collect_adapter = {
+    .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V3, .struct_size = sizeof(collect_adapter),
     .capabilities = VXML_CMETA_COLLECT_CAP_SRGS_XML,
     .prepare = prepare_collect, .cancel = cancel_collect};
+static const vxml_cmeta_collect_adapter_v3 menu_adapter = {
+    .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V3, .struct_size = sizeof(menu_adapter),
+    .capabilities = VXML_CMETA_COLLECT_CAP_MENU_CHOICE | VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT,
+    .prepare = prepare_collect, .cancel = cancel_collect, .prepare_menu = prepare_menu};
 
 static void quiesce_media(void *user, uint64_t generation) {
     collect_probe *probe = user;
@@ -752,7 +768,7 @@ spec("Internal QuickJS and CMeta FIA composition") {
     it("stages form-level initial grammar expressions and retains their admitted URI") {
         attach_media(&options, &prompt, &collect);
         /* Session borrows this table through after_each teardown. */
-        static vxml_cmeta_collect_adapter_v2 adapter;
+        static vxml_cmeta_collect_adapter_v3 adapter;
         adapter = collect_adapter;
         adapter.capabilities |= VXML_CMETA_COLLECT_CAP_INITIAL_MULTI;
         adapter.prepare_initial = prepare_initial_collect;
@@ -768,8 +784,8 @@ spec("Internal QuickJS and CMeta FIA composition") {
             &vxml_quickjs_fia_backend, &limits, &program, NULL), VXML_OK);
         check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
         check_equal(vxml_session_start(&session), VXML_OK);
-        vxml_cmeta_initial_collect_request_v1 request = {0};
-        check_equal(vxml_session_cmeta_initial_collect_request(&session, &request), VXML_OK);
+        vxml_cmeta_initial_collect_request_v2 request = {0};
+        check_equal(vxml_session_cmeta_initial_collect_request_v2(&session, &request), VXML_OK);
         check_equal(request.grammar_src.data, "form6", request.grammar_src.size);
         check_equal(committed(&session)->other, 5);
         check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
@@ -777,11 +793,11 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(vxml_session_cmeta_collect_discard(&session), VXML_OK);
         check_equal(committed(&session)->other, 5);
         check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
-        check_equal(vxml_session_cmeta_initial_collect_request(&session, &request), VXML_OK);
+        check_equal(vxml_session_cmeta_initial_collect_request_v2(&session, &request), VXML_OK);
         check_equal(request.grammar_src.data, "form6", request.grammar_src.size);
         check_equal(vxml_session_cmeta_collect_commit(&session), VXML_OK);
         check_equal(committed(&session)->other, 6);
-        check_equal(vxml_session_cmeta_initial_collect_request(&session, &request), VXML_OK);
+        check_equal(vxml_session_cmeta_initial_collect_request_v2(&session, &request), VXML_OK);
         check_equal(request.grammar_src.data, "form6", request.grammar_src.size);
         check_equal(committed(&session)->other, 6);
     }
@@ -813,7 +829,7 @@ spec("Internal QuickJS and CMeta FIA composition") {
     it("rolls back grammar effects when the provider lacks the required capability") {
         attach_media(&options, &prompt, &collect);
         /* Session borrows this table through after_each teardown. */
-        static vxml_cmeta_collect_adapter_v2 adapter;
+        static vxml_cmeta_collect_adapter_v3 adapter;
         adapter = collect_adapter;
         adapter.capabilities = 0u;
         options.collect = &adapter;
@@ -944,6 +960,52 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(prompt.prepares, (size_t)1u);
         check_equal(prompt.discards, (size_t)1u);
         check_equal(committed(&session)->other, 5);
+    }
+    it("previews menu timing without side effects and commits the played condition once") {
+        attach_media(&options, &prompt, &collect);
+        options.collect = &menu_adapter;
+        check_equal(compile(VXML_BEGIN "<menu>"
+            "<prompt cond='++other === 6' timeout='2s'>selected</prompt>"
+            "<choice dtmf='1' event='done'/></menu>" VXML_END, &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        vxml_cmeta_menu_collect_request_v3 request;
+        check_equal(vxml_session_cmeta_menu_collect_request_v3(&session, &request), VXML_OK);
+        check_equal(request.timeout_us, UINT64_C(2000000));
+        check_equal(committed(&session)->other, 5);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_discard(&session), VXML_OK);
+        check_equal(committed(&session)->other, 5);
+        check_equal(vxml_session_cmeta_prompt_media_prepare(&session, NULL), VXML_OK);
+        check_equal(vxml_session_cmeta_prompt_media_commit(&session), VXML_OK);
+        check_equal(prompt.payload, "selected");
+        check_equal(committed(&session)->other, 6);
+        check_equal(vxml_session_cmeta_collect_prepare(&session, NULL), VXML_OK);
+        check_equal(vxml_session_cmeta_collect_commit(&session), VXML_OK);
+        check_equal(collect.generation, prompt.generation);
+        check_equal(collect.menu_timeout_us, request.timeout_us);
+        check_equal(committed(&session)->other, 6);
+    }
+    it("keeps the menu timeout after a caught refusal without replaying the rolled back condition") {
+        attach_media(&options, &prompt, &collect);
+        options.collect = &menu_adapter;
+        prompt.status = VXML_LIMIT_EXCEEDED;
+        check_equal(compile(VXML_BEGIN
+            "<catch event='error.noresource'><assign name='other' expr='9'/></catch>"
+            "<menu><prompt cond='++other === 6' timeout='250ms'>selected</prompt>"
+            "<choice dtmf='1' event='done'/></menu>" VXML_END, &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        bool progressed = false;
+        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+        check_true(progressed);
+        check_equal(committed(&session)->other, 9);
+        check_equal(prompt.discards, (size_t)1u);
+        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+        check_true(progressed);
+        check_equal(collect.menu_timeout_us, UINT64_C(250000));
+        check_equal(committed(&session)->other, 9);
+        check_equal(collect.commits, (size_t)1u);
     }
     it("selects once across aggregate prompt progress completion and collect admission") {
         attach_media(&options, &prompt, &collect);
@@ -2111,7 +2173,7 @@ spec("External scripts inside the QuickJS FIA transaction") {
         attach_media(&options, &prompt, &collect);
         script.status = VXML_SCRIPT_RESOURCE_PROVIDER_ERROR;
         /* Session borrows this table through after_each teardown. */
-        static vxml_cmeta_collect_adapter_v2 adapter;
+        static vxml_cmeta_collect_adapter_v3 adapter;
         adapter = collect_adapter;
         adapter.capabilities |= VXML_CMETA_COLLECT_CAP_INITIAL_MULTI;
         adapter.prepare_initial = prepare_initial_collect;

@@ -3191,6 +3191,13 @@ static vxml_status cmeta_measure_menu(
         const xml_node child =
             xml_node_child_at(menu, child_index);
         if (cmeta_node_ignorable(child)) continue;
+        if (cmeta_node_named(child, "prompt")) {
+            status = cmeta_measure_prompt(
+                child, options, measurement, diagnostic,
+                0u, NULL, NULL, NULL);
+            if (status != VXML_OK) return status;
+            continue;
+        }
         if (!cmeta_node_named(child, "choice"))
             return cmeta_program_fail(
                 diagnostic,
@@ -3246,7 +3253,7 @@ static vxml_status cmeta_measure_menu(
             VXML_CMETA_MENU_ACCEPT_EXACT;
         xml_node grammar = {0};
         size_t prior;
-        if (cmeta_node_ignorable(child)) continue;
+        if (!cmeta_node_named(child, "choice")) continue;
 
         status = cmeta_validate_attributes(
             child, choice_allowed,
@@ -6101,6 +6108,11 @@ static vxml_status cmeta_prompt_form_scope(
             builder->profile->initials == NULL)
             return VXML_INVALID_STRUCTURE;
         form_index = builder->profile->initials[owner_index].form;
+    } else if (owner_kind == VXML_CMETA_PROMPT_OWNER_MENU) {
+        if (owner_index >= builder->profile->menu_count ||
+            builder->profile->menus == NULL)
+            return VXML_INVALID_STRUCTURE;
+        form_index = builder->profile->menus[owner_index].form;
     } else {
         return VXML_INVALID_STRUCTURE;
     }
@@ -7604,6 +7616,7 @@ static vxml_status cmeta_compile_menu_schema(
 
     memset(menu, 0, sizeof(*menu));
     menu->form = form_index;
+    menu->first_prompt = builder->prompt_index;
     menu->first_choice = builder->menu_choice_index;
     menu->first_speech_policy = builder->menu_speech_policy_index;
     menu->first_grammar = builder->menu_grammar_index;
@@ -7632,6 +7645,20 @@ static vxml_status cmeta_compile_menu_schema(
         const char *retained_speech = NULL;
         size_t prior;
         if (cmeta_node_ignorable(child)) continue;
+        if (cmeta_node_named(child, "prompt")) {
+            if (builder->prompt_index >= builder->profile->prompt_count)
+                return cmeta_program_fail(
+                    builder->diagnostic, VXML_INVALID_STRUCTURE,
+                    xml_node_location(child),
+                    "VoiceXML menu prompt rows changed between compiler passes");
+            const size_t prompt_index = builder->prompt_index++;
+            status = cmeta_compile_prompt_schema(
+                builder, child, VXML_CMETA_PROMPT_OWNER_MENU, menu_index,
+                prompt_index, VXML_CMETA_NO_INDEX, 0u,
+                &builder->profile->prompts[prompt_index]);
+            if (status != VXML_OK) return status;
+            continue;
+        }
         if (!cmeta_node_named(child, "choice"))
             return cmeta_program_fail(
                 builder->diagnostic, VXML_INVALID_STRUCTURE,
@@ -7831,6 +7858,7 @@ static vxml_status cmeta_compile_menu_schema(
         }
         ++builder->menu_choice_index;
     }
+    menu->prompt_count = builder->prompt_index - menu->first_prompt;
     menu->choice_count =
         builder->menu_choice_index - menu->first_choice;
     menu->speech_policy_count =
@@ -12071,6 +12099,42 @@ static vxml_status cmeta_lower_catch(
     return VXML_OK;
 }
 
+static vxml_status cmeta_lower_menu_prompts(
+    cmeta_program_builder *builder, xml_node node,
+    const vxml_cmeta_form_row *form) {
+    const vxml_cmeta_menu_row *menu = &builder->profile->menus[form->menu];
+    const vxml_cmeta_expr_compile_scope scopes[2] = {
+        {form->scope, &builder->profile->scopes[form->scope].schema},
+        {0u, &builder->profile->scopes[0].schema}};
+    size_t offset = 0u;
+    for (size_t i = 0u; i < xml_node_child_count(node); ++i) {
+        const xml_node child = xml_node_child_at(node, i);
+        if (!cmeta_node_named(child, "prompt")) continue;
+        if (offset >= menu->prompt_count)
+            return cmeta_program_fail(
+                builder->diagnostic, VXML_INVALID_STRUCTURE,
+                xml_node_location(child),
+                "VoiceXML menu prompt count changed during lowering");
+        vxml_cmeta_prompt_row *prompt =
+            &builder->profile->prompts[menu->first_prompt + offset++];
+        const xml_attribute cond = cmeta_attribute(child, "cond");
+        if (cond.impl != NULL) {
+            const vxml_status status = cmeta_append_expression(
+                builder, cond, scopes, 2u, true, &prompt->condition);
+            if (status != VXML_OK) return status;
+        }
+        const vxml_status status = cmeta_lower_prompt_mark_nameexprs(
+            builder, child, prompt, scopes, 2u);
+        if (status != VXML_OK) return status;
+    }
+    if (offset != menu->prompt_count)
+        return cmeta_program_fail(
+            builder->diagnostic, VXML_INVALID_STRUCTURE,
+            xml_node_location(node),
+            "VoiceXML menu prompt rows changed during lowering");
+    return VXML_OK;
+}
+
 static vxml_status cmeta_lower_program(
     cmeta_program_builder *builder, xml_node root) {
     size_t document_data_offset = 0u;
@@ -12150,13 +12214,15 @@ static vxml_status cmeta_lower_program(
         }
         if (cmeta_node_named(child, "menu")) {
             if (form_index >= builder->profile->form_count ||
-                builder->profile->forms[form_index].menu ==
-                    VXML_CMETA_NO_INDEX)
+                builder->profile->forms[form_index].menu >=
+                    builder->profile->menu_count)
                 return cmeta_program_fail(
                     builder->diagnostic, VXML_INVALID_STRUCTURE,
                     xml_node_location(child),
                     "VoiceXML menu form ownership changed during lowering");
-            ++form_index;
+            status = cmeta_lower_menu_prompts(
+                builder, child, &builder->profile->forms[form_index++]);
+            if (status != VXML_OK) return status;
             continue;
         }
         if (cmeta_node_named(child, "form")) {

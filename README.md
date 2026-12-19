@@ -326,6 +326,10 @@ The current VoiceXML core is an intentionally bounded, non-media profile. It doe
 
 Current profile support and executable witnesses are tracked in [VoiceXML support and conformance evidence matrix](docs/specs/voicexml-support-matrix.md).
 
+The current source requires the [V3 collect adapter and menu request](docs/specs/voicexml-menu-collect.md#migrating-to-v3)
+and [V2 initial request](docs/specs/voicexml-initial-prompts.md#input-timing).
+Rebuild collect providers and callers together before deploying prompt timing.
+
 Its accepted document subset is explicit and fail-fast. Programs and sessions have single-owner handles, no implicit thread creation, and deterministic lifecycle transitions.
 
 A successful compile owns an immutable representation independent of the source buffer. A session borrows its program, so the program must outlive the session.

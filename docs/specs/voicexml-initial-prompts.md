@@ -52,3 +52,31 @@ generation.
 
 No application-root storage is allocated or mutated for INITIAL prompt
 ownership.
+
+## Input timing
+
+The former INITIAL request could represent the form grammar but lost the
+prompt timeout before recognition. INITIAL V2 carries both in one request.
+Rebuild all callers against the [V3 adapter](voicexml-menu-collect.md#migrating-to-v3)
+and update `prepare_initial` to borrow `const vxml_cmeta_initial_collect_request_v2 *`.
+The previous query symbol was removed to prevent writes into smaller buffers.
+Roll back the runtime and providers together. Exclude timed initial prompts
+from documents during rollback.
+
+```c
+vxml_status preview_initial(const vxml_session *session, uint64_t capabilities) {
+    vxml_cmeta_initial_collect_request_v2 request;
+    vxml_status status = vxml_session_cmeta_initial_collect_request_v2(session, &request);
+    if (status != VXML_OK) return status;
+    return (request.required_capabilities & capabilities) == request.required_capabilities
+        ? VXML_OK : VXML_UNSUPPORTED_FEATURE;
+}
+```
+
+An explicit timeout requires `VXML_CMETA_COLLECT_CAP_INITIAL_TIMEOUT`,
+including zero. The host applies `timeout_us` after playback. Querying the
+grammar or prompt leaves the generation unchanged. A handled `noinput` or
+`nomatch` before admission can change the selected row within that generation.
+After admission, recovery discards reservations, cancels outstanding work
+and starts a fresh generation if still running. A claimed or accepted
+recognition result wins over recovery. A late result cannot fill the new item.

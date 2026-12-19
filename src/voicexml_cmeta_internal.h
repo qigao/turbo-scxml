@@ -207,7 +207,8 @@ typedef struct vxml_cmeta_form_row {
 
 typedef enum vxml_cmeta_prompt_owner_kind {
     VXML_CMETA_PROMPT_OWNER_FIELD = 0,
-    VXML_CMETA_PROMPT_OWNER_INITIAL
+    VXML_CMETA_PROMPT_OWNER_INITIAL,
+    VXML_CMETA_PROMPT_OWNER_MENU
 } vxml_cmeta_prompt_owner_kind;
 
 typedef struct vxml_cmeta_prompt_mark_expr_row {
@@ -267,6 +268,8 @@ typedef struct vxml_cmeta_menu_choice_target_row {
 
 typedef struct vxml_cmeta_menu_row {
     size_t form;
+    size_t first_prompt;
+    size_t prompt_count;
     size_t first_choice;
     size_t choice_count;
     size_t first_speech_policy;
@@ -735,22 +738,30 @@ typedef struct vxml_cmeta_field_mark_shadow {
     uint64_t marktime_ms;
 } vxml_cmeta_field_mark_shadow;
 
-typedef enum vxml_cmeta_prompt_media_mailbox_state {
-    VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED = 0,
-    VXML_CMETA_PROMPT_MEDIA_MAILBOX_EMPTY,
-    VXML_CMETA_PROMPT_MEDIA_MAILBOX_WRITING,
-    VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY,
-    VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED
-} vxml_cmeta_prompt_media_mailbox_state;
+/* The open gate is the exact generation. A producer publishes only by
+ * replacing that value with READY, even if cancellation raced its copy. */
+#define VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED UINT64_C(0)
+#define VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY (UINT64_MAX - UINT64_C(1))
+#define VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED UINT64_MAX
 
 typedef struct vxml_cmeta_prompt_media_mailbox {
-    atomic_uint state;
-    atomic_uint_fast64_t generation;
+    atomic_uint_fast64_t gate;
+    /* A canceled writer retains exclusive payload access until it returns. */
+    atomic_bool writing;
     vxml_cmeta_prompt_media_outcome outcome;
     vxml_cmeta_prompt_media_failure failure;
     bool timing_valid;
     uint64_t playback_elapsed_ms;
 } vxml_cmeta_prompt_media_mailbox;
+
+/* Called with the single payload writer reserved. Losing a race to the
+ * owner must leave both a disarmed slot and a newly armed slot untouched. */
+static inline bool vxml_cmeta_prompt_mailbox_publish(
+    vxml_cmeta_prompt_media_mailbox *mailbox, uint_fast64_t generation) {
+    return atomic_compare_exchange_strong_explicit(
+        &mailbox->gate, &generation, VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY,
+        memory_order_release, memory_order_relaxed);
+}
 
 typedef enum vxml_cmeta_record_mailbox_state {
     VXML_CMETA_RECORD_MAILBOX_DISARMED = 0,
@@ -859,7 +870,7 @@ typedef struct vxml_cmeta_session_data {
     uint64_t progress_prompt_generation;
     /* Admission APIs preserve their original status after a handled Event. */
     bool progress_admission_event_handled;
-    const vxml_cmeta_collect_adapter_v2 *collect_adapter;
+    const vxml_cmeta_collect_adapter_v3 *collect_adapter;
     void *collect_user;
     vxml_cmeta_collect_ticket_v1 collect_ticket;
     bool collect_prepared;

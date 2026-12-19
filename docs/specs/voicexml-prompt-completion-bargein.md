@@ -6,7 +6,7 @@ completion and generation-scoped barge-in cancellation.
 ## Ownership model
 
 ```text
-selected field / collect generation G
+selected field, initial or menu / collect generation G
     |
     +-- prompt prepare -> provider reservation
     +-- prompt commit  -> one media generation in flight
@@ -29,7 +29,8 @@ The prompt completion mailbox is fixed-capacity and generation scoped.
 `try_complete()` returns:
 
 - `ACCEPTED`: one outcome was copied into the empty mailbox;
-- `FULL`: another completion is being written or is already ready;
+- `FULL`: another writer still owns the payload, or a result is ready.
+  A canceled writer may retain its reservation until its publication fails.
 - `CLOSED`: the Session no longer accepts producers;
 - `STALE`: the generation is no longer active;
 - `INVALID_ARGUMENT`: malformed exact ABI, outcome, failure or timing.
@@ -39,6 +40,12 @@ No provider-borrowed memory is retained.
 `run_ready()` is the only single-owner consumption point. It clears the
 in-flight prompt generation without calling provider cancel after a normal
 completion.
+
+A writer publishes only against the exact generation it observed. The
+owner can cancel without waiting for the copy. If publication wins, barge-in
+returns `STALE` and leaves the completion available. See the
+[menu ordering rules](voicexml-menu-collect.md#menu-prompts) for overlapping
+choice and playback completions.
 
 ## Barge-in
 

@@ -8,7 +8,7 @@ provider-facing media admission contract without adding a TTS/audio backend.
 Prompt selection remains owned by the existing retry/taper model:
 
 ```text
-field retry counters
+field, initial or menu retry counters
   -> vxml_session_cmeta_prompt()
   -> selected immutable prompt row
 ```
@@ -46,21 +46,21 @@ There is no single-segment adapter or size-prefix fallback.
 
 Prompt media does not own a second generation counter.
 
-The currently selected directed-field collect generation is authoritative and
-is copied into the media request. A committed media request is canceled when
-that generation is no longer valid.
+The active field, initial or menu supplies the collect generation copied
+into the media request. The aggregate driver attempts admission once per
+generation, including when a catch handles provider refusal.
 
 Current settlement points are:
 
 - Directed FIA selects the next collect generation;
+- a menu choice advances the dialog;
 - `noinput` or `nomatch` begins a new retry/prompt admission opportunity;
 - Session close/destroy.
 
-Pending reservations are discarded. Committed generations receive one
-no-fail/nonblocking `cancel(generation)`.
-
-This same generation boundary is where later barge-in and playback completion
-logic will attach.
+Pending reservations are discarded. Outstanding playback receives one
+no-fail/nonblocking `cancel(generation)`. A published completion needs no
+cancellation. See [menu settlement](voicexml-menu-collect.md#menu-prompts)
+and [playback completion](voicexml-prompt-completion-bargein.md).
 
 ## Ownership
 

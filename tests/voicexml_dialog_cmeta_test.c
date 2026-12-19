@@ -183,8 +183,8 @@ static vxml_status collect_prepare(void *user, const vxml_cmeta_collect_request_
     *ticket = (vxml_cmeta_collect_ticket_v1){collect_commit, collect_discard, probe};
     return VXML_OK;
 }
-static const vxml_cmeta_collect_adapter_v2 collect_adapter = {
-    .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V2, .struct_size = sizeof(collect_adapter),
+static const vxml_cmeta_collect_adapter_v3 collect_adapter = {
+    .abi_version = VXML_CMETA_COLLECT_ADAPTER_ABI_V3, .struct_size = sizeof(collect_adapter),
     .capabilities = VXML_CMETA_COLLECT_CAP_SRGS_XML,
     .prepare = collect_prepare, .cancel = collect_cancel};
 

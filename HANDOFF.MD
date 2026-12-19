@@ -9,3 +9,9 @@ LLVM-MinGW 报告 `runtime staging collision ... libc++.dll` 时，检查工具�
 与 SaltsCNet 0.1.30 对齐的正式版本为 CHttp 0.2.5。Windows x64 的 MSVC 和 LLVM-MinGW 使用其发布归档分别运行 `quickjs-chttp`，两者均通过 40 项测试，包括 DataBind、QuickJS、W3C 和 HTTP 环回。`resource` 在两种编译器上均通过 34 项。选择匹配的 SDK 根后，可用 `slate test --preset quickjs-chttp --compiler msvc` 在 MSVC 开发者环境中复验，用 `slate test --preset release-msvc --label package` 单独核验 VoiceXML 的安装头文件、链接库和上游依赖。
 
 MSVC x64 Release 的 `voicexml_cmeta_session_test` 曾以 `0xC00000FD` 退出。反汇编显示，一个 TinyTest 套件函数的栈帧为 1,107,736 字节，超过 PE 默认的 1 MiB 保留值。该测试目标在 MSVC 下使用 2 MiB 栈。
+
+# VoiceXML 菜单切换后的播放回调
+
+若旧、新两轮播放的完成通知都返回 `STALE`，检查旧写入者是否跨过取消和重新提交。过去的邮箱分开检查 generation 和槽位状态，旧回调可能关闭新槽位。现在写入者独占载荷，只有精确匹配的 generation 才能原子发布。单纯在菜单切换后发送旧回调无法覆盖这个时序。
+
+使用 `slate test --preset release-mingw --build-dir out/menu-prompt-fixes --filter voicexml_cmeta_session_test` 运行正式回归。Windows x64 上另用临时双线程用例在复制与发布之间暂停旧写入者，推进菜单后验证槽位占用期间返回 `FULL`，旧写入者恢复后返回 `STALE`，新一轮完成返回 `ACCEPTED`。

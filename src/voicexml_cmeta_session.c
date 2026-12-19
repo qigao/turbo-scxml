@@ -78,10 +78,10 @@ static bool session_prompt_media_options_valid(
 
 static bool session_collect_options_valid(
     const vxml_cmeta_session_options_v1 *options) {
-    const vxml_cmeta_collect_adapter_v2 *adapter;
+    const vxml_cmeta_collect_adapter_v3 *adapter;
     adapter = options->collect;
     return adapter != NULL &&
-        adapter->abi_version == VXML_CMETA_COLLECT_ADAPTER_ABI_V2 &&
+        adapter->abi_version == VXML_CMETA_COLLECT_ADAPTER_ABI_V3 &&
         adapter->struct_size == sizeof(*adapter) &&
         adapter->prepare != NULL &&
         adapter->cancel != NULL;
@@ -987,29 +987,31 @@ static void transaction_reset(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program);
 
-static void prompt_media_mailbox_disarm(
-    vxml_cmeta_session_data *session) {
-    unsigned state;
-    if (session == NULL) return;
-    session->prompt_media_mailbox.timing_valid = false;
-    session->prompt_media_mailbox.playback_elapsed_ms = UINT64_C(0);
-    atomic_store_explicit(
-        &session->prompt_media_mailbox.generation,
-        UINT64_C(0), memory_order_relaxed);
-    state = atomic_load_explicit(
-        &session->prompt_media_mailbox.state, memory_order_acquire);
-    if (state != VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED)
-        atomic_store_explicit(
-            &session->prompt_media_mailbox.state,
-            VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED,
-            memory_order_release);
-}
+typedef enum prompt_settlement {
+    PROMPT_REPLACE,
+    PROMPT_INTERRUPT,
+    PROMPT_CLOSE
+} prompt_settlement;
 
-static void settle_prompt_media(
+/* An interruption loses to an already published result. Leave READY intact
+ * for the owner to consume. Replacement and close retire the slot outright. */
+static bool settle_prompt_media(
     vxml_cmeta_session_data *session,
-    const vxml_cmeta_program_data *program) {
-    if (session == NULL) return;
-    prompt_media_mailbox_disarm(session);
+    const vxml_cmeta_program_data *program, prompt_settlement reason) {
+    uint_fast64_t previous = session->prompt_media_generation;
+    if (reason == PROMPT_INTERRUPT) {
+        if (session->prompt_media_in_flight &&
+            !atomic_compare_exchange_strong_explicit(
+                &session->prompt_media_mailbox.gate, &previous,
+                VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED,
+                memory_order_acq_rel, memory_order_acquire))
+            return false;
+    } else {
+        previous = atomic_exchange_explicit(&session->prompt_media_mailbox.gate,
+            reason == PROMPT_CLOSE ? VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED
+                                   : VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED,
+            memory_order_acq_rel);
+    }
     if (session->prompt_media_prepared) {
         vxml_cmeta_prompt_media_ticket_v1 ticket =
             session->prompt_media_ticket;
@@ -1018,13 +1020,11 @@ static void settle_prompt_media(
             (vxml_cmeta_prompt_media_ticket_v1){0};
         if (ticket.discard != NULL)
             ticket.discard(ticket.user);
-    } else if (session->prompt_media_in_flight &&
-               session->prompt_media_adapter != NULL) {
-        const uint64_t generation =
-            session->prompt_media_generation;
+    } else if (session->prompt_media_in_flight) {
         session->prompt_media_in_flight = false;
-        session->prompt_media_adapter->cancel(
-            session->prompt_media_user, generation);
+        if (previous == session->prompt_media_generation)
+            session->prompt_media_adapter->cancel(
+                session->prompt_media_user, previous);
     }
     if (session->prompt_media_transaction && program != NULL) {
         transaction_reset(session, program);
@@ -1033,6 +1033,7 @@ static void settle_prompt_media(
     }
     session->prompt_media_noop_prepared = false;
     session->prompt_media_generation = 0u;
+    return true;
 }
 
 
@@ -1452,14 +1453,7 @@ static void session_data_destroy(
     const vxml_cmeta_program_data *program) {
     size_t index;
     if (session == NULL) return;
-    atomic_store_explicit(
-        &session->prompt_media_mailbox.state,
-        VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED,
-        memory_order_release);
-    atomic_store_explicit(
-        &session->prompt_media_mailbox.generation,
-        UINT64_C(0), memory_order_relaxed);
-    settle_prompt_media(session, program);
+    settle_prompt_media(session, program, PROMPT_CLOSE);
     {
         const unsigned previous_subdialog_state =
             atomic_exchange_explicit(
@@ -1505,16 +1499,12 @@ static void session_data_destroy(
             const bool recorded_utterance =
                 session->collect_mailbox.record_utterance_expected;
 
-            /*
-             * Preserve the legacy collect contract: close cancels an active
-             * generation even when a scalar completion is already READY.
-             *
-             * Recorded-utterance V3 is different after ACCEPTED: READY means
-             * the media lease already transferred to the mailbox, so close
-             * quiesces instead of manufacturing a cancel after completion.
-             * Before an accepted completion, cancel then quiesce.
-             */
-            if (!recorded_utterance ||
+            /* A terminal playback Event can leave a completed choice
+             * queued. Only scalar collect keeps cancel-on-close after READY.
+             * Recorded utterances still require their generation barrier. */
+            const bool menu = session->collect_mailbox.item_kind ==
+                VXML_CMETA_COLLECT_ITEM_MENU;
+            if ((!recorded_utterance && !menu) ||
                 previous_collect_state ==
                     VXML_CMETA_COLLECT_MAILBOX_EMPTY ||
                 previous_collect_state ==
@@ -1606,13 +1596,10 @@ static unsigned char *session_declared(
     return base != NULL ? base + session->declared_offsets[scope] : NULL;
 }
 
-static bool recovery_event_name(
-    const vxml_cmeta_event_counter *counter) {
-    return counter != NULL && counter->event != NULL &&
-        ((counter->event_size == sizeof("noinput") - 1u &&
-          memcmp(counter->event, "noinput", sizeof("noinput") - 1u) == 0) ||
-         (counter->event_size == sizeof("nomatch") - 1u &&
-          memcmp(counter->event, "nomatch", sizeof("nomatch") - 1u) == 0));
+static bool recovery_event_name(const char *name, size_t size) {
+    return name != NULL &&
+        ((size == sizeof("noinput") - 1u && memcmp(name, "noinput", size) == 0) ||
+         (size == sizeof("nomatch") - 1u && memcmp(name, "nomatch", size) == 0));
 }
 
 static void reset_owner_retry_counters(
@@ -1626,7 +1613,7 @@ static void reset_owner_retry_counters(
             &session->event_counters[index];
         if (counter->scope_kind == scope_kind &&
             counter->owner == owner &&
-            recovery_event_name(counter))
+            recovery_event_name(counter->event, counter->event_size))
             counter->count = 0u;
     }
 }
@@ -4815,10 +4802,9 @@ vxml_status vxml_cmeta_session_init_profile(
         VXML_CMETA_COLLECT_MAILBOX_DISARMED);
     atomic_init(&profile->collect_mailbox.generation, UINT64_C(0));
     atomic_init(
-        &profile->prompt_media_mailbox.state,
+        &profile->prompt_media_mailbox.gate,
         VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED);
-    atomic_init(
-        &profile->prompt_media_mailbox.generation, UINT64_C(0));
+    atomic_init(&profile->prompt_media_mailbox.writing, false);
     atomic_init(
         &profile->prompt_media_last_mark_elapsed_valid, false);
     atomic_init(
@@ -5646,6 +5632,15 @@ static bool form_has_bound_input(
     return false;
 }
 
+static vxml_status advance_collect_generation(vxml_cmeta_session_data *profile) {
+    /* Keep the two terminal mailbox values out of the generation space.
+     * Never wrap into a generation that a late callback can still name. */
+    if (profile->collect_generation >= VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY - 1u)
+        return VXML_LIMIT_EXCEEDED;
+    ++profile->collect_generation;
+    return VXML_OK;
+}
+
 static vxml_status select_form_item_pass(
     vxml_session_impl *session,
     const vxml_cmeta_program_data *program,
@@ -5893,10 +5888,7 @@ static vxml_status select_form_item_pass(
             return VXML_INVALID_STRUCTURE;
         }
 
-        ++profile->collect_generation;
-        if (profile->collect_generation == 0u)
-            profile->collect_generation = 1u;
-        return VXML_OK;
+        return advance_collect_generation(profile);
     }
 
 exhausted:
@@ -5923,7 +5915,7 @@ static vxml_status continue_form_selection(
     if (form->menu != VXML_CMETA_NO_INDEX)
         return select_menu(session, program, profile, form, form_index);
     const bool writable = program->expression_backend.evaluate != NULL;
-    settle_prompt_media(profile, program);
+    settle_prompt_media(profile, program, PROMPT_REPLACE);
     for (;;) {
         if (writable) {
             if (!consume_step(profile))
@@ -6029,7 +6021,7 @@ static vxml_status select_menu(
         program->menu_choices == NULL ||
         program->menu_choice_targets == NULL)
         return session_fail(session, VXML_INVALID_STRUCTURE);
-    settle_prompt_media(profile, program);
+    settle_prompt_media(profile, program, PROMPT_REPLACE);
     profile->active_field = VXML_CMETA_NO_INDEX;
     profile->active_initial = VXML_CMETA_NO_INDEX;
     profile->active_subdialog = VXML_CMETA_NO_INDEX;
@@ -6043,10 +6035,8 @@ static vxml_status select_menu(
         return VXML_OK;
     }
     profile->active_menu = form->menu;
-    ++profile->collect_generation;
-    if (profile->collect_generation == 0u)
-        profile->collect_generation = 1u;
-    return VXML_OK;
+    const vxml_status status = advance_collect_generation(profile);
+    return status == VXML_OK ? status : session_fail(session, status);
 }
 
 static const vxml_cmeta_declaration_row *child_form_parameter(
@@ -8024,9 +8014,22 @@ static vxml_status collect_request_v2_from_impl(
     return VXML_OK;
 }
 
-static vxml_status menu_collect_request_v2_from_impl(
+static vxml_status collect_prompt_timeout(
+    const vxml_session_impl *impl, bool *has_timeout, uint64_t *timeout_us) {
+    const vxml_cmeta_field_row *field;
+    const vxml_cmeta_prompt_row *prompt;
+    unsigned prompt_count;
+    const vxml_status status = selected_prompt_row(
+        impl, &field, &prompt, &prompt_count);
+    if (status != VXML_OK) return status;
+    *has_timeout = prompt != NULL && prompt->has_timeout;
+    *timeout_us = *has_timeout ? prompt->timeout_us : UINT64_C(0);
+    return VXML_OK;
+}
+
+static vxml_status menu_collect_request_v3_from_impl(
     const vxml_session_impl *impl,
-    vxml_cmeta_menu_collect_request_v2 *out_request) {
+    vxml_cmeta_menu_collect_request_v3 *out_request) {
     const vxml_cmeta_program_data *program;
     const vxml_cmeta_session_data *profile;
     const vxml_cmeta_menu_row *menu;
@@ -8037,7 +8040,7 @@ static vxml_status menu_collect_request_v2_from_impl(
     size_t grammar_offset;
 
     if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    *out_request = (vxml_cmeta_menu_collect_request_v2){0};
+    *out_request = (vxml_cmeta_menu_collect_request_v3){0};
     if (impl == NULL || impl->state != VXML_SESSION_RUNNING ||
         impl->program == NULL || impl->program->profile_data == NULL ||
         impl->profile_data == NULL)
@@ -8153,9 +8156,15 @@ static vxml_status menu_collect_request_v2_from_impl(
         }
     }
 
-    *out_request = (vxml_cmeta_menu_collect_request_v2){
-        .abi_version = VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V2,
-        .struct_size = sizeof(vxml_cmeta_menu_collect_request_v2),
+    bool has_timeout;
+    uint64_t timeout_us;
+    const vxml_status status = collect_prompt_timeout(impl, &has_timeout, &timeout_us);
+    if (status != VXML_OK) return status;
+    if (has_timeout)
+        required_capabilities |= VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT;
+    *out_request = (vxml_cmeta_menu_collect_request_v3){
+        .abi_version = VXML_CMETA_MENU_COLLECT_REQUEST_ABI_V3,
+        .struct_size = sizeof(vxml_cmeta_menu_collect_request_v3),
         .generation = profile->collect_generation,
         .required_capabilities = required_capabilities,
         .choices = &program->menu_choices[menu->first_choice],
@@ -8167,7 +8176,9 @@ static vxml_status menu_collect_request_v2_from_impl(
         .grammars = menu->grammar_count != 0u
             ? &program->menu_grammars[menu->first_grammar]
             : NULL,
-        .grammar_count = menu->grammar_count
+        .grammar_count = menu->grammar_count,
+        .has_timeout = has_timeout,
+        .timeout_us = timeout_us
     };
     return VXML_OK;
 }
@@ -8175,7 +8186,7 @@ static vxml_status menu_collect_request_v2_from_impl(
 
 static vxml_status initial_collect_request_from_impl(
     const vxml_session_impl *impl,
-    vxml_cmeta_initial_collect_request_v1 *out_request) {
+    vxml_cmeta_initial_collect_request_v2 *out_request) {
     const vxml_cmeta_program_data *program;
     vxml_cmeta_session_data *profile;
     const vxml_cmeta_initial_row *initial;
@@ -8183,7 +8194,7 @@ static vxml_status initial_collect_request_from_impl(
     vxml_cmeta_name_view grammar_uri = {0};
     vxml_status status;
     if (out_request == NULL) return VXML_INVALID_ARGUMENT;
-    *out_request = (vxml_cmeta_initial_collect_request_v1){0};
+    *out_request = (vxml_cmeta_initial_collect_request_v2){0};
     if (impl == NULL || impl->state != VXML_SESSION_RUNNING ||
         impl->program == NULL || impl->program->profile_data == NULL ||
         impl->profile_data == NULL)
@@ -8209,19 +8220,26 @@ static vxml_status initial_collect_request_from_impl(
             (VXML_CMETA_COLLECT_CAP_SRGS_XML |
              VXML_CMETA_COLLECT_CAP_INITIAL_MULTI))
         return VXML_INVALID_STRUCTURE;
+    bool has_timeout;
+    uint64_t timeout_us;
+    status = collect_prompt_timeout(impl, &has_timeout, &timeout_us);
+    if (status != VXML_OK) return status;
     status = collect_materialize_grammar_uri(
         impl, form->grammar_expression,
         form->grammar_src, form->grammar_src_size,
         form->scope, &grammar_uri);
     if (status != VXML_OK) return status;
-    *out_request = (vxml_cmeta_initial_collect_request_v1){
-        .abi_version = VXML_CMETA_INITIAL_COLLECT_REQUEST_ABI_V1,
-        .struct_size = sizeof(vxml_cmeta_initial_collect_request_v1),
+    *out_request = (vxml_cmeta_initial_collect_request_v2){
+        .abi_version = VXML_CMETA_INITIAL_COLLECT_REQUEST_ABI_V2,
+        .struct_size = sizeof(vxml_cmeta_initial_collect_request_v2),
         .generation = profile->collect_generation,
-        .required_capabilities = form->grammar_required_capabilities,
+        .required_capabilities = form->grammar_required_capabilities |
+            (has_timeout ? VXML_CMETA_COLLECT_CAP_INITIAL_TIMEOUT : UINT64_C(0)),
         .grammar_type = {
             form->grammar_type, form->grammar_type_size},
-        .grammar_src = grammar_uri
+        .grammar_src = grammar_uri,
+        .has_timeout = has_timeout,
+        .timeout_us = timeout_us
     };
     return VXML_OK;
 }
@@ -8263,23 +8281,23 @@ vxml_status vxml_session_cmeta_collect_request_v2(
     return collect_query_end(impl, preview, status);
 }
 
-vxml_status vxml_session_cmeta_menu_collect_request_v2(
+vxml_status vxml_session_cmeta_menu_collect_request_v3(
     const vxml_session *session,
-    vxml_cmeta_menu_collect_request_v2 *out_request) {
+    vxml_cmeta_menu_collect_request_v3 *out_request) {
     const vxml_session_impl *impl = cmeta_session(session);
     if (out_request != NULL)
-        *out_request = (vxml_cmeta_menu_collect_request_v2){0};
+        *out_request = (vxml_cmeta_menu_collect_request_v3){0};
     if (out_request == NULL) return VXML_INVALID_ARGUMENT;
     if (impl == NULL) return VXML_INVALID_CONTRACT;
-    return menu_collect_request_v2_from_impl(impl, out_request);
+    return menu_collect_request_v3_from_impl(impl, out_request);
 }
 
-vxml_status vxml_session_cmeta_initial_collect_request(
+vxml_status vxml_session_cmeta_initial_collect_request_v2(
     const vxml_session *session,
-    vxml_cmeta_initial_collect_request_v1 *out_request) {
+    vxml_cmeta_initial_collect_request_v2 *out_request) {
     const vxml_session_impl *impl = cmeta_session(session);
     if (out_request != NULL)
-        *out_request = (vxml_cmeta_initial_collect_request_v1){0};
+        *out_request = (vxml_cmeta_initial_collect_request_v2){0};
     if (out_request == NULL) return VXML_INVALID_ARGUMENT;
     if (impl == NULL) return VXML_INVALID_CONTRACT;
     bool preview;
@@ -8297,7 +8315,7 @@ static vxml_status collect_prepare_request(
     vxml_status status;
 
     if (profile->active_initial != VXML_CMETA_NO_INDEX) {
-        vxml_cmeta_initial_collect_request_v1 request = {0};
+        vxml_cmeta_initial_collect_request_v2 request = {0};
         status = initial_collect_request_from_impl(impl, &request);
         if (status != VXML_OK) {
             *request_error = true;
@@ -8312,9 +8330,12 @@ static vxml_status collect_prepare_request(
         status = profile->collect_adapter->prepare_initial(
             profile->collect_user, &request, &ticket, &provider_error);
     } else if (profile->active_menu != VXML_CMETA_NO_INDEX) {
-        vxml_cmeta_menu_collect_request_v2 request = {0};
-        status = menu_collect_request_v2_from_impl(impl, &request);
-        if (status != VXML_OK) return status;
+        vxml_cmeta_menu_collect_request_v3 request = {0};
+        status = menu_collect_request_v3_from_impl(impl, &request);
+        if (status != VXML_OK) {
+            *request_error = true;
+            return status;
+        }
         if ((profile->collect_adapter->capabilities &
              request.required_capabilities) != request.required_capabilities ||
             profile->collect_adapter->prepare_menu == NULL)
@@ -8533,6 +8554,36 @@ vxml_status vxml_session_cmeta_collect_discard(vxml_session *session) {
     return VXML_OK;
 }
 
+static vxml_cmeta_collect_ingress_result release_collect_claim(
+    vxml_cmeta_collect_mailbox *mailbox, vxml_cmeta_collect_ingress_result reason) {
+    atomic_store_explicit(&mailbox->state,
+        VXML_CMETA_COLLECT_MAILBOX_EMPTY, memory_order_release);
+    return reason;
+}
+
+/* Only the writer that owns the slot can inspect the active item. A timeout
+ * may have retired and rearmed it before this claim. In that case release
+ * the new slot without touching its payload or accepting the old result. */
+static vxml_cmeta_collect_ingress_result claim_collect_slot(
+    vxml_cmeta_collect_mailbox *mailbox, uint64_t generation) {
+    unsigned expected = VXML_CMETA_COLLECT_MAILBOX_EMPTY;
+    if (!atomic_compare_exchange_strong_explicit(
+            &mailbox->state, &expected, VXML_CMETA_COLLECT_MAILBOX_WRITING,
+            memory_order_acq_rel, memory_order_acquire)) {
+        if (expected == VXML_CMETA_COLLECT_MAILBOX_CLOSED)
+            return VXML_CMETA_COLLECT_INGRESS_CLOSED;
+        if (expected == VXML_CMETA_COLLECT_MAILBOX_DISARMED)
+            return VXML_CMETA_COLLECT_INGRESS_STALE;
+        if (expected == VXML_CMETA_COLLECT_MAILBOX_WRITING ||
+            expected == VXML_CMETA_COLLECT_MAILBOX_READY)
+            return VXML_CMETA_COLLECT_INGRESS_FULL;
+        return VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT;
+    }
+    if (atomic_load_explicit(&mailbox->generation, memory_order_relaxed) != generation)
+        return release_collect_claim(mailbox, VXML_CMETA_COLLECT_INGRESS_STALE);
+    return VXML_CMETA_COLLECT_INGRESS_ACCEPTED;
+}
+
 vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
     vxml_session *session,
     const vxml_cmeta_collect_completion_v3 *completion) {
@@ -8545,8 +8596,6 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
     vxml_cmeta_collect_mailbox *mailbox;
     bool initial_mode;
     bool recording_present;
-    uint64_t generation;
-    unsigned state;
     unsigned expected;
     size_t slot_index;
     size_t selected_count = 0u;
@@ -8570,33 +8619,18 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
         return impl->state == VXML_SESSION_CLOSED
             ? VXML_CMETA_COLLECT_INGRESS_CLOSED
             : VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT;
-    if (impl->state == VXML_SESSION_CLOSED)
-        return VXML_CMETA_COLLECT_INGRESS_CLOSED;
 
     profile = (vxml_cmeta_session_data *)impl->profile_data;
     program = (const vxml_cmeta_program_data *)
         impl->program->profile_data;
     mailbox = &profile->collect_mailbox;
 
-    state = atomic_load_explicit(
-        &mailbox->state, memory_order_acquire);
-    if (state == VXML_CMETA_COLLECT_MAILBOX_CLOSED)
-        return VXML_CMETA_COLLECT_INGRESS_CLOSED;
-    if (state == VXML_CMETA_COLLECT_MAILBOX_DISARMED)
-        return VXML_CMETA_COLLECT_INGRESS_STALE;
-    if (state == VXML_CMETA_COLLECT_MAILBOX_WRITING ||
-        state == VXML_CMETA_COLLECT_MAILBOX_READY)
-        return VXML_CMETA_COLLECT_INGRESS_FULL;
-    if (state != VXML_CMETA_COLLECT_MAILBOX_EMPTY)
-        return VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT;
-
-    generation = atomic_load_explicit(
-        &mailbox->generation, memory_order_relaxed);
-    if (completion->generation != generation)
-        return VXML_CMETA_COLLECT_INGRESS_STALE;
+    const vxml_cmeta_collect_ingress_result claimed =
+        claim_collect_slot(mailbox, completion->generation);
+    if (claimed != VXML_CMETA_COLLECT_INGRESS_ACCEPTED) return claimed;
 
     if (profile->active_menu != VXML_CMETA_NO_INDEX)
-        return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
+        goto incompatible;
     initial_mode = profile->active_initial != VXML_CMETA_NO_INDEX;
     recording_present =
         completion->recording.data != NULL ||
@@ -8626,7 +8660,7 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
                 completion->recording_media_type.data,
                 '\0',
                 completion->recording_media_type.size) != NULL)
-            return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
+            goto incompatible;
     }
 
     if (initial_mode) {
@@ -8635,24 +8669,24 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
             profile->active_initial >= program->initial_count ||
             profile->active_form >= program->form_count ||
             program->initials == NULL || program->forms == NULL)
-            return VXML_CMETA_COLLECT_INGRESS_STALE;
+            return release_collect_claim(mailbox, VXML_CMETA_COLLECT_INGRESS_STALE);
         initial = &program->initials[profile->active_initial];
         form = &program->forms[profile->active_form];
         if (initial->form != profile->active_form ||
             form->initial_count == 0u ||
             form->field_count == 0u)
-            return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
+            goto incompatible;
     } else {
         if (profile->active_field >= program->field_count ||
             program->fields == NULL)
-            return VXML_CMETA_COLLECT_INGRESS_STALE;
+            return release_collect_claim(mailbox, VXML_CMETA_COLLECT_INGRESS_STALE);
         selected = &program->fields[profile->active_field];
         if (profile->active_form >= program->form_count ||
             program->forms == NULL)
-            return VXML_CMETA_COLLECT_INGRESS_STALE;
+            return release_collect_claim(mailbox, VXML_CMETA_COLLECT_INGRESS_STALE);
         form = &program->forms[profile->active_form];
         if (selected->form != profile->active_form)
-            return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
+            goto incompatible;
     }
 
     if (recording_present &&
@@ -8664,34 +8698,22 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
              completion->recording_media_type.data,
              form->recording_media_type,
              form->recording_media_type_size) != 0))
-        return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
+        goto incompatible;
 
     root_shape = session_root_shape(program);
     if (root_shape == NULL || mailbox->root_fields == NULL ||
         mailbox->slot_capacity == 0u ||
         mailbox->storage == NULL ||
         mailbox->storage_stride == 0u)
-        return VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT;
+        return release_collect_claim(mailbox, VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT);
     if (completion->slot_count > mailbox->slot_capacity)
-        return VXML_CMETA_COLLECT_INGRESS_FULL;
+        return release_collect_claim(mailbox, VXML_CMETA_COLLECT_INGRESS_FULL);
 
     if ((!initial_mode &&
          mailbox->item_kind != VXML_CMETA_COLLECT_ITEM_FIELD) ||
         (initial_mode &&
          mailbox->item_kind != VXML_CMETA_COLLECT_ITEM_INITIAL))
-        return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
-
-    expected = VXML_CMETA_COLLECT_MAILBOX_EMPTY;
-    if (!atomic_compare_exchange_strong_explicit(
-            &mailbox->state, &expected,
-            VXML_CMETA_COLLECT_MAILBOX_WRITING,
-            memory_order_acq_rel, memory_order_acquire)) {
-        if (expected == VXML_CMETA_COLLECT_MAILBOX_CLOSED)
-            return VXML_CMETA_COLLECT_INGRESS_CLOSED;
-        if (expected == VXML_CMETA_COLLECT_MAILBOX_DISARMED)
-            return VXML_CMETA_COLLECT_INGRESS_STALE;
-        return VXML_CMETA_COLLECT_INGRESS_FULL;
-    }
+        goto incompatible;
 
     mailbox->slot_count = 0u;
     for (slot_index = 0u;
@@ -8767,10 +8789,6 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
 
     if (!initial_mode && selected_count != 1u)
         goto incompatible;
-    if (atomic_load_explicit(
-            &mailbox->generation, memory_order_relaxed) !=
-            completion->generation)
-        goto stale_after_claim;
 
     mailbox->slot_count = completion->slot_count;
     mailbox->data = initial_mode ? NULL : selected->field_data;
@@ -8802,23 +8820,9 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_collect_try_complete(
     }
     return VXML_CMETA_COLLECT_INGRESS_ACCEPTED;
 
-stale_after_claim:
-    collect_recording_payload_reset(mailbox, false);
-    mailbox->slot_count = 0u;
-    atomic_store_explicit(
-        &mailbox->state,
-        VXML_CMETA_COLLECT_MAILBOX_EMPTY,
-        memory_order_release);
-    return VXML_CMETA_COLLECT_INGRESS_STALE;
-
 incompatible:
-    collect_recording_payload_reset(mailbox, false);
     mailbox->slot_count = 0u;
-    atomic_store_explicit(
-        &mailbox->state,
-        VXML_CMETA_COLLECT_MAILBOX_EMPTY,
-        memory_order_release);
-    return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
+    return release_collect_claim(mailbox, VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT);
 }
 
 vxml_status vxml_session_cmeta_collect_utterance_result(
@@ -9739,8 +9743,6 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_menu_try_complete(
     const vxml_cmeta_program_data *program;
     const vxml_cmeta_menu_row *menu;
     vxml_cmeta_collect_mailbox *mailbox;
-    uint64_t generation;
-    unsigned state;
     unsigned expected;
 
     if (session == NULL || completion == NULL ||
@@ -9758,72 +9760,30 @@ vxml_cmeta_collect_ingress_result vxml_session_cmeta_menu_try_complete(
         return impl->state == VXML_SESSION_CLOSED
             ? VXML_CMETA_COLLECT_INGRESS_CLOSED
             : VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT;
-    if (impl->state == VXML_SESSION_CLOSED)
-        return VXML_CMETA_COLLECT_INGRESS_CLOSED;
 
     profile = (vxml_cmeta_session_data *)impl->profile_data;
     program = (const vxml_cmeta_program_data *)
         impl->program->profile_data;
     mailbox = &profile->collect_mailbox;
 
-    state = atomic_load_explicit(
-        &mailbox->state, memory_order_acquire);
-    if (state == VXML_CMETA_COLLECT_MAILBOX_CLOSED)
-        return VXML_CMETA_COLLECT_INGRESS_CLOSED;
-    if (state == VXML_CMETA_COLLECT_MAILBOX_DISARMED)
-        return VXML_CMETA_COLLECT_INGRESS_STALE;
-    if (state == VXML_CMETA_COLLECT_MAILBOX_WRITING ||
-        state == VXML_CMETA_COLLECT_MAILBOX_READY)
-        return VXML_CMETA_COLLECT_INGRESS_FULL;
-    if (state != VXML_CMETA_COLLECT_MAILBOX_EMPTY)
-        return VXML_CMETA_COLLECT_INGRESS_INVALID_ARGUMENT;
+    const vxml_cmeta_collect_ingress_result claimed =
+        claim_collect_slot(mailbox, completion->generation);
+    if (claimed != VXML_CMETA_COLLECT_INGRESS_ACCEPTED) return claimed;
 
-    generation = atomic_load_explicit(
-        &mailbox->generation, memory_order_relaxed);
-    if (completion->generation != generation)
-        return VXML_CMETA_COLLECT_INGRESS_STALE;
+    vxml_cmeta_collect_ingress_result rejection = VXML_CMETA_COLLECT_INGRESS_ACCEPTED;
     if (mailbox->item_kind != VXML_CMETA_COLLECT_ITEM_MENU ||
-        profile->active_field != VXML_CMETA_NO_INDEX)
-        return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
-    if (profile->active_menu == VXML_CMETA_NO_INDEX ||
-        profile->active_menu >= program->menu_count ||
-        program->menus == NULL)
-        return VXML_CMETA_COLLECT_INGRESS_STALE;
-    menu = &program->menus[profile->active_menu];
-    if (menu->form != profile->active_form ||
-        completion->choice_index >= menu->choice_count)
-        return VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
-
-    expected = VXML_CMETA_COLLECT_MAILBOX_EMPTY;
-    if (!atomic_compare_exchange_strong_explicit(
-            &mailbox->state, &expected,
-            VXML_CMETA_COLLECT_MAILBOX_WRITING,
-            memory_order_acq_rel, memory_order_acquire)) {
-        if (expected == VXML_CMETA_COLLECT_MAILBOX_CLOSED)
-            return VXML_CMETA_COLLECT_INGRESS_CLOSED;
-        if (expected == VXML_CMETA_COLLECT_MAILBOX_DISARMED)
-            return VXML_CMETA_COLLECT_INGRESS_STALE;
-        return VXML_CMETA_COLLECT_INGRESS_FULL;
+        profile->active_field != VXML_CMETA_NO_INDEX) {
+        rejection = VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
+    } else if (profile->active_menu >= program->menu_count || program->menus == NULL) {
+        rejection = VXML_CMETA_COLLECT_INGRESS_STALE;
+    } else {
+        menu = &program->menus[profile->active_menu];
+        if (menu->form != profile->active_form ||
+            completion->choice_index >= menu->choice_count)
+            rejection = VXML_CMETA_COLLECT_INGRESS_INCOMPATIBLE_RESULT;
     }
-
-    if (atomic_load_explicit(
-            &mailbox->generation, memory_order_relaxed) !=
-            completion->generation ||
-        mailbox->item_kind != VXML_CMETA_COLLECT_ITEM_MENU ||
-        profile->active_menu == VXML_CMETA_NO_INDEX ||
-        profile->active_menu >= program->menu_count ||
-        program->menus == NULL ||
-        completion->choice_index >=
-            program->menus[profile->active_menu].choice_count) {
-        expected = VXML_CMETA_COLLECT_MAILBOX_WRITING;
-        if (!atomic_compare_exchange_strong_explicit(
-                &mailbox->state, &expected,
-                VXML_CMETA_COLLECT_MAILBOX_DISARMED,
-                memory_order_acq_rel, memory_order_acquire) &&
-            expected == VXML_CMETA_COLLECT_MAILBOX_CLOSED)
-            return VXML_CMETA_COLLECT_INGRESS_CLOSED;
-        return VXML_CMETA_COLLECT_INGRESS_STALE;
-    }
+    if (rejection != VXML_CMETA_COLLECT_INGRESS_ACCEPTED)
+        return release_collect_claim(mailbox, rejection);
 
     mailbox->choice_index = completion->choice_index;
     expected = VXML_CMETA_COLLECT_MAILBOX_WRITING;
@@ -9933,6 +9893,9 @@ static vxml_status execute_initial_filled_process(
     }
     return VXML_OK;
 }
+
+static vxml_status dispatch_and_rearm_collect(
+    vxml_session *session, const char *name, size_t size);
 
 vxml_status vxml_session_cmeta_collect_run_ready(
     vxml_session *session,
@@ -10048,6 +10011,15 @@ vxml_status vxml_session_cmeta_collect_run_ready(
         absolute_choice = menu->first_choice + mailbox->choice_index;
         target = &program->menu_choice_targets[absolute_choice];
 
+        /* A provider can publish between the aggregate driver's poll and
+         * this choice. Leave the choice queued and consume just playback. */
+        if (!settle_prompt_media(profile, program, PROMPT_INTERRUPT)) {
+            vxml_cmeta_prompt_media_outcome outcome;
+            atomic_store_explicit(&mailbox->state,
+                VXML_CMETA_COLLECT_MAILBOX_READY, memory_order_release);
+            return vxml_session_cmeta_prompt_media_run_ready(
+                session, out_progressed, &outcome);
+        }
         profile->collect_in_flight = false;
         collect_recording_payload_reset(mailbox, true);
         mailbox->record_utterance_expected = false;
@@ -10063,17 +10035,8 @@ vxml_status vxml_session_cmeta_collect_run_ready(
 
         if (target->target == NULL || target->target_size == 0u)
             return session_fail(impl, VXML_INVALID_STRUCTURE);
-        if (target->kind == VXML_CMETA_MENU_CHOICE_EVENT) {
-            status = vxml_session_cmeta_raise(
-                session, target->target, target->target_size);
-            if (status != VXML_OK) return status;
-            if (impl->state == VXML_SESSION_RUNNING) {
-                ++profile->collect_generation;
-                if (profile->collect_generation == 0u)
-                    profile->collect_generation = 1u;
-            }
-            return VXML_OK;
-        }
+        if (target->kind == VXML_CMETA_MENU_CHOICE_EVENT)
+            return dispatch_and_rearm_collect(session, target->target, target->target_size);
         if (target->kind == VXML_CMETA_MENU_CHOICE_NEXT) {
             impl->navigation_uri = target->target;
             impl->navigation_uri_size = target->target_size;
@@ -11824,10 +11787,67 @@ vxml_status vxml_session_cmeta_subdialog_run_ready(
     return session_fail(impl, VXML_INVALID_STRUCTURE);
 }
 
+static vxml_status dispatch_and_rearm_collect(
+    vxml_session *session, const char *name, size_t size) {
+    vxml_session_impl *impl = session->impl;
+    vxml_status status = cmeta_raise_event_impl(session, name, size, false);
+    if (status != VXML_OK || impl->state != VXML_SESSION_RUNNING)
+        return status;
+    status = advance_collect_generation(impl->profile_data);
+    return status == VXML_OK ? status : session_fail(impl, status);
+}
+
+static vxml_status recover_active_collect(
+    vxml_session *session, const char *name, size_t size) {
+    vxml_session_impl *impl = session->impl;
+    vxml_cmeta_session_data *profile = impl->profile_data;
+    /* Reject an inadmissible external event before retiring any work. */
+    if (profile->event_name_stride != 0u && size >= profile->event_name_stride)
+        return VXML_INVALID_ARGUMENT;
+    if (profile->collect_prepared) {
+        const vxml_status status = vxml_session_cmeta_collect_discard(session);
+        if (status != VXML_OK) return status;
+    } else if (profile->collect_in_flight) {
+        /* Recovery and a result are mutually exclusive terminal inputs.
+         * Never take a slot already claimed by a completion producer. */
+        unsigned expected = VXML_CMETA_COLLECT_MAILBOX_EMPTY;
+        if (!atomic_compare_exchange_strong_explicit(
+                &profile->collect_mailbox.state, &expected,
+                VXML_CMETA_COLLECT_MAILBOX_DISARMED,
+                memory_order_acq_rel, memory_order_acquire))
+            return VXML_INVALID_STATE;
+        profile->collect_in_flight = false;
+        profile->collect_adapter->cancel(
+            profile->collect_user, profile->collect_generation);
+    }
+    if (!settle_prompt_media(profile, impl->program->profile_data, PROMPT_INTERRUPT)) {
+        bool progressed;
+        vxml_cmeta_prompt_media_outcome outcome;
+        const vxml_status status = vxml_session_cmeta_prompt_media_run_ready(
+            session, &progressed, &outcome);
+        if (status != VXML_OK || impl->state != VXML_SESSION_RUNNING)
+            return status;
+    }
+    return dispatch_and_rearm_collect(session, name, size);
+}
+
 vxml_status vxml_session_cmeta_raise(
     vxml_session *session,
     const char *event_name,
     size_t event_name_size) {
+    const vxml_session_impl *impl = cmeta_session(session);
+    if (impl != NULL && impl->state == VXML_SESSION_RUNNING &&
+        impl->profile_data != NULL && recovery_event_name(event_name, event_name_size)) {
+        vxml_cmeta_session_data *profile = impl->profile_data;
+        if (profile->active_menu != VXML_CMETA_NO_INDEX ||
+            (profile->active_initial != VXML_CMETA_NO_INDEX &&
+             (profile->collect_prepared || profile->collect_in_flight ||
+              profile->prompt_media_prepared || profile->prompt_media_in_flight ||
+              profile->progress_prompt_generation == profile->collect_generation ||
+              (profile->prompt_selection_valid &&
+               profile->prompt_selection_generation == profile->collect_generation))))
+            return recover_active_collect(session, event_name, event_name_size);
+    }
     return cmeta_raise_event_impl(
         session, event_name, event_name_size, false);
 }
@@ -11869,35 +11889,26 @@ vxml_status vxml_cmeta_session_raise_event_profile(
         session, program, profile, &program->forms[form_index], form_index);
 }
 
-vxml_status vxml_session_cmeta_noinput(vxml_session *session) {
-    vxml_session_impl *impl;
-    if (session != NULL && session->impl != NULL) {
-        impl = (vxml_session_impl *)session->impl;
-        if (impl->program != NULL &&
-            impl->program->profile_kind == VXML_PROFILE_CMETA &&
-            impl->profile_data != NULL)
-            settle_prompt_media(
-                (vxml_cmeta_session_data *)impl->profile_data,
-                (const vxml_cmeta_program_data *)
-                    impl->program->profile_data);
+static vxml_status raise_recovery_event(
+    vxml_session *session, const char *name, size_t size) {
+    const vxml_session_impl *impl = cmeta_session(session);
+    if (impl != NULL && impl->state == VXML_SESSION_RUNNING &&
+        impl->profile_data != NULL) {
+        vxml_cmeta_session_data *profile = impl->profile_data;
+        if (profile->active_menu == VXML_CMETA_NO_INDEX &&
+            profile->active_initial == VXML_CMETA_NO_INDEX)
+            settle_prompt_media(profile, impl->program->profile_data, PROMPT_REPLACE);
     }
-    return vxml_session_cmeta_raise(
+    return vxml_session_cmeta_raise(session, name, size);
+}
+
+vxml_status vxml_session_cmeta_noinput(vxml_session *session) {
+    return raise_recovery_event(
         session, "noinput", sizeof("noinput") - 1u);
 }
 
 vxml_status vxml_session_cmeta_nomatch(vxml_session *session) {
-    vxml_session_impl *impl;
-    if (session != NULL && session->impl != NULL) {
-        impl = (vxml_session_impl *)session->impl;
-        if (impl->program != NULL &&
-            impl->program->profile_kind == VXML_PROFILE_CMETA &&
-            impl->profile_data != NULL)
-            settle_prompt_media(
-                (vxml_cmeta_session_data *)impl->profile_data,
-                (const vxml_cmeta_program_data *)
-                    impl->program->profile_data);
-    }
-    return vxml_session_cmeta_raise(
+    return raise_recovery_event(
         session, "nomatch", sizeof("nomatch") - 1u);
 }
 
@@ -11913,7 +11924,7 @@ static unsigned prompt_retry_count(
             &profile->event_counters[index];
         if (counter->scope_kind != scope_kind ||
             counter->owner != owner ||
-            !recovery_event_name(counter))
+            !recovery_event_name(counter->event, counter->event_size))
             continue;
         if (counter->count > UINT_MAX - count)
             return UINT_MAX;
@@ -11988,6 +11999,18 @@ static vxml_status select_prompt_row(
         owner = profile->active_initial;
         first_prompt = initial->first_prompt;
         prompt_row_count = initial->prompt_count;
+    } else if (profile->active_menu != VXML_CMETA_NO_INDEX) {
+        if (profile->active_menu >= program->menu_count ||
+            form->menu != profile->active_menu || program->menus == NULL)
+            return VXML_INVALID_STRUCTURE;
+        const vxml_cmeta_menu_row *menu = &program->menus[profile->active_menu];
+        if (menu->form != profile->active_form)
+            return VXML_INVALID_STRUCTURE;
+        owner_kind = VXML_CMETA_PROMPT_OWNER_MENU;
+        owner = profile->active_menu;
+        event_scope = VXML_CMETA_EVENT_FORM;
+        first_prompt = menu->first_prompt;
+        prompt_row_count = menu->prompt_count;
     } else {
         return VXML_INVALID_STATE;
     }
@@ -11998,8 +12021,8 @@ static vxml_status select_prompt_row(
         (prompt_row_count != 0u && program->prompts == NULL))
         return VXML_INVALID_STRUCTURE;
 
-    prompt_count = prompt_retry_count(
-        profile, event_scope, owner);
+    prompt_count = prompt_retry_count(profile, event_scope,
+        event_scope == VXML_CMETA_EVENT_FORM ? profile->active_form : owner);
     for (offset = 0u; offset < prompt_row_count; ++offset) {
         const size_t prompt_index = first_prompt + offset;
         const vxml_cmeta_prompt_row *row =
@@ -12178,10 +12201,19 @@ static vxml_status select_prompt_row(
     return VXML_OK;
 }
 
-/* Queries preview writable expressions in scratch; only a prepared media
- * transaction retains their effects. All subsequent projections and completion
- * metadata use the selected immutable row instead of executing its condition
- * again. QueryVM remains on its existing pure path. */
+static void retain_prompt_selection(vxml_cmeta_session_data *profile,
+    const vxml_cmeta_field_row *field, const vxml_cmeta_prompt_row *row, unsigned count) {
+    profile->prompt_selection_valid = true;
+    profile->prompt_selection_generation = profile->collect_generation;
+    profile->prompt_selection_field_index = profile->active_field;
+    profile->prompt_selection_initial_index = profile->active_initial;
+    profile->prompt_selection_field = field;
+    profile->prompt_selection_row = row;
+    profile->prompt_selection_count = count;
+}
+
+/* Preview writable conditions in scratch. The committed audio and
+ * input timeout must agree even if a handler changes a pure condition. */
 static vxml_status selected_prompt_row(
     const vxml_session_impl *impl,
     const vxml_cmeta_field_row **out_field,
@@ -12194,8 +12226,6 @@ static vxml_status selected_prompt_row(
         return select_prompt_row(impl, false, out_field, out_prompt, out_prompt_count);
     const vxml_cmeta_program_data *program = impl->program->profile_data;
     vxml_cmeta_session_data *profile = impl->profile_data;
-    if (program->expression_backend.evaluate == NULL)
-        return select_prompt_row(impl, false, out_field, out_prompt, out_prompt_count);
     if (profile->prompt_selection_valid &&
         profile->prompt_selection_generation == profile->collect_generation &&
         profile->prompt_selection_field_index == profile->active_field &&
@@ -12205,6 +12235,8 @@ static vxml_status selected_prompt_row(
         *out_prompt_count = profile->prompt_selection_count;
         return VXML_OK;
     }
+    if (program->expression_backend.evaluate == NULL)
+        return select_prompt_row(impl, false, out_field, out_prompt, out_prompt_count);
     const bool preview = !profile->prompt_media_transaction &&
         !profile->collect_media_transaction;
     if (preview && !transaction_begin(profile, program))
@@ -12214,13 +12246,7 @@ static vxml_status selected_prompt_row(
     if (preview) {
         transaction_reset(profile, program);
     } else if (status == VXML_OK) {
-        profile->prompt_selection_valid = true;
-        profile->prompt_selection_generation = profile->collect_generation;
-        profile->prompt_selection_field_index = profile->active_field;
-        profile->prompt_selection_initial_index = profile->active_initial;
-        profile->prompt_selection_field = *out_field;
-        profile->prompt_selection_row = *out_prompt;
-        profile->prompt_selection_count = *out_prompt_count;
+        retain_prompt_selection(profile, *out_field, *out_prompt, *out_prompt_count);
     }
     return status;
 }
@@ -12285,7 +12311,8 @@ static bool prompt_media_unresolved_dynamic_mark(
 
 static vxml_status prompt_media_batch_request_from_impl(
     const vxml_session_impl *impl,
-    vxml_cmeta_prompt_media_batch_request_v1 *out_request) {
+    vxml_cmeta_prompt_media_batch_request_v1 *out_request,
+    const vxml_cmeta_prompt_row **out_prompt) {
     const vxml_cmeta_field_row *field = NULL;
     const vxml_cmeta_prompt_row *prompt = NULL;
     const vxml_cmeta_program_data *program;
@@ -12304,6 +12331,7 @@ static vxml_status prompt_media_batch_request_from_impl(
         impl->program->profile_data;
     profile = (const vxml_cmeta_session_data *)impl->profile_data;
 
+    *out_prompt = prompt;
     out_request->abi_version =
         VXML_CMETA_PROMPT_MEDIA_BATCH_REQUEST_ABI_V1;
     out_request->struct_size =
@@ -12355,20 +12383,11 @@ vxml_status vxml_session_cmeta_prompt_media_batch_request(
         return VXML_INVALID_ARGUMENT;
     impl = cmeta_session(session);
     if (impl == NULL) return VXML_INVALID_CONTRACT;
-    status = prompt_media_batch_request_from_impl(impl, out_request);
+    const vxml_cmeta_prompt_row *prompt;
+    status = prompt_media_batch_request_from_impl(impl, out_request, &prompt);
     if (status != VXML_OK) return status;
-    {
-        const vxml_cmeta_field_row *field = NULL;
-        const vxml_cmeta_prompt_row *prompt = NULL;
-        unsigned prompt_count = 0u;
-        status = selected_prompt_row(
-            impl, &field, &prompt, &prompt_count);
-        (void)field;
-        (void)prompt_count;
-        if (status != VXML_OK) return status;
-        if (prompt != NULL && prompt->foreach_count != 0u)
-            return VXML_UNSUPPORTED_FEATURE;
-    }
+    if (prompt != NULL && prompt->foreach_count != 0u)
+        return VXML_UNSUPPORTED_FEATURE;
     for (index = 0u; index < out_request->segment_count; ++index)
         if (prompt_media_unresolved_dynamic_mark(
                 &out_request->segments[index]))
@@ -12422,6 +12441,10 @@ static vxml_status prompt_media_owner_scopes(
             program->initials == NULL)
             return VXML_INVALID_STRUCTURE;
         form_index = program->initials[prompt->owner].form;
+    } else if (prompt->owner_kind == VXML_CMETA_PROMPT_OWNER_MENU) {
+        if (prompt->owner >= program->menu_count || program->menus == NULL)
+            return VXML_INVALID_STRUCTURE;
+        form_index = program->menus[prompt->owner].form;
     } else {
         return VXML_INVALID_STRUCTURE;
     }
@@ -13354,31 +13377,6 @@ static vxml_status prompt_media_project_dynamic_marks(
     return VXML_OK;
 }
 
-static vxml_status prompt_media_project_batch(
-    vxml_session_impl *impl,
-    vxml_cmeta_prompt_media_batch_request_v1 *batch) {
-    const vxml_cmeta_program_data *program;
-    const vxml_cmeta_prompt_row *prompt = NULL;
-    const vxml_cmeta_field_row *field = NULL;
-    unsigned prompt_count = 0u;
-    vxml_status status;
-    if (impl == NULL || batch == NULL ||
-        impl->program == NULL ||
-        impl->program->profile_data == NULL)
-        return VXML_INVALID_ARGUMENT;
-    program = (const vxml_cmeta_program_data *)
-        impl->program->profile_data;
-    status = selected_prompt_row(
-        impl, &field, &prompt, &prompt_count);
-    if (status != VXML_OK) return status;
-    (void)program;
-    (void)field;
-    (void)prompt_count;
-    if (prompt != NULL && prompt->foreach_count != 0u)
-        return prompt_media_project_foreach(impl, batch);
-    return prompt_media_project_dynamic_marks(impl, batch);
-}
-
 static vxml_status prompt_media_raise_semantic(
     vxml_session *session) {
     vxml_status event_status = vxml_session_cmeta_raise(
@@ -13485,12 +13483,15 @@ static vxml_status prompt_media_prepare(
         status = prompt_media_begin_transaction(profile, program);
         if (status != VXML_OK) return status;
     }
-    status = prompt_media_batch_request_from_impl(impl, &batch);
+    const vxml_cmeta_prompt_row *prompt;
+    status = prompt_media_batch_request_from_impl(impl, &batch, &prompt);
     if (status != VXML_OK || batch.segment_count == 0u) {
         prompt_media_abort_transaction(profile, program);
         return status != VXML_OK ? status : VXML_INVALID_STATE;
     }
-    status = prompt_media_project_batch(impl, &batch);
+    status = prompt->foreach_count != 0u
+        ? prompt_media_project_foreach(impl, &batch)
+        : prompt_media_project_dynamic_marks(impl, &batch);
     if (status != VXML_OK) {
         prompt_media_abort_transaction(profile, program);
         return status == VXML_SEMANTIC_ERROR
@@ -13504,6 +13505,9 @@ static vxml_status prompt_media_prepare(
      * the same prepare/commit/discard transaction contract.
      */
     if (batch.segment_count == 0u) {
+        if (profile->active_menu != VXML_CMETA_NO_INDEX ||
+            profile->active_initial != VXML_CMETA_NO_INDEX)
+            retain_prompt_selection(profile, NULL, prompt, batch.prompt_count);
         profile->prompt_media_ticket =
             (vxml_cmeta_prompt_media_ticket_v1){0};
         profile->prompt_media_generation = batch.generation;
@@ -13537,6 +13541,9 @@ static vxml_status prompt_media_prepare(
         prompt_media_abort_transaction(profile, program);
         return VXML_INVALID_CONTRACT;
     }
+    if (profile->active_menu != VXML_CMETA_NO_INDEX ||
+        profile->active_initial != VXML_CMETA_NO_INDEX)
+        retain_prompt_selection(profile, NULL, prompt, batch.prompt_count);
     profile->prompt_media_ticket = ticket;
     profile->prompt_media_generation = batch.generation;
     profile->prompt_media_prepared = true;
@@ -13597,7 +13604,7 @@ vxml_status vxml_session_cmeta_prompt_media_commit(
     }
 
     if (atomic_load_explicit(
-            &profile->prompt_media_mailbox.state,
+            &profile->prompt_media_mailbox.gate,
             memory_order_acquire) !=
             VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED)
         return VXML_INVALID_STATE;
@@ -13616,20 +13623,14 @@ vxml_status vxml_session_cmeta_prompt_media_commit(
     atomic_store_explicit(
         &profile->prompt_media_last_mark_elapsed_ms,
         UINT64_C(0), memory_order_relaxed);
-    atomic_store_explicit(
-        &profile->prompt_media_mailbox.generation,
-        profile->prompt_media_generation,
-        memory_order_relaxed);
-    atomic_store_explicit(
-        &profile->prompt_media_mailbox.state,
-        VXML_CMETA_PROMPT_MEDIA_MAILBOX_EMPTY,
-        memory_order_release);
     ticket = profile->prompt_media_ticket;
     profile->prompt_media_ticket =
         (vxml_cmeta_prompt_media_ticket_v1){0};
     profile->prompt_media_prepared = false;
     profile->prompt_media_noop_prepared = false;
     profile->prompt_media_in_flight = true;
+    atomic_store_explicit(&profile->prompt_media_mailbox.gate,
+        profile->prompt_media_generation, memory_order_release);
     ticket.commit(ticket.user);
     return VXML_OK;
 }
@@ -13664,6 +13665,9 @@ vxml_status vxml_session_cmeta_prompt_media_discard(
     profile->prompt_media_ticket =
         (vxml_cmeta_prompt_media_ticket_v1){0};
     prompt_media_abort_transaction(profile, program);
+    if (profile->active_menu != VXML_CMETA_NO_INDEX ||
+        profile->active_initial != VXML_CMETA_NO_INDEX)
+        profile->prompt_selection_valid = false;
     profile->prompt_media_generation = 0u;
     profile->prompt_media_prepared = false;
     profile->prompt_media_noop_prepared = false;
@@ -13688,9 +13692,8 @@ vxml_session_cmeta_prompt_media_try_complete(
     vxml_session_impl *impl;
     vxml_cmeta_session_data *profile;
     vxml_cmeta_prompt_media_mailbox *mailbox;
-    unsigned state;
-    unsigned expected;
-    uint64_t generation;
+    uint_fast64_t gate;
+    vxml_cmeta_prompt_media_ingress_result result;
 
     if (generation_value == 0u ||
         (!timing_valid && playback_elapsed_ms != UINT64_C(0)) ||
@@ -13715,83 +13718,39 @@ vxml_session_cmeta_prompt_media_try_complete(
         return impl->state == VXML_SESSION_CLOSED
             ? VXML_CMETA_PROMPT_MEDIA_INGRESS_CLOSED
             : VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
-    if (impl->state == VXML_SESSION_CLOSED)
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_CLOSED;
 
     profile = (vxml_cmeta_session_data *)impl->profile_data;
     mailbox = &profile->prompt_media_mailbox;
-    state = atomic_load_explicit(
-        &mailbox->state, memory_order_acquire);
-    if (state == VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED)
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_CLOSED;
-    if (state == VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED)
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_STALE;
-    if (state == VXML_CMETA_PROMPT_MEDIA_MAILBOX_WRITING ||
-        state == VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY)
+    /* Producers never read the owner's mutable Session state. Serialize
+     * payload copies separately from publication so cancellation never
+     * has to wait for a writer, or let it overwrite a newer result. */
+    if (atomic_exchange_explicit(&mailbox->writing, true, memory_order_acquire))
         return VXML_CMETA_PROMPT_MEDIA_INGRESS_FULL;
-    if (state != VXML_CMETA_PROMPT_MEDIA_MAILBOX_EMPTY)
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
 
-    generation = atomic_load_explicit(
-        &mailbox->generation, memory_order_relaxed);
-    if (!profile->prompt_media_in_flight ||
-        generation_value != generation ||
-        generation_value != profile->prompt_media_generation)
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_STALE;
-    if (timing_valid &&
-        atomic_load_explicit(
-            &profile->prompt_media_last_mark_elapsed_valid,
+    gate = atomic_load_explicit(&mailbox->gate, memory_order_acquire);
+    if (gate == VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED) {
+        result = VXML_CMETA_PROMPT_MEDIA_INGRESS_CLOSED;
+    } else if (gate == VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY) {
+        result = VXML_CMETA_PROMPT_MEDIA_INGRESS_FULL;
+    } else if (gate != generation_value) {
+        result = VXML_CMETA_PROMPT_MEDIA_INGRESS_STALE;
+    } else if (timing_valid &&
+        atomic_load_explicit(&profile->prompt_media_last_mark_elapsed_valid,
             memory_order_acquire) &&
-        playback_elapsed_ms <
-            atomic_load_explicit(
-                &profile->prompt_media_last_mark_elapsed_ms,
-                memory_order_relaxed))
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
-
-    expected = VXML_CMETA_PROMPT_MEDIA_MAILBOX_EMPTY;
-    if (!atomic_compare_exchange_strong_explicit(
-            &mailbox->state, &expected,
-            VXML_CMETA_PROMPT_MEDIA_MAILBOX_WRITING,
-            memory_order_acq_rel, memory_order_acquire)) {
-        if (expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED)
-            return VXML_CMETA_PROMPT_MEDIA_INGRESS_CLOSED;
-        if (expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED)
-            return VXML_CMETA_PROMPT_MEDIA_INGRESS_STALE;
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_FULL;
+        playback_elapsed_ms < atomic_load_explicit(
+            &profile->prompt_media_last_mark_elapsed_ms, memory_order_relaxed)) {
+        result = VXML_CMETA_PROMPT_MEDIA_INGRESS_INVALID_ARGUMENT;
+    } else {
+        mailbox->outcome = outcome;
+        mailbox->failure = failure;
+        mailbox->timing_valid = timing_valid;
+        mailbox->playback_elapsed_ms = playback_elapsed_ms;
+        result = vxml_cmeta_prompt_mailbox_publish(mailbox, gate)
+            ? VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED
+            : VXML_CMETA_PROMPT_MEDIA_INGRESS_STALE;
     }
-
-    if (atomic_load_explicit(
-            &mailbox->generation, memory_order_relaxed) !=
-            generation_value ||
-        !profile->prompt_media_in_flight ||
-        profile->prompt_media_generation != generation_value) {
-        expected = VXML_CMETA_PROMPT_MEDIA_MAILBOX_WRITING;
-        (void)atomic_compare_exchange_strong_explicit(
-            &mailbox->state, &expected,
-            VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED,
-            memory_order_acq_rel, memory_order_acquire);
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_STALE;
-    }
-
-    mailbox->outcome = outcome;
-    mailbox->failure = failure;
-    mailbox->timing_valid = timing_valid;
-    mailbox->playback_elapsed_ms =
-        timing_valid ? playback_elapsed_ms : UINT64_C(0);
-    expected = VXML_CMETA_PROMPT_MEDIA_MAILBOX_WRITING;
-    if (!atomic_compare_exchange_strong_explicit(
-            &mailbox->state, &expected,
-            VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY,
-            memory_order_acq_rel, memory_order_acquire)) {
-        mailbox->timing_valid = false;
-        mailbox->playback_elapsed_ms = UINT64_C(0);
-        if (expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED)
-            return VXML_CMETA_PROMPT_MEDIA_INGRESS_CLOSED;
-        if (expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED)
-            return VXML_CMETA_PROMPT_MEDIA_INGRESS_STALE;
-        return VXML_CMETA_PROMPT_MEDIA_INGRESS_FULL;
-    }
-    return VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED;
+    atomic_store_explicit(&mailbox->writing, false, memory_order_release);
+    return result;
 }
 
 static vxml_status prompt_media_last_mark_name_view(
@@ -13917,8 +13876,7 @@ vxml_status vxml_session_cmeta_run_ready(
     } else if (profile->active_field != VXML_CMETA_NO_INDEX ||
                profile->active_initial != VXML_CMETA_NO_INDEX ||
                profile->active_menu != VXML_CMETA_NO_INDEX) {
-        if (profile->active_menu == VXML_CMETA_NO_INDEX &&
-            profile->progress_prompt_generation != profile->collect_generation) {
+        if (profile->progress_prompt_generation != profile->collect_generation) {
             const vxml_cmeta_field_row *field;
             const vxml_cmeta_prompt_row *prompt;
             unsigned count;
@@ -13932,14 +13890,20 @@ vxml_status vxml_session_cmeta_run_ready(
             }
             if (prompt != NULL) {
                 status = prompt_media_prepare(session, NULL, true);
-                if (status != VXML_OK)
+                if (status != VXML_OK) {
                     prompt_media_abort_transaction(profile, program);
-                if (profile->progress_admission_event_handled) {
-                    *out_progressed = true;
-                    return VXML_OK;
+                    if (!profile->progress_admission_event_handled) return status;
+                    /* A caught refusal rolls back writable conditions. Keep
+                     * only the row, so collect cannot execute them again. */
+                    if ((profile->active_menu != VXML_CMETA_NO_INDEX ||
+                         profile->active_initial != VXML_CMETA_NO_INDEX) &&
+                        impl->state == VXML_SESSION_RUNNING)
+                        retain_prompt_selection(profile, field, prompt, count);
+                } else {
+                    status = vxml_session_cmeta_prompt_media_commit(session);
+                    if (status != VXML_OK) return status;
                 }
-                if (status == VXML_OK) status = vxml_session_cmeta_prompt_media_commit(session);
-                if (status != VXML_OK) return status;
+                /* Both a commit and a caught refusal settle this attempt. */
                 profile->progress_prompt_generation = profile->collect_generation;
                 *out_progressed = true;
                 return VXML_OK;
@@ -13971,7 +13935,7 @@ vxml_status vxml_session_cmeta_prompt_media_run_ready(
     vxml_cmeta_session_data *profile;
     const vxml_cmeta_program_data *program;
     vxml_cmeta_prompt_media_mailbox *mailbox;
-    unsigned expected;
+    uint_fast64_t expected;
     uint64_t generation;
     vxml_cmeta_prompt_media_failure failure;
     vxml_status mark_status = VXML_OK;
@@ -13998,23 +13962,14 @@ vxml_status vxml_session_cmeta_prompt_media_run_ready(
     mailbox = &profile->prompt_media_mailbox;
     expected = VXML_CMETA_PROMPT_MEDIA_MAILBOX_READY;
     if (!atomic_compare_exchange_strong_explicit(
-            &mailbox->state, &expected,
-            VXML_CMETA_PROMPT_MEDIA_MAILBOX_WRITING,
-            memory_order_acq_rel, memory_order_acquire)) {
-        if (expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_EMPTY ||
-            expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_WRITING ||
-            expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED)
-            return VXML_OK;
-        if (expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED)
-            return VXML_CLOSED;
-        return VXML_INVALID_STATE;
-    }
+            &mailbox->gate, &expected, VXML_CMETA_PROMPT_MEDIA_MAILBOX_DISARMED,
+            memory_order_acq_rel, memory_order_acquire))
+        return expected == VXML_CMETA_PROMPT_MEDIA_MAILBOX_CLOSED
+            ? VXML_CLOSED : VXML_OK;
 
-    generation = atomic_load_explicit(
-        &mailbox->generation, memory_order_relaxed);
+    generation = profile->prompt_media_generation;
     if (!profile->prompt_media_in_flight ||
         generation == 0u ||
-        generation != profile->prompt_media_generation ||
         (mailbox->outcome !=
              VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED &&
          mailbox->outcome !=
@@ -14030,7 +13985,6 @@ vxml_status vxml_session_cmeta_prompt_media_run_ready(
          mailbox->failure != VXML_CMETA_PROMPT_MEDIA_FAILURE_NORESOURCE)) {
         profile->prompt_media_in_flight = false;
         profile->prompt_media_generation = 0u;
-        prompt_media_mailbox_disarm(profile);
         return VXML_INVALID_STRUCTURE;
     }
 
@@ -14046,11 +14000,8 @@ vxml_status vxml_session_cmeta_prompt_media_run_ready(
     else
         prompt_mark_result_reset(profile);
 
-    mailbox->timing_valid = false;
-    mailbox->playback_elapsed_ms = UINT64_C(0);
     profile->prompt_media_in_flight = false;
     profile->prompt_media_generation = 0u;
-    prompt_media_mailbox_disarm(profile);
     if (mark_status != VXML_OK)
         return mark_status;
     if (*out_outcome == VXML_CMETA_PROMPT_MEDIA_OUTCOME_FAILED)
@@ -14100,7 +14051,9 @@ vxml_session_cmeta_prompt_media_barge_in(
         impl->program->profile_data;
     if (collect_generation != profile->collect_generation ||
         !profile->prompt_media_in_flight ||
-        profile->prompt_media_generation != collect_generation)
+        profile->prompt_media_generation != collect_generation ||
+        atomic_load_explicit(&profile->prompt_media_mailbox.gate,
+            memory_order_acquire) != collect_generation)
         return VXML_CMETA_PROMPT_BARGE_STALE;
 
     status = selected_prompt_row(
@@ -14126,9 +14079,11 @@ vxml_session_cmeta_prompt_media_barge_in(
         prompt_mark_result_reset(profile);
     }
 
-    profile->prompt_media_barged_generation =
-        collect_generation;
-    settle_prompt_media(profile, program);
+    if (!settle_prompt_media(profile, program, PROMPT_INTERRUPT)) {
+        prompt_mark_result_reset(profile);
+        return VXML_CMETA_PROMPT_BARGE_STALE;
+    }
+    profile->prompt_media_barged_generation = collect_generation;
     return VXML_CMETA_PROMPT_BARGE_CANCELED;
 }
 
@@ -14174,9 +14129,8 @@ vxml_session_cmeta_prompt_media_mark(
         profile->prompt_media_generation != generation ||
         profile->prompt_media_mark_generation != generation ||
         atomic_load_explicit(
-            &profile->prompt_media_mailbox.state,
-            memory_order_acquire) !=
-                VXML_CMETA_PROMPT_MEDIA_MAILBOX_EMPTY)
+            &profile->prompt_media_mailbox.gate,
+            memory_order_acquire) != generation)
         return VXML_CMETA_PROMPT_MARK_STALE;
 
     status = selected_prompt_row(
