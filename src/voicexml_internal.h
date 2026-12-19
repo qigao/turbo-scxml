@@ -13,6 +13,12 @@
 #define VXML_COMPILE_FEATURE_SCRIPT_SRCEXPR UINT64_C(2)
 #define VXML_COMPILE_FEATURE_DATA_REQUEST UINT64_C(4)
 
+vxml_status vxml_validate_xml_characters(
+    const char *input, size_t size, vxml_diagnostic *diagnostic);
+bool vxml_decode_entities(
+    xml_string_view input, char *output, size_t capacity, size_t *out_size);
+vxml_status vxml_map_xml_status(xml_status status);
+
 typedef enum vxml_action_kind {
     VXML_ACTION_EXIT = 1,
     VXML_ACTION_GOTO,

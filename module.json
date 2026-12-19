@@ -371,7 +371,7 @@
           "full-asan"
         ]
       },
-      "sources": {"files": ["src/voicexml_quickjs.c"]},
+      "sources": {"files": ["src/voicexml_quickjs.c", "src/voicexml_quickjs_dom.c"]},
       "install": {
         "packageDeps": true,
         "headers": [

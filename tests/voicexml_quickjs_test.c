@@ -176,6 +176,7 @@ quickjs_script_adapter = {
 typedef struct quickjs_data_probe {
     size_t open_calls;
     size_t close_calls;
+    vxml_cmeta_data_format format;
     vxml_status open_status;
     bool publish_on_failure;
     bool ignore_max_bytes;
@@ -282,7 +283,7 @@ static vxml_status quickjs_data_open(
     *out = (vxml_cmeta_data_resource_v1){
         .data = probe->body,
         .size = probe->body_size,
-        .format = VXML_CMETA_DATA_JSON,
+        .format = probe->format ? probe->format : VXML_CMETA_DATA_JSON,
         .lease = probe};
     return VXML_OK;
 }
@@ -1778,7 +1779,134 @@ spec("VoiceXML QuickJS script target profile") {
     }
 
     }
-    it("rejects named data before provider admission with the exact Event") {
+    it("exposes authorized XML through read-only document and form bindings after lease close") {
+        static const char document[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
+            "<data name='quote' src='quote.xml'/>"
+            "<form id='start'><data name='local' src='local.xml'/>"
+            "<block><script src='scripts/read.js'/></block>"
+            "<block><goto next='#next'/></block></form>"
+            "<form id='next'><block><script src='scripts/check.js'/></block>"
+            "<block><exit/></block></form></vxml>";
+        char xml[] = "<?xml version='1.0'?><q xmlns='urn:q' xmlns:p='urn:p' p:id='a&amp;b'>"
+            " <last>4&#50;</last><!--note--><p:more><![CDATA[&amp;]]></p:more></q>";
+        static const char read[] =
+            "const q=quote.documentElement, items=q.getElementsByTagNameNS('urn:q','last');"
+            "const t=items.item(0).firstChild, id=q.attributes.getNamedItemNS('urn:p','id');"
+            "if(quote.nodeType!==Node.DOCUMENT_NODE || q.parentNode!==quote || "
+            "items.length!==1 || items.item(1)!==null || t.ownerDocument!==quote || "
+            "q.firstChild.data!==' ' || t.parentNode.nextSibling.data!=='note' || "
+            "q.lastChild.firstChild.nodeType!==Node.CDATA_SECTION_NODE || "
+            "q.lastChild.firstChild.data!=='&amp;' || id.ownerElement!==q || "
+            "id.value!=='a&b' || !q.hasAttribute('p:id') || "
+            "q.getAttributeNS('urn:p','id')!==id.value || "
+            "local.documentElement.getElementsByTagName('*').length!==2) throw 1;"
+            "try{t.data='0';throw 2;}catch(e){if(e.code!==DOMException.NO_MODIFICATION_ALLOWED_ERR)throw e;}"
+            "try{q.appendChild(t);throw 3;}catch(e){if(e.code!==7)throw e;}"
+            "value=Number(t.data);";
+        static const char verify[] =
+            "if(typeof local!=='undefined'||quote.getElementsByTagName('last')[0].firstChild.data!=='42')throw 4;"
+            "value+=1;";
+        const vxml_quickjs_compile_options_v1 compile = typed_compile_options();
+        const voice_quickjs_state initial = {0};
+        quickjs_data_probe data = {.format = VXML_CMETA_DATA_XML_DOM,
+            .body = xml, .body_size = sizeof(xml) - 1u};
+        quickjs_script_probe scripts = {.open_status = VXML_SCRIPT_RESOURCE_OK,
+            .first_body = read, .first_body_size = sizeof(read) - 1u,
+            .second_body = verify, .second_body_size = sizeof(verify) - 1u};
+        const vxml_quickjs_session_options_v1 options = typed_data_session_options(&initial, &data);
+        vxml_document_store store = {0};
+        vxml_program program = {0};
+        vxml_session session = {0};
+        quickjs_init_resolver(&store);
+        vxml_quickjs_script_execution_v1 execution = script_execution(&store);
+        execution.script_resource_user = &scripts;
+        check_equal(vxml_compile_quickjs_script_profile(document, sizeof(document) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        check_equal(vxml_session_init_quickjs(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(data.open_calls, (size_t)2u);
+        check_equal(data.close_calls, (size_t)2u);
+        memset(xml, 'x', sizeof(xml));
+        check_equal(vxml_quickjs_session_execute_script(&session, &execution), VXML_OK);
+        check_equal(vxml_quickjs_session_execute_script(&session, &execution), VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+        const void *state = NULL;
+        check_equal(vxml_quickjs_session_state(&session, &state), VXML_OK);
+        check_equal(((const voice_quickjs_state *)state)->value, 43);
+        vxml_session_destroy(&session);
+        vxml_program_destroy(&program);
+        check_equal(vxml_document_store_destroy(&store), VXML_DOCUMENT_STORE_OK);
+    }
+
+    it("rejects unauthorized or invalid named XML and closes each lease once") {
+        static const char document[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
+            "<data name='quote' src='quote.xml'/><form><block><exit/></block></form></vxml>";
+        static const struct {
+            vxml_cmeta_data_format format;
+            const char *body;
+            vxml_status status;
+            const char *event;
+        } cases[] = {
+            {VXML_CMETA_DATA_XML, "<q/>", VXML_UNSUPPORTED_FEATURE, "error.noauthorization"},
+            {VXML_CMETA_DATA_JSON, "{}", VXML_UNSUPPORTED_FEATURE, "error.badfetch"},
+            {VXML_CMETA_DATA_XML_DOM, "", VXML_XML_ERROR, "error.badfetch"},
+            {VXML_CMETA_DATA_XML_DOM, "<q>", VXML_XML_ERROR, "error.badfetch"},
+            {VXML_CMETA_DATA_XML_DOM, "<q>&bogus;</q>", VXML_XML_ERROR, "error.badfetch"},
+            {VXML_CMETA_DATA_XML_DOM, "<!DOCTYPE q><q/>", VXML_UNSUPPORTED_FEATURE, "error.badfetch"}
+        };
+        vxml_program program = {0};
+        check_equal(vxml_compile_quickjs_script_profile(document, sizeof(document) - 1u,
+            NULL, NULL, &program, NULL), VXML_OK);
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            quickjs_data_probe probe = {.format = cases[i].format,
+                .body = cases[i].body, .body_size = strlen(cases[i].body)};
+            const vxml_quickjs_session_options_v1 options = data_session_options(&probe);
+            vxml_session session = {0};
+            const char *event = NULL;
+            size_t size = 0u;
+            info("XML admission case %zu", i);
+            check_equal(vxml_session_init_quickjs(&session, &program, &options), VXML_OK);
+            check_equal(vxml_session_start(&session), cases[i].status);
+            check_equal(vxml_session_get_state(&session), VXML_SESSION_FAILED);
+            check_equal(probe.open_calls, (size_t)1u);
+            check_equal(probe.close_calls, (size_t)1u);
+            check_equal(vxml_quickjs_session_last_event(&session, &event, &size), VXML_OK);
+            check_equal(size, strlen(cases[i].event));
+            check_equal(memcmp(event, cases[i].event, size), 0);
+            vxml_session_destroy(&session);
+        }
+        vxml_program_destroy(&program);
+    }
+
+    it("bounds all live named XML together and replaces an existing same-scope binding") {
+        static const char *const documents[] = {
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
+            "<data name='a' src='a.xml'/><data name='a' src='b.xml'/>"
+            "<form><block><exit/></block></form></vxml>",
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
+            "<data name='a' src='a.xml'/><data name='b' src='b.xml'/>"
+            "<form><block><exit/></block></form></vxml>"
+        };
+        for (size_t i = 0; i < 2u; ++i) {
+            quickjs_data_probe probe = {
+                .format = VXML_CMETA_DATA_XML_DOM, .body = "<q/>", .body_size = 4u};
+            vxml_quickjs_session_options_v1 options = data_session_options(&probe);
+            options.max_data_bytes = 4u;
+            vxml_session session = {0};
+            vxml_program program = {0};
+            check_equal(vxml_compile_quickjs_script_profile(documents[i], strlen(documents[i]),
+                NULL, NULL, &program, NULL), VXML_OK);
+            check_equal(vxml_session_init_quickjs(&session, &program, &options), VXML_OK);
+            check_equal(vxml_session_start(&session), i == 0u ? VXML_OK : VXML_LIMIT_EXCEEDED);
+            check_equal(probe.close_calls, (size_t)2u);
+            vxml_session_destroy(&session);
+            vxml_program_destroy(&program);
+        }
+    }
+
+    it("rejects executable-scope named data before provider admission with the exact Event") {
         static const char document[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1'>"
             "<form><block><data name='result' src='x.json'/></block>"

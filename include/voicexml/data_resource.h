@@ -24,7 +24,12 @@ typedef enum vxml_cmeta_data_format {
     VXML_CMETA_DATA_JSON = 1,
     VXML_CMETA_DATA_YAML,
     VXML_CMETA_DATA_CSV,
-    VXML_CMETA_DATA_XML
+    VXML_CMETA_DATA_XML,
+    /* Only return this for UTF-8 XML after verifying that the requesting
+     * VoiceXML document may expose the final response to its scripts.
+     * The provider owns origin, redirect and access checks. Plain XML
+     * grants no script access. */
+    VXML_CMETA_DATA_XML_DOM
 } vxml_cmeta_data_format;
 
 typedef struct vxml_cmeta_data_resource_v1 {

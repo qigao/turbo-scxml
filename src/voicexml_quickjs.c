@@ -4,6 +4,7 @@
 #include "quickjs_cmeta_bridge.h"
 #include "voicexml_allocator.h"
 #include "voicexml_internal.h"
+#include "voicexml_quickjs_dom.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,11 +31,13 @@ enum {
 
 typedef struct vxml_quickjs_program_data {
     vxml_quickjs_compile_options_v1 options;
+    xml_limits xml;
 } vxml_quickjs_program_data;
 
 typedef struct vxml_quickjs_session_data {
     quickjs_sandbox_runtime runtime;
     quickjs_cmeta_state_scratch committed_root;
+    vxml_dom_binding *bindings;
 
     char *dynamic_uri;
     size_t dynamic_uri_capacity;
@@ -718,7 +721,7 @@ static vxml_status quickjs_prepare_committed_context(
             bridge, (const unsigned char *)data->committed_root.value +
                 program_data->options.state_root_offset))
         return VXML_SEMANTIC_ERROR;
-    return VXML_OK;
+    return vxml_dom_install(&data->runtime, data->bindings);
 }
 
 
@@ -742,7 +745,9 @@ static vxml_status quickjs_prepare_expression_context(
     }
     sandbox_status = quickjs_sandbox_context_recreate(
         &data->runtime, NULL, 0u);
-    return sandbox_status_to_vxml(sandbox_status);
+    if (sandbox_status != QUICKJS_SANDBOX_OK)
+        return sandbox_status_to_vxml(sandbox_status);
+    return vxml_dom_install(&data->runtime, data->bindings);
 }
 
 static vxml_status quickjs_prepare_data_request(
@@ -935,6 +940,7 @@ static vxml_status quickjs_execute_data_row(
     static const char badfetch_event[] = "error.badfetch";
     static const char unsupported_name_event[] =
         "error.unsupported.data.name";
+    static const char unauthorized_event[] = "error.noauthorization";
     vxml_quickjs_session_data *data;
     const char *uri = NULL;
     size_t uri_size = 0u;
@@ -957,7 +963,8 @@ static vxml_status quickjs_execute_data_row(
             session, VXML_INVALID_CONTRACT,
             semantic_event, sizeof(semantic_event) - 1u);
 
-    if (row->name != NULL || row->name_size != 0u)
+    /* The script-target profile admits one action per executable scope. */
+    if (row->name != NULL && row->placement == VXML_DATA_EXECUTABLE)
         return session_fail(
             session, VXML_UNSUPPORTED_FEATURE,
             unsupported_name_event,
@@ -1076,10 +1083,21 @@ static vxml_status quickjs_execute_data_row(
             badfetch_event, sizeof(badfetch_event) - 1u);
     }
 
-    quickjs_close_data_resource_if_published(
-        data, &resource);
-    quickjs_finish_data_fetch_audio(
-        audio_started, &audio_ticket);
+    const bool denied = row->name != NULL && resource.format == VXML_CMETA_DATA_XML;
+    if (row->name != NULL) {
+        const vxml_quickjs_program_data *program = session->program->profile_data;
+        status = resource.format == VXML_CMETA_DATA_XML_DOM
+            ? vxml_dom_bind(&data->bindings, row, &resource, &program->xml, data->max_data_bytes)
+            : VXML_UNSUPPORTED_FEATURE;
+    }
+    quickjs_close_data_resource_if_published(data, &resource);
+    quickjs_finish_data_fetch_audio(audio_started, &audio_ticket);
+    if (denied)
+        return session_fail(session, status, unauthorized_event, sizeof(unauthorized_event) - 1u);
+    if (status == VXML_SEMANTIC_ERROR)
+        return session_fail(session, status, semantic_event, sizeof(semantic_event) - 1u);
+    if (status != VXML_OK)
+        return session_fail(session, status, badfetch_event, sizeof(badfetch_event) - 1u);
     return VXML_OK;
 }
 
@@ -1329,6 +1347,7 @@ static vxml_status quickjs_run_from(
                 session, VXML_INVALID_STRUCTURE, NULL, 0u);
         form_end = form->first_block + form->block_count;
         if (next_block == SIZE_MAX) {
+            vxml_dom_clear(&data->bindings, false);
             status = quickjs_execute_data_initializers(
                 session, VXML_DATA_FORM, form_index);
             if (status != VXML_OK)
@@ -1485,6 +1504,7 @@ static void quickjs_session_data_release(
     if (data == NULL) return;
     quickjs_cmeta_state_scratch_destroy(&data->committed_root);
     quickjs_sandbox_runtime_destroy(&data->runtime);
+    vxml_dom_clear(&data->bindings, true);
     vxml_free(data->data_values);
     vxml_free(data->data_fields);
     vxml_free(data->dynamic_uri);
@@ -1800,6 +1820,7 @@ vxml_status vxml_compile_quickjs_script_profile(
         return VXML_ALLOCATION_FAILED;
     }
     profile->options = active;
+    profile->xml = limits != NULL ? limits->xml : xml_default_limits();
     impl = (vxml_program_impl *)out->impl;
     impl->profile_kind = VXML_PROFILE_QUICKJS;
     impl->profile_data = profile;

@@ -138,9 +138,21 @@ document body bytes.
 
 ### Data
 
-CMeta DataBind may decode provider bytes into typed state. QuickJS no-DOM
-`<data>` deliberately discards response bytes. Neither path places the
-response body in generic diagnostic text.
+CMeta DataBind may decode provider bytes into typed state. The standalone
+QuickJS profile discards unnamed responses. For a named document or form
+`<data>`, the provider must first authorize script access in the context
+of the referring document, including the final origin after redirects.
+Only an explicitly granted `VXML_CMETA_DATA_XML_DOM` response is eligible.
+Never infer this permission from a successful fetch or MIME type alone.
+An ordinary `VXML_CMETA_DATA_XML` response raises `error.noauthorization`.
+The provider should return an ordinary XML lease only when retrieval itself
+is permitted. Deny disallowed requests before network access.
+
+The runtime rejects DTDs and validates UTF-8 XML using the configured
+parser limits. The Session copies lexical data before closing the lease
+and passes strings as values to a fixed QuickJS binding function. XML
+text never becomes script source. See the [binding and lifetime rules](voicexml-architecture-design.md#named-xml-data).
+Neither path places the response body in generic diagnostic text.
 
 ### Scripts
 

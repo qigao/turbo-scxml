@@ -52,7 +52,7 @@ Witness notation is `path :: "test name"`.
 | `record` and owned result lease | 2.0 | CMeta + record provider | **SUPPORTED** | `tests/voicexml/test_voicexml_cmeta_session.c :: "moves one accepted recording lease without copying payload bytes"` | `tests/voicexml/test_voicexml_cmeta_session.c :: "rejects missing record capabilities before provider prepare"` | Recording bytes remain Session-owned; provider capability is explicit |
 | `transfer` + VoiceXML 2.1 `transfer@type` | 2.0 / 2.1 | CMeta + transfer provider | **SUPPORTED** | `tests/voicexml/test_voicexml_cmeta_session.c :: "admits VoiceXML 2.1 transfer type and preserves consultation request policy"` | `tests/voicexml/test_voicexml_cmeta_session.c :: "preserves exact transfer connection and unsupported Event names"` | Blind / bridge / consultation are capability-gated |
 | CMeta external `data` + typed DataBind decode | 2.1 | CMeta + data provider + DataBind | **SUPPORTED** | `tests/voicexml/test_voicexml_cmeta_session.c :: "evaluates document data srcexpr and ordered POST namelist in source order"`; `tests/voicexml/test_voicexml_cmeta_session.c :: "loads JSON external data into the CMeta root before form execution"` | `tests/voicexml/test_voicexml_cmeta_session.c :: "rolls back staged writes when a dynamic data provider refuses without retry"` | Typed profile only; no DOM approximation |
-| QuickJS no-DOM `data` side effect | 2.1 | QuickJS + data provider | **PARTIAL** | `tests/voicexml_quickjs_test.c :: "projects dynamic data URI namelist and fetch policy into one V3 attempt"` | `tests/voicexml_quickjs_test.c :: "rejects named data before provider admission with the exact Event"` | Response bytes are deliberately discarded; named DOM/object result is unsupported |
+| QuickJS external `data` | 2.1 | QuickJS + data provider | **PARTIAL** | `tests/voicexml_quickjs_test.c :: "exposes authorized XML through read-only document and form bindings after lease close"` | `tests/voicexml_quickjs_test.c :: "rejects unauthorized or invalid named XML and closes each lease once"` | [Read-only XML binding](voicexml-architecture-design.md#named-xml-data) requires an explicit grant. Unnamed responses are discarded. |
 | external QuickJS script `src` / `srcexpr` | 2.0 / 2.1 | QuickJS + ScriptResource | **PARTIAL** | `tests/voicexml_quickjs_test.c :: "executes static and dynamic scripts transactionally and resumes after each action"` | `tests/voicexml_script_resource_test.c :: "rejects invalid external script language shapes before resource admission"` | External script profile only; no persistent browser DOM/global object model |
 | QuickJS execution budget | profile contract | QuickJS | **PARTIAL** | `tests/voicexml_quickjs_test.c :: "interrupts a timed-out external script, closes its lease, and rolls back state"`; `tests/voicexml_quickjs_test.c :: "rolls back typed state and closes the lease when external script exhausts the QuickJS heap"` | `docs/specs/quickjs-execution-quota.md` | Heap, stack, result storage and monotonic deadline are enforced; exact deterministic bytecode-instruction quota is not claimed |
 | typed CMeta urlencoded submit | 2.0 | CMeta + Session V4 + SubmitResource | **SUPPORTED** | `tests/voicexml/test_voicexml_cmeta_session.c :: "publishes ordered typed POST submit fields through V4 and stops later actions"` | `tests/voicexml/test_voicexml_cmeta_session.c :: "fails unsupported float submit value before publishing the handoff"` | Static target; bounded bool/int/string snapshot; one attempt |
@@ -60,7 +60,7 @@ Witness notation is `path :: "test name"`.
 | submit timeout / fetchaudio policy | 2.1 policy surface | Generic Session V3/V4 + DialogManager / Store | **SUPPORTED** | `tests/voicexml_dialog_manager_test.c :: "Submit projects submit timeout and brackets one attempt with Store-owned fetchaudio"` | `tests/voicexml_dialog_manager_test.c :: "Submit rejects unsupported submit timeout before fetchaudio or provider admission"` | Timeout capability and fetch-audio provider are explicit; no fallback that drops policy |
 | recorded utterance metadata / recording shadows | 2.1 | CMeta + collect provider | **SUPPORTED** | `tests/voicexml/test_voicexml_cmeta_session.c :: "owns recorded-utterance results only after committed recognition"` | `tests/voicexml/test_voicexml_cmeta_session.c :: "rejects recorded-utterance policy outside the explicit bounded contract"` | Generation-owned Session result; stale aliases lose replaced lease |
 | CHTTP document resource adapter | deployment option | VoiceXMLDocumentStore + installed CHTTP | **SUPPORTED** | `tests/voicexml_chttp_resource_test.c :: "borrows the underlying CHTTP text lease until document close"` | `tests/voicexml_chttp_resource_test.c :: "fails closed when a per-request timeout cannot be honored"` | Optional adapter only; no CHTTP dependency in VoiceXML core |
-| arbitrary VoiceXML DOM / persistent browser-style object graph | 2.0 / 2.1 | Base / CMeta / QuickJS | **UNSUPPORTED** | N/A | `tests/voicexml_quickjs_test.c :: "rejects named data before provider admission with the exact Event"` | Intentional architecture restriction; no fake DOM |
+| arbitrary VoiceXML DOM / persistent browser-style object graph | 2.0 / 2.1 | Base / CMeta / QuickJS | **UNSUPPORTED** | N/A | `tests/voicexml_quickjs_test.c :: "rejects executable-scope named data before provider admission with the exact Event"` | Only authorized external data at document and form scope has a read-only binding. |
 | unsupported elements/attributes outside the selected profile | 2.0 / 2.1 | all | **UNSUPPORTED** | N/A | `tests/voicexml/test_voicexml_program.c :: "rejects unsupported attributes on every admitted element"`; `tests/voicexml/test_voicexml_cmeta_program.c :: "explicitly rejects disabled or deferred syntax and implicit prompt text"` | Fail closed rather than approximate semantics |
 
 ## Standards review for IVR deployments
@@ -84,7 +84,7 @@ A deployment using one of the rejected constructs must stop at document admissio
 | --- | --- | --- |
 | 1.5 | `vxml` | Document and named entry are supported. Verify application-root transitions and final processing with the actual dialog manager. |
 | 2.1 | `form` | Ordered selection over admitted form items. Exercise mixed and directed paths separately. |
-| 2.2.1 | `menu` | Static choices with selected prompt audio and input timing. Menu-local event handlers remain outside the compiled child set. |
+| 2.2.1 | `menu` | Selected prompt audio, input timing and local event handlers. Test recovery before document handlers. |
 | 2.2.2–3 | `choice` | Literal event or navigation targets, generated DTMF and provider-gated speech. Dynamic targets remain unsupported. |
 | 2.2.4 | `enumerate` | Unsupported in menu prompts. |
 | 2.3.1 | `field` | Directed typed slots and external grammars. Validate the recognizer's actual slot mappings. |
@@ -101,9 +101,9 @@ A deployment using one of the rejected constructs must stop at document admissio
 | 4.1 | `prompt` | One selected eligible row per attempt. General same-count prompt queueing and implicit prompts remain gaps. |
 | 4.1.3 | `audio` | Ordered descriptors with supported fallback content. Playback, fetch and codec support depend on the provider. |
 | 4.1.4 | `value` | Dynamic value insertion in prompts is unsupported. |
-| 5.2.1 | `throw` | Bounded event transfer. Verify each required source scope and handler chain. |
+| 5.2.1 | `throw` | Bounded event transfer inside handlers. CMeta rejects a direct throw in a block. |
 | 5.2.2 | `catch` | Scoped selector with count and depth limits. Check application-specific default handlers. |
-| 5.2.3 | `error` | The shorthand is rejected by the CMeta form compiler. |
+| 5.2.3 | `error` | CMeta shorthand for the error family with the existing count and scope rules. Handler conditions remain unsupported. |
 | 5.2.3 | `help` | Scoped handler. Check the intended recognition provider emits the event. |
 | 5.2.3 | `noinput` | Owner dispatches timeout. Menu and admitted INITIAL work settle before a handled retry. |
 | 5.2.3 | `nomatch` | Owner dispatches recognition failure. Verify count escalation independently of silence. |
@@ -121,8 +121,8 @@ A deployment using one of the rejected constructs must stop at document admissio
 | 5.3.11 | `disconnect` | Terminal control routed to the telephony owner. Validate final processing on hangup. |
 | 5.3.12 | `script` | Opt-in QuickJS execution with engine and resource limits. |
 | 5.3.13 | `log` | Executable logging element is unsupported. |
-| 6.2.1 | `meta` | Document-level metadata pairs are unsupported in CMeta. |
-| 6.2.2 | `metadata` | Document-level metadata subtrees are unsupported in CMeta. |
+| 6.2.1 | `meta` | CMeta admits descriptive name/content pairs at document scope. HTTP response headers remain unsupported. |
+| 6.2.2 | `metadata` | Foreign XML metadata at document scope is descriptive only. No execution or schema interpretation. |
 | 6.3 | `property` | Individual fetch and recording policies are supported. Check every required property and precedence rule. |
 | 6.4 | `param` | Bounded subdialog binding. Object parameters have no object runtime. |
 
@@ -130,10 +130,10 @@ A deployment using one of the rejected constructs must stop at document admissio
 
 | Section | Feature | Evidence and remaining boundary |
 | --- | --- | --- |
-| 2 | Dynamic grammar source | `srcexpr` projects the URI. Test the resolver and grammar provider with production grammars. |
+| 2 | Dynamic grammar source | Fields, forms and menu choices project `srcexpr` per activation. Test the resolver and grammar provider with production grammars. |
 | 3 | Dynamic script source | The QuickJS resource path evaluates approved scripts under explicit limits. |
 | 4 | Prompt marks | The media provider supplies playback timing. Verify mark order and timing during barge-in. |
-| 5 | Data | Typed DataBind decoding and no-DOM QuickJS requests exist. Named DOM results and the complete DOM binding are unsupported. |
+| 5 | Data | Typed DataBind and bounded QuickJS XML reads at document/form scope. The complete Appendix D interface and executable-scope bindings remain gaps. |
 | 6 | Iteration | Bounded prompt snapshots. General ECMAScript array iteration in arbitrary executable content remains outside this evidence. |
 | 7 | Recorded utterance | Explicit recognition recording policy and leases. Validate actual formats, duration and cancellation. |
 | 8 | Disconnect results | Typed namelist snapshots are covered by the [terminal control contract](voicexml-terminal-control.md). |
@@ -154,8 +154,13 @@ A deployment using one of the rejected constructs must stop at document admissio
   rate, peak active dialogs, latency percentiles, resident memory, open handles
   and queue limits under sustained traffic. Check against agreed service
   objectives and confirm resources return to baseline after drain.
-  A 64-round producer race exercises cancellation only. A soak and a
-  production capacity claim require a target workload and duration.
+  The shared-program Session test starts eight owner threads with 256
+  independent samples each. It reports nearest-rank P50 and P99 from
+  `hrtime()` in nanoseconds, from initialization through prompt playback
+  admission, timeout, retry, stale rejection, terminal choice and teardown.
+  Compilation and thread startup are excluded. Playback and collection
+  use local test adapters. These measurements do not cover network latency,
+  peak concurrency, sustained traffic or a production capacity objective.
 - **MED** Reproduce with `slate build --preset full --compiler llvm-mingw --tests --build-dir out/production-review-full`
   and `slate test --preset full --compiler llvm-mingw --build-dir out/production-review-full`
   on Windows x64. Use [Native SDK CI](../../.github/workflows/native-sdk-ci.yml)

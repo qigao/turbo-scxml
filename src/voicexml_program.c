@@ -226,7 +226,7 @@ static xml_location input_location_at(
     return location;
 }
 
-static vxml_status validate_xml_characters(
+vxml_status vxml_validate_xml_characters(
     const char *input, size_t size, vxml_diagnostic *diagnostic) {
     xml_location location = {0u, 1u, 1u};
     size_t cursor = 0u;
@@ -409,7 +409,7 @@ static bool next_normalized_codepoint(
            is_xml_character(*out_codepoint);
 }
 
-static bool decode_entities(
+bool vxml_decode_entities(
     xml_string_view input, char *output, size_t capacity,
     size_t *out_size) {
     size_t cursor = 0u;
@@ -637,7 +637,7 @@ static vxml_status decode_attribute_owned(
         return VXML_INVALID_ARGUMENT;
     *out_data = NULL;
     *out_size = 0u;
-    if (!decode_entities(raw, NULL, 0u, &decoded_size) ||
+    if (!vxml_decode_entities(raw, NULL, 0u, &decoded_size) ||
         decoded_size == SIZE_MAX)
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
@@ -648,7 +648,7 @@ static vxml_status decode_attribute_owned(
             diagnostic, VXML_ALLOCATION_FAILED,
             xml_attribute_location(attribute),
             "VoiceXML attribute decoding allocation failed");
-    if (!decode_entities(
+    if (!vxml_decode_entities(
             raw, decoded, decoded_size, &decoded_size)) {
         vxml_free(decoded);
         return fail(
@@ -1140,7 +1140,7 @@ static vxml_status validate_data_attributes(
             return fail(
                 diagnostic, VXML_UNSUPPORTED_FEATURE,
                 xml_node_location(node),
-                "QuickJS no-DOM data profile does not admit inline data content");
+                "QuickJS data profile does not admit inline data content");
     return VXML_OK;
 }
 
@@ -1508,7 +1508,7 @@ static vxml_status append_id(
     size_t index;
     if (attribute.impl != NULL) {
         const xml_string_view raw = xml_attribute_value(attribute);
-        if (!decode_entities(raw, NULL, 0u, &id.size) ||
+        if (!vxml_decode_entities(raw, NULL, 0u, &id.size) ||
             !checked_add(id.size, 1u, &retained_size)) {
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
@@ -1522,7 +1522,7 @@ static vxml_status append_id(
                 xml_attribute_location(attribute),
                 "VoiceXML form id decoding allocation failed");
         }
-        if (!decode_entities(raw, id.data, id.size, &id.size)) {
+        if (!vxml_decode_entities(raw, id.data, id.size, &id.size)) {
             vxml_free(id.data);
             return fail(
                 diagnostic, VXML_INVALID_STRUCTURE,
@@ -1609,7 +1609,7 @@ static vxml_status append_goto(
             diagnostic, VXML_INVALID_STRUCTURE,
             (xml_location){0},
             "VoiceXML goto requires next");
-    if (!decode_entities(raw, NULL, 0u, &decoded_size) ||
+    if (!vxml_decode_entities(raw, NULL, 0u, &decoded_size) ||
         !checked_add(decoded_size, 1u, &allocation_size))
         return fail(
             diagnostic, VXML_INVALID_STRUCTURE,
@@ -1626,7 +1626,7 @@ static vxml_status append_goto(
             diagnostic, VXML_ALLOCATION_FAILED,
             xml_attribute_location(attribute),
             "VoiceXML goto target decoding allocation failed");
-    if (!decode_entities(
+    if (!vxml_decode_entities(
             raw, entry.target, decoded_size, &decoded_size)) {
         vxml_free(entry.target);
         return fail(
@@ -1678,7 +1678,7 @@ static vxml_status append_goto(
             xml_attribute_value(fetchaudio_attribute);
         size_t fetchaudio_size = 0u;
         size_t retained_size;
-        if (!decode_entities(
+        if (!vxml_decode_entities(
                 raw_fetchaudio, NULL, 0u, &fetchaudio_size) ||
             fetchaudio_size == 0u ||
             !checked_add(fetchaudio_size, 1u, &retained_size)) {
@@ -1707,7 +1707,7 @@ static vxml_status append_goto(
                     xml_attribute_location(fetchaudio_attribute),
                     "VoiceXML goto fetchaudio allocation failed");
             }
-            if (!decode_entities(
+            if (!vxml_decode_entities(
                     raw_fetchaudio, entry.fetchaudio,
                     fetchaudio_size, &fetchaudio_size)) {
                 vxml_free(entry.fetchaudio);
@@ -1781,7 +1781,7 @@ static vxml_status append_submit(
             diagnostic, VXML_INVALID_STRUCTURE,
             (xml_location){0},
             "VoiceXML submit requires next");
-    if (!decode_entities(raw_next, NULL, 0u, &target_size) ||
+    if (!vxml_decode_entities(raw_next, NULL, 0u, &target_size) ||
         target_size == 0u ||
         !checked_add(target_size, 1u, &retained_size))
         return fail(
@@ -1803,7 +1803,7 @@ static vxml_status append_submit(
             diagnostic, VXML_ALLOCATION_FAILED,
             xml_attribute_location(next_attribute),
             "VoiceXML submit target allocation failed");
-    if (!decode_entities(
+    if (!vxml_decode_entities(
             raw_next, entry.target, target_size, &target_size)) {
         vxml_free(entry.target);
         return fail(
@@ -1965,7 +1965,7 @@ static vxml_status append_external_script(
             diagnostic, VXML_UNSUPPORTED_FEATURE,
             xml_attribute_location(charset_attribute),
             "VoiceXML external script supports UTF-8 charset only");
-    if (!decode_entities(
+    if (!vxml_decode_entities(
             raw_reference, NULL, 0u, &reference_size) ||
         reference_size == 0u ||
         !checked_add(
@@ -2003,7 +2003,7 @@ static vxml_status append_external_script(
             xml_attribute_location(reference_attribute),
             "VoiceXML script metadata allocation failed");
     }
-    if (!decode_entities(
+    if (!vxml_decode_entities(
             raw_reference, *destination,
             reference_size, &reference_size)) {
         vxml_free(entry.charset);
@@ -2909,7 +2909,7 @@ static vxml_status validate_literal_goto_graph(
     return VXML_OK;
 }
 
-static vxml_status map_xml_status(xml_status status) {
+vxml_status vxml_map_xml_status(xml_status status) {
     switch (status) {
         case SALTS_XML_OK:
             return VXML_OK;
@@ -2990,7 +2990,7 @@ vxml_status vxml_compile_with_features(
                 (const char *)bytes, active_limits.xml.max_input_bytes),
             "XML input exceeds max_input_bytes");
     }
-    status = validate_xml_characters(
+    status = vxml_validate_xml_characters(
         (const char *)bytes, size, diagnostic);
     if (status != VXML_OK) return status;
     xml_status = xml_parse(
@@ -2998,7 +2998,7 @@ vxml_status vxml_compile_with_features(
         &xml_diagnostic);
     if (xml_status != SALTS_XML_OK) {
         return fail(
-            diagnostic, map_xml_status(xml_status), xml_diagnostic.location,
+            diagnostic, vxml_map_xml_status(xml_status), xml_diagnostic.location,
             xml_diagnostic.message);
     }
     status = measure_document(

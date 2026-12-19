@@ -68,7 +68,7 @@ typedef struct vxml_quickjs_compile_options_v1 {
     size_t max_script_source_bytes;
 
     /*
-     * Optional VoiceXML 2.1 no-DOM <data> compiler profile.
+     * Optional VoiceXML 2.1 external <data> compiler profile.
      *
      * All three bounds must be positive to enable <data>; all zero disables it.
      */
@@ -81,8 +81,8 @@ typedef struct vxml_quickjs_compile_options_v1 {
  * Runtime options for one VoiceXML QuickJS session.
  *
  * External-script execution remains an explicit handoff API. The optional
- * no-DOM <data> profile supplies only the neutral data resource provider and hard
- * request bounds; response bytes are discarded after exact settlement.
+ * <data> profile uses bounded provider requests. Only authorized XML can
+ * supply a named read-only DOM at document or form scope.
  */
 typedef struct vxml_quickjs_session_options_v1 {
     uint32_t abi_version;
@@ -96,10 +96,14 @@ typedef struct vxml_quickjs_session_options_v1 {
     const void *initial_state;
 
     /*
-     * Optional no-DOM <data> runtime provider.
+     * Optional external <data> runtime provider.
      *
      * The Session copies the provider operation table and borrows only the
-     * user pointer. Response bytes are never decoded or exposed to JavaScript.
+     * user pointer. Unnamed responses are discarded. Named data requires
+     * VXML_CMETA_DATA_XML_DOM after provider authorization. Plain XML raises
+     * error.noauthorization. The Session owns decoded nodes after lease
+     * close. max_data_bytes bounds both one response and the sum of source
+     * sizes for all live bindings. Form bindings expire on form re-entry.
      */
     const vxml_cmeta_data_resource_adapter_v1 *data_resources;
     void *data_resource_user;
@@ -143,7 +147,8 @@ vxml_quickjs_default_session_options(void);
  * Compile the explicit VoiceXML QuickJS script-target profile.
  *
  * Accepts static script@src plus VoiceXML 2.1 script@srcexpr and the bounded
- * no-DOM <data> request profile when its explicit bounds are enabled. Dynamic expressions are retained in Program-owned storage and
+ * external <data> profile when its explicit bounds are enabled. Dynamic
+ * expressions are retained in Program-owned storage and
  * validated once. Base vxml_compile() and
  * vxml_compile_external_script_profile() remain fail-closed for these
  * QuickJS-only additions.

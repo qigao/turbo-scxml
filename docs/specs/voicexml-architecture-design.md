@@ -147,17 +147,72 @@ It owns:
 - bounded heap/stack/result storage and monotonic wall-clock deadline;
 - external `script@src` / `script@srcexpr` acquisition and execution;
 - transactional import/export through the private CMeta bridge;
-- no-DOM `<data>` request side effects.
+- bounded `<data>` requests and authorized read-only XML bindings.
 
 The supported safety contract does **not** claim a deterministic QuickJS
 bytecode-instruction quota when the pinned engine ABI cannot provide one.
 
-QuickJS `<data>` deliberately discards response bytes. It does not create a
-DOM facade or persistent arbitrary JS object graph.
+QuickJS discards unnamed `<data>` responses.
 One request evaluates its URI expression and namelist in the same context.
 The next request or `script@srcexpr` activation starts a fresh context, including
-in target-only mode without a CMeta root. Only committed typed state is imported
-when a root is configured; temporary JavaScript globals are not carried forward.
+in target-only mode without a CMeta root. Each context imports committed
+typed state when configured and the visible named XML bindings. Temporary
+JavaScript globals expire with the context.
+
+### Named XML data
+
+The standalone script-target profile implements a bounded read-only subset
+of [VoiceXML 2.1 §5 and Appendix D](https://www.w3.org/TR/voicexml21/).
+For example, a document with typed integer field `value` can use
+
+```xml
+<data name="quote" src="quote.xml"/>
+<form>
+  <block><script src="read.js"/></block>
+  <block><exit/></block>
+</form>
+```
+
+For `<quote xmlns="urn:quote"><last>42</last></quote>`, the external script
+can read the first text child and assign the result to the typed field.
+
+```js
+const prices = quote.documentElement.getElementsByTagNameNS("urn:quote", "last");
+if (prices.length !== 1 || !prices.item(0).firstChild) throw new Error("missing price");
+value = Number(prices.item(0).firstChild.data);
+```
+
+The provider grants script access by setting the existing response format
+to `VXML_CMETA_DATA_XML_DOM` only after [authorization](voicexml-security-policy.md#data).
+The explicit grant preserves the distinction between fetching data and
+allowing scripts to read it. Old providers returning plain XML get
+`VXML_UNSUPPORTED_FEATURE` and `error.noauthorization` for named bindings.
+Malformed XML, unsupported formats, DTDs and excess input fail with
+`error.badfetch` and the corresponding status. The provider sees one
+request and closes each published lease once, including failed admission.
+
+The Session retains decoded nodes within the configured XML limits.
+`max_data_bytes` bounds a response and the sum of source sizes for live
+bindings. `xml.max_nodes` also bounds the total retained node and attribute
+count. Replacing a same-scope binding validates the new value before
+releasing the old one. Document data lives through form changes. Form
+data expires on fresh entry, including re-entry. Use distinct names across
+scopes, reflected fields and built-ins. A collision raises `error.semantic`.
+
+The XML parser checks the document. Its SAX interface preserves lexical
+content including whitespace, CDATA and namespace declarations. A fresh
+QuickJS context builds a frozen tree from the Session's values under heap,
+stack and deadline limits. This trades reconstruction work for isolation
+between evaluations. It supports node traversal, attribute lookup, tag
+queries with namespaces and read-only character data. Persistent node
+identity across scripts, DTD-defined IDs, construction, cloning and the
+full DOM API are outside this profile. A named executable-scope request
+still raises `error.unsupported.data.name` before provider admission because
+the profile accepts a single action in a block.
+
+Rebuild providers using the new enum value. For rollback, remove named
+bindings and their dependent expressions before restoring the previous
+SDK and provider. Never turn an access denial into an unnamed retry.
 
 ## Session execution and FIA
 
