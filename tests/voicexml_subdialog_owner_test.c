@@ -577,7 +577,7 @@ spec("VoiceXML DocumentStore subdialog owner") {
             {
                 "https://voice.example/event.vxml",
                 "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
-                "<form id='entry'><block><return event='child.fail'/></block></form></vxml>"
+                "<form id='entry'><block><return eventexpr='&quot;child.fail&quot;'/></block></form></vxml>"
             }
         };
         owner_fixture fixture;

@@ -405,6 +405,11 @@ typedef enum vxml_cmeta_event_scope_kind {
     VXML_CMETA_EVENT_BLOCK
 } vxml_cmeta_event_scope_kind;
 
+typedef struct cmeta_event_origin {
+    vxml_cmeta_event_scope_kind kind;
+    size_t owner;
+} cmeta_event_origin;
+
 typedef struct vxml_cmeta_event_handler_row {
     vxml_cmeta_event_scope_kind scope_kind;
     size_t owner;
@@ -602,6 +607,7 @@ typedef struct vxml_cmeta_program_data {
     size_t filled_transfer_target_count;
     vxml_cmeta_event_handler_row *event_handlers;
     size_t event_handler_count;
+    size_t max_dynamic_event_bytes;
     vxml_cmeta_block_row *blocks;
     size_t block_count;
     vxml_cmeta_declaration_row *declarations;
@@ -931,17 +937,16 @@ typedef struct vxml_cmeta_session_data {
     char *event_counter_names;
     size_t event_name_stride;
     size_t max_event_dispatch_depth;
-    const char *thrown_event;
-    size_t thrown_event_size;
-    bool throw_requested;
+    char *dynamic_event;
+    size_t dynamic_event_capacity;
+    vxml_cmeta_name_view thrown_event;
     bool rethrow_requested;
     bool handler_reprompt_requested;
     bool reprompt_requested;
     bool event_dispatch_active;
     /* Error provenance is control state, not part of the rolled-back value snapshot. */
     vxml_cmeta_name_view backend_failure_event;
-    vxml_cmeta_event_scope_kind backend_failure_scope;
-    size_t backend_failure_owner;
+    cmeta_event_origin pending_event_origin;
     const vxml_cmeta_prompt_media_adapter_v2 *prompt_media_adapter;
     void *prompt_media_user;
     vxml_cmeta_prompt_media_ticket_v1 prompt_media_ticket;

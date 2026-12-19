@@ -1119,21 +1119,38 @@ static vxml_status cmeta_measure_data(
     const vxml_limits *limits,
     vxml_diagnostic *diagnostic);
 
-typedef enum cmeta_executable_site {
-    CMETA_EXEC_BLOCK,
-    CMETA_EXEC_FILLED,
-    CMETA_EXEC_HANDLER
-} cmeta_executable_site;
+static vxml_status cmeta_measure_event_action(
+    xml_node node, const vxml_cmeta_compile_options_v1 *options,
+    cmeta_program_measurement *measurement, const vxml_limits *limits,
+    vxml_diagnostic *diagnostic) {
+    const xml_attribute event = cmeta_attribute(node, "event");
+    const xml_attribute expression = cmeta_attribute(node, "eventexpr");
+    if ((event.impl != NULL) == (expression.impl != NULL))
+        return cmeta_program_fail(
+            diagnostic, VXML_INVALID_STRUCTURE, xml_node_location(node),
+            "VoiceXML event action requires exactly one of event or eventexpr");
+    if (!cmeta_event_options_valid(options))
+        return cmeta_program_fail(
+            diagnostic, VXML_INVALID_CONTRACT, xml_node_location(node),
+            "VoiceXML event action requires enabled Event limits");
+    if (event.impl != NULL)
+        return cmeta_measure_event_name(event, options, measurement, limits, diagnostic);
+    if (!cmeta_measure_increment(&measurement->expression_count))
+        return cmeta_program_fail(
+            diagnostic, VXML_LIMIT_EXCEEDED, xml_attribute_location(expression),
+            "VoiceXML event expression count overflow");
+    return VXML_OK;
+}
 
 static vxml_status cmeta_measure_executable(
     xml_node node, xml_node parent, size_t child_index,
-    cmeta_executable_site site,
+    bool event_handler,
     const vxml_cmeta_compile_options_v1 *options,
     cmeta_program_measurement *measurement, const vxml_limits *limits,
     vxml_diagnostic *diagnostic);
 
 static vxml_status cmeta_measure_conditional(
-    xml_node node, cmeta_executable_site site,
+    xml_node node, bool event_handler,
     const vxml_cmeta_compile_options_v1 *options,
     cmeta_program_measurement *measurement,
     const vxml_limits *limits, vxml_diagnostic *diagnostic) {
@@ -1194,7 +1211,7 @@ static vxml_status cmeta_measure_conditional(
         }
         {
             const vxml_status status = cmeta_measure_executable(
-                child, node, index, site,
+                child, node, index, event_handler,
                 options, measurement, limits, diagnostic);
             if (status != VXML_OK) return status;
         }
@@ -1290,7 +1307,7 @@ static vxml_status cmeta_measure_script(
 
 static vxml_status cmeta_measure_executable(
     xml_node node, xml_node parent, size_t child_index,
-    cmeta_executable_site site,
+    bool event_handler,
     const vxml_cmeta_compile_options_v1 *options,
     cmeta_program_measurement *measurement, const vxml_limits *limits,
     vxml_diagnostic *diagnostic) {
@@ -1303,8 +1320,7 @@ static vxml_status cmeta_measure_executable(
             diagnostic, VXML_UNSUPPORTED_FEATURE,
             xml_node_location(node),
             "implicit VoiceXML prompt text is unsupported");
-    if ((site == CMETA_EXEC_FILLED && cmeta_node_named(node, "throw")) ||
-        (site != CMETA_EXEC_HANDLER &&
+    if ((!event_handler &&
          (cmeta_node_named(node, "rethrow") ||
           cmeta_node_named(node, "reprompt"))) ||
         (!cmeta_node_named(node, "var") &&
@@ -1562,14 +1578,10 @@ static vxml_status cmeta_measure_executable(
         static const char *const allowed[] = {"cond"};
         status = cmeta_validate_attributes(node, allowed, 1u, diagnostic);
     } else if (cmeta_node_named(node, "throw")) {
-        static const char *const allowed[] = {"event"};
-        status = cmeta_validate_attributes(node, allowed, 1u, diagnostic);
-        if (status == VXML_OK &&
-            cmeta_attribute(node, "event").impl == NULL)
-            status = cmeta_program_fail(
-                diagnostic, VXML_INVALID_STRUCTURE,
-                xml_node_location(node),
-                "VoiceXML throw requires event");
+        static const char *const allowed[] = {"event", "eventexpr"};
+        status = cmeta_validate_attributes(node, allowed, 2u, diagnostic);
+        if (status == VXML_OK)
+            status = cmeta_measure_event_action(node, options, measurement, limits, diagnostic);
     } else if (cmeta_node_named(node, "rethrow") ||
                cmeta_node_named(node, "reprompt")) {
         status = cmeta_validate_attributes(node, NULL, 0u, diagnostic);
@@ -1591,22 +1603,16 @@ static vxml_status cmeta_measure_executable(
         const xml_attribute namelist =
             cmeta_attribute(node, "namelist");
         status = cmeta_validate_attributes(node, allowed, 5u, diagnostic);
-        if (status == VXML_OK &&
-            (eventexpr.impl != NULL || message.impl != NULL ||
-             messageexpr.impl != NULL))
+        if (status == VXML_OK && (message.impl != NULL || messageexpr.impl != NULL))
             status = cmeta_program_fail(
-                diagnostic, VXML_UNSUPPORTED_FEATURE,
-                xml_node_location(node),
-                "dynamic/message VoiceXML return is not enabled in the bounded CMeta profile");
-        if (status == VXML_OK &&
-            ((event.impl != NULL) == (namelist.impl != NULL)))
+                diagnostic, VXML_UNSUPPORTED_FEATURE, xml_node_location(node),
+                "VoiceXML return messages are unsupported");
+        if (status == VXML_OK && namelist.impl == NULL)
+            status = cmeta_measure_event_action(node, options, measurement, limits, diagnostic);
+        else if (status == VXML_OK && (event.impl != NULL || eventexpr.impl != NULL))
             status = cmeta_program_fail(
-                diagnostic, VXML_INVALID_STRUCTURE,
-                xml_node_location(node),
-                "VoiceXML return requires exactly one literal event or namelist");
-        if (status == VXML_OK && event.impl != NULL)
-            status = cmeta_measure_name(
-                event, measurement, limits, diagnostic);
+                diagnostic, VXML_INVALID_STRUCTURE, xml_node_location(node),
+                "VoiceXML return namelist cannot be combined with an event");
     } else {
         status = cmeta_validate_attributes(node, NULL, 0u, diagnostic);
     }
@@ -1614,15 +1620,6 @@ static vxml_status cmeta_measure_executable(
     if (cmeta_node_named(node, "var") || cmeta_node_named(node, "assign")) {
         status = cmeta_measure_name(
             cmeta_attribute(node, "name"), measurement, limits, diagnostic);
-        if (status != VXML_OK) return status;
-    }
-    if (cmeta_node_named(node, "throw")) {
-        if (!cmeta_event_options_valid(options))
-            return cmeta_program_fail(
-                diagnostic, VXML_INVALID_CONTRACT, xml_node_location(node),
-                "VoiceXML throw requires enabled Event limits");
-        status = cmeta_measure_event_name(
-            cmeta_attribute(node, "event"), options, measurement, limits, diagnostic);
         if (status != VXML_OK) return status;
     }
     if (cmeta_node_named(node, "goto")) {
@@ -1686,7 +1683,7 @@ static vxml_status cmeta_measure_executable(
     }
     if (cmeta_node_named(node, "if"))
         return cmeta_measure_conditional(
-            node, site, options,
+            node, event_handler, options,
             measurement, limits, diagnostic);
     return VXML_OK;
 }
@@ -1774,7 +1771,7 @@ static vxml_status cmeta_measure_catch(
             xml_node_child_at(node, index);
         if (cmeta_node_ignorable(child)) continue;
         status = cmeta_measure_executable(
-            child, node, index, CMETA_EXEC_HANDLER,
+            child, node, index, true,
             options, measurement, limits, diagnostic);
         if (status != VXML_OK) return status;
     }
@@ -1880,7 +1877,7 @@ static vxml_status cmeta_measure_filled_content(
             xml_node_child_at(filled, index);
         if (cmeta_node_ignorable(child)) continue;
         status = cmeta_measure_executable(
-            child, filled, index, CMETA_EXEC_FILLED,
+            child, filled, index, false,
             options, measurement, limits, diagnostic);
         if (status != VXML_OK) return status;
     }
@@ -1926,7 +1923,7 @@ static vxml_status cmeta_measure_block(
         if (cmeta_node_ignorable(child)) continue;
         {
             const vxml_status status = cmeta_measure_executable(
-                child, block, index, CMETA_EXEC_BLOCK,
+                child, block, index, false,
                 options, measurement, limits, diagnostic);
             if (status != VXML_OK) return status;
         }
@@ -11365,42 +11362,27 @@ static vxml_status cmeta_lower_filled_actions(
     return VXML_OK;
 }
 
-static vxml_status cmeta_retain_event_attribute(
-    cmeta_program_builder *builder,
-    xml_attribute attribute,
-    const char **out_event,
-    size_t *out_size) {
-    cmeta_decoded_value decoded = {0};
-    vxml_status status;
-    if (!cmeta_event_options_valid(builder->options) ||
-        attribute.impl == NULL || out_event == NULL || out_size == NULL)
-        return cmeta_program_fail(
-            builder->diagnostic, VXML_INVALID_CONTRACT,
-            attribute.impl != NULL
-                ? xml_attribute_location(attribute)
-                : (xml_location){0},
-            "VoiceXML Event requires enabled Event limits");
-    status = cmeta_decode_temporary(
-        builder, xml_attribute_value(attribute),
-        xml_attribute_location(attribute), &decoded);
+static vxml_status cmeta_lower_event_action(
+    cmeta_program_builder *builder, xml_node node,
+    const vxml_cmeta_expr_compile_scope *scopes, size_t scope_count,
+    vxml_cmeta_action_row *action) {
+    const xml_attribute event = cmeta_attribute(node, "event");
+    if (event.impl != NULL)
+        return cmeta_retain_decoded_view(
+            builder, xml_attribute_value(event), xml_attribute_location(event),
+            &action->event_name, &action->event_name_size);
+
+    const xml_attribute expression = cmeta_attribute(node, "eventexpr");
+    const vxml_status status = cmeta_append_expression(
+        builder, expression, scopes, scope_count, false, &action->expression);
     if (status != VXML_OK) return status;
-    if (decoded.view.size == 0u ||
-        decoded.view.size > builder->options->max_event_name_bytes ||
-        !vxml_cmeta_event_token_valid(
-            decoded.view.data, decoded.view.size)) {
-        cmeta_decoded_value_destroy(&decoded);
+    if (!cmeta_expression_require_kind(
+            &builder->profile->expressions[action->expression], VXML_CMETA_VALUE_STRING))
         return cmeta_program_fail(
-            builder->diagnostic,
-            decoded.view.size > builder->options->max_event_name_bytes
-                ? VXML_LIMIT_EXCEEDED : VXML_INVALID_STRUCTURE,
-            xml_attribute_location(attribute),
-            "VoiceXML Event name is invalid");
-    }
-    cmeta_decoded_value_destroy(&decoded);
-    return cmeta_retain_decoded_view(
-        builder, xml_attribute_value(attribute),
-        xml_attribute_location(attribute),
-        out_event, out_size);
+            builder->diagnostic, VXML_SEMANTIC_ERROR, xml_attribute_location(expression),
+            "VoiceXML eventexpr must produce STRING");
+    builder->profile->max_dynamic_event_bytes = builder->options->max_event_name_bytes;
+    return VXML_OK;
 }
 
 static vxml_status cmeta_lower_simple_action(
@@ -11841,29 +11823,17 @@ static vxml_status cmeta_lower_simple_action(
             builder->impl->actions[builder->generic_action_index++].kind =
                 VXML_ACTION_EXIT;
     } else if (cmeta_node_named(node, "return")) {
-            const xml_attribute event =
-                cmeta_attribute(node, "event");
-            const xml_attribute namelist =
-                cmeta_attribute(node, "namelist");
+            const xml_attribute namelist = cmeta_attribute(node, "namelist");
             action->kind = VXML_CMETA_ACTION_RETURN;
             action->exit_kind = namelist.impl != NULL
                 ? VXML_CMETA_EXIT_NAMELIST : VXML_CMETA_EXIT_EMPTY;
-            if (event.impl != NULL) {
-                status = cmeta_retain_event_attribute(
-                    builder, event,
-                    &action->event_name, &action->event_name_size);
-                if (status != VXML_OK) return status;
-            } else if (namelist.impl != NULL) {
+            if (namelist.impl != NULL)
                 status = cmeta_lower_namelist(
                     builder, namelist, scopes, scope_count,
                     &action->first_location, &action->location_count);
-                if (status != VXML_OK) return status;
-            } else {
-                return cmeta_program_fail(
-                    builder->diagnostic, VXML_INVALID_STRUCTURE,
-                    action->location,
-                    "VoiceXML return target changed between compiler passes");
-            }
+            else
+                status = cmeta_lower_event_action(builder, node, scopes, scope_count, action);
+            if (status != VXML_OK) return status;
             if (builder->generic_action_index >= builder->impl->action_count)
                 return cmeta_program_fail(
                     builder->diagnostic, VXML_LIMIT_EXCEEDED,
@@ -11890,12 +11860,8 @@ static vxml_status cmeta_lower_simple_action(
             builder->impl->actions[builder->generic_action_index++].kind =
                 VXML_ACTION_DISCONNECT;
     } else if (cmeta_node_named(node, "throw")) {
-        const xml_attribute event =
-            cmeta_attribute(node, "event");
         action->kind = VXML_CMETA_ACTION_THROW;
-        status = cmeta_retain_event_attribute(
-            builder, event,
-            &action->event_name, &action->event_name_size);
+        status = cmeta_lower_event_action(builder, node, scopes, scope_count, action);
         if (status != VXML_OK) return status;
     } else if (cmeta_node_named(node, "rethrow")) {
         action->kind = VXML_CMETA_ACTION_RETHROW;

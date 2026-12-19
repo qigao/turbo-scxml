@@ -12605,14 +12605,18 @@ spec("VoiceXML CMeta session execution") {
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><block><disconnect/></block></form></vxml>",
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
-            "datamodel='cmeta'><form><block><disconnect namelist='value'/></block></form></vxml>"
+            "datamodel='cmeta'><form><block><disconnect namelist='value'/></block></form></vxml>",
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+            "datamodel='cmeta'><form><block><return eventexpr='&quot;child.failed&quot;'/>"
+            "</block></form></vxml>"
         };
         static const vxml_cmeta_terminal_kind expected[] = {
             VXML_CMETA_TERMINAL_EXIT,
             VXML_CMETA_TERMINAL_RETURN_EVENT,
             VXML_CMETA_TERMINAL_RETURN,
             VXML_CMETA_TERMINAL_DISCONNECT,
-            VXML_CMETA_TERMINAL_DISCONNECT
+            VXML_CMETA_TERMINAL_DISCONNECT,
+            VXML_CMETA_TERMINAL_RETURN_EVENT
         };
         const vxml_cmeta_compile_options_v1 compile = event_compile_options();
         const vxml_cmeta_session_root root = {.value = 17};

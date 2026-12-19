@@ -5,7 +5,7 @@ This slice distinguishes terminal control from terminal payload.
 ```text
 <exit expr|namelist>  -> VXML_CMETA_TERMINAL_EXIT
 <return namelist>     -> VXML_CMETA_TERMINAL_RETURN
-<return event>        -> VXML_CMETA_TERMINAL_RETURN_EVENT
+<return event|eventexpr> -> VXML_CMETA_TERMINAL_RETURN_EVENT
 <disconnect namelist?> -> VXML_CMETA_TERMINAL_DISCONNECT
 FIA exhaustion        -> VXML_CMETA_TERMINAL_NONE
 ```
@@ -19,12 +19,13 @@ DialogManager can inspect it without linking the CMeta profile.
 snapshot. Exit, return and disconnect use one transactional snapshot path;
 no provider-owned bytes survive publication.
 
-A literal return Event is copied into immutable Program storage and can be
-borrowed with `vxml_session_cmeta_terminal_event()`. The runtime does not
-dispatch it locally: #164 owns subdialog parent/child routing.
-
-The bounded CMeta profile deliberately rejects dynamic `eventexpr`,
-`messageexpr`, and message plumbing in this slice rather than coercing them.
+A literal return event lives in immutable program storage. A return such as
+`<return eventexpr="resultName"/>` evaluates a string once and pins it in the
+[session event buffer](voicexml-scoped-events.md#transfer-and-failure).
+`vxml_session_cmeta_terminal_event()` borrows either name until session
+destruction. The subdialog owner routes the event to the parent. The child
+does not dispatch it locally. Combining event and namelist attributes fails
+at compile time. The profile rejects `message` and `messageexpr`.
 `disconnect` suspends the managed dialog and publishes `dialog.disconnect`
 through the existing manager Event sink. The CCXML application owns the
 connection decision. Normal dialog termination injects exactly

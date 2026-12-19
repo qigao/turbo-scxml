@@ -1375,6 +1375,12 @@ vxml_status vxml_session_cmeta_terminal_kind(
     const vxml_session *session,
     vxml_cmeta_terminal_kind *out_kind);
 
+/**
+ * Read the literal or evaluated name from an exited RETURN_EVENT session.
+ * On VXML_OK, out_event borrows the byte span until session destruction.
+ * Other terminal kinds return VXML_INVALID_STATE and clear the view.
+ * Example: vxml_session_cmeta_terminal_event(&child, &event).
+ */
 vxml_status vxml_session_cmeta_terminal_event(
     const vxml_session *session,
     vxml_cmeta_name_view *out_event);

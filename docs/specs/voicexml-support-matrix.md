@@ -101,7 +101,7 @@ A deployment using one of the rejected constructs must stop at document admissio
 | 4.1 | `prompt` | One selected eligible row per attempt. General same-count prompt queueing and implicit prompts remain gaps. |
 | 4.1.3 | `audio` | Ordered descriptors with supported fallback content. Playback, fetch and codec support depend on the provider. |
 | 4.1.4 | `value` | Dynamic value insertion in prompts is unsupported. |
-| 5.2.1 | `throw` | Literal event transfer in blocks, handlers and their conditionals. Dynamic names, messages and filled throws remain unsupported. |
+| 5.2.1 | `throw` | Literal or expression event names in blocks, handlers, filled actions and their conditionals. Message attributes remain unsupported. |
 | 5.2.2 | `catch` | Event lists, wildcard, prefix counters and guards. Highest eligible count wins before scope and source order. |
 | 5.2.3 | `error` | Shorthand for the error family with the same count and condition rules as other handlers. |
 | 5.2.3 | `help` | Scoped handler. Check the intended recognition provider emits the event. |
@@ -117,7 +117,7 @@ A deployment using one of the rejected constructs must stop at document admissio
 | 5.3.7 | `goto` | Local or resource-backed handoff. Host resolution and navigation limits apply. |
 | 5.3.8 | `submit` | Supported field encodings and explicit recording selection. Check ambiguous POST failures without replay. |
 | 5.3.9 | `exit` | Session terminal state and bounded exit results. |
-| 5.3.10 | `return` | Data or event return through the child owner. |
+| 5.3.10 | `return` | Namelist, literal event or string `eventexpr` through the child owner. Message attributes remain unsupported. |
 | 5.3.11 | `disconnect` | Terminal control routed to the telephony owner. Validate final processing on hangup. |
 | 5.3.12 | `script` | Opt-in QuickJS execution with engine and resource limits. |
 | 5.3.13 | `log` | Executable logging element is unsupported. |

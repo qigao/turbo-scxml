@@ -435,6 +435,40 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(committed(&session)->other, 6);
         check_equal(collect.commits, (size_t)1u);
     }
+    it("pins dynamic names through matching guards and publishes a dynamic return without local dispatch") {
+        check_equal(compile(VXML_BEGIN "<form>"
+            "<block><throw eventexpr='&quot;route.&quot; + ++other'/></block>"
+            "<catch event='route' cond='&quot;overwrite scratch&quot;.toUpperCase() === &quot;x&quot;'/>"
+            "<catch event='route.6'><throw eventexpr='&quot;next.&quot; + other'/></catch>"
+            "<catch event='next.6'><return eventexpr='&quot;child.&quot; + other'/></catch>"
+            "<catch event='child'><exit expr='99'/></catch></form>" VXML_END, &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        vxml_cmeta_name_view event = {0};
+        check_equal(vxml_session_cmeta_terminal_event(&session, &event), VXML_OK);
+        check_equal(event.size, sizeof("child.6") - 1u);
+        check_equal(event.data, "child.6", event.size);
+        check_equal(committed(&session)->other, 6);
+    }
+    it("rolls back writes before handling malformed dynamic event names") {
+        check_equal(compile(VXML_BEGIN "<form><block>"
+            "<throw eventexpr='(++other, &quot;bad..name&quot;)'/></block>"
+            "<catch event='error.semantic'><exit expr='other'/></catch>"
+            "<catch><exit expr='99'/></catch></form>" VXML_END, &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(exit_value(&session).data.sint, (int64_t)5);
+    }
+    it("rejects an oversized eventexpr before committing any block writes") {
+        options.max_event_name_bytes = 6u;
+        check_equal(compile(VXML_BEGIN "<form>"
+            "<block><throw eventexpr='&quot;route.&quot; + ++other'/></block>"
+            "<catch><exit expr='99'/></catch></form>" VXML_END, &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_LIMIT_EXCEEDED);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_FAILED);
+        check_equal(committed(&session)->other, 5);
+    }
     it("converts catch conditions to boolean once per matching handler") {
         check_equal(compile(VXML_BEGIN "<form><block><throw event='notice.deep'/></block>"
             "<catch event='missing' cond='++other'><exit expr='99'/></catch>"
@@ -1312,6 +1346,44 @@ spec("Internal QuickJS and CMeta FIA composition") {
         config = compile_options();
         check_equal(vxml_compile_cmeta(source, strlen(source), NULL, &config, &program, NULL), VXML_UNSUPPORTED_FEATURE);
         check_null(program.impl);
+    }
+    it("commits a filled throw at its declaring scope and skips later filled actions") {
+        static const vxml_cmeta_name_view undefined = {"value", 5u};
+        static const char *const documents[] = {
+            VXML_BEGIN "<form><field name='value'><grammar type='application/srgs+xml' src='digits'/>"
+            "<filled><if cond='value === 7'><throw eventexpr='&quot;ok.&quot; + ++other'/></if>"
+            "<exit expr='91'/></filled><catch event='ok.6'><script>other += value;</script></catch>"
+            "</field><block><exit expr='other'/></block>"
+            "<filled><exit expr='92'/></filled><catch event='ok'><exit expr='93'/></catch></form>" VXML_END,
+            VXML_BEGIN "<form><field name='value'><grammar type='application/srgs+xml' src='digits'/>"
+            "<filled><script>other += 1;</script></filled>"
+            "<catch event='ok'><exit expr='94'/></catch></field>"
+            "<filled><throw event='ok'/></filled><filled><exit expr='95'/></filled>"
+            "<catch event='ok'><exit expr='value + other'/></catch></form>" VXML_END};
+        options.initially_undefined = &undefined;
+        options.initially_undefined_count = 1u;
+        options.collect = &collect_adapter;
+        options.collect_user = &collect;
+        for (size_t i = 0u; i < sizeof(documents) / sizeof(documents[0]); ++i) {
+            check_equal(compile(documents[i], &program), VXML_OK);
+            check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+            check_equal(vxml_session_start(&session), VXML_OK);
+            bool progressed = false;
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            const int recognized = 7;
+            const vxml_cmeta_collect_result_slot_v1 slot = {{"value", 5u}, &cmeta_data_int, &recognized};
+            const vxml_cmeta_collect_completion_v3 result = {
+                .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(result),
+                .generation = collect.generation, .slots = &slot, .slot_count = 1u};
+            check_equal(vxml_session_cmeta_collect_try_complete(&session, &result),
+                        VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            check_true(progressed);
+            check_equal(exit_value(&session).data.sint, (int64_t)13);
+            check_equal(committed(&session)->value, 7);
+            vxml_session_destroy(&session);
+            vxml_program_destroy(&program);
+        }
     }
     it("evaluates filled against an asynchronously recognized value in the same FIA") {
         collect_probe probe = {0};
@@ -2249,28 +2321,45 @@ spec("External scripts inside the QuickJS FIA transaction") {
         vxml_cmeta_compile_options_v1 config = compile_options();
         config.max_initials = 1u;
         const vxml_quickjs_fia_limits limits = engine_limits();
-        const char *source = VXML_BEGIN "<form>"
-            "<grammar type='application/srgs+xml' src='form'/>"
-            "<initial><catch event='error.badfetch'><exit expr='99'/></catch></initial>"
-            "<field name='value'><grammar type='application/srgs+xml' src='digits'/>"
-            "<filled><script src='missing.js'/></filled>"
-            "<catch event='error.badfetch'><exit expr='other'/></catch></field>"
-            "<catch event='error.badfetch'><exit expr='98'/></catch></form>" VXML_END;
-        check_equal(vxml_compile_cmeta_backend(source, strlen(source), NULL, &config,
-            &vxml_quickjs_fia_backend, &limits, &program, NULL), VXML_OK);
-        check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_OK);
-        bind_script_document(&session, &store, "https://voice.example/app/current.vxml");
-        check_equal(vxml_session_start(&session), VXML_OK);
-        bool progressed = false;
-        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
-        const int recognized = 41;
-        const vxml_cmeta_collect_result_slot_v1 slot = {{"value", 5u}, &cmeta_data_int, &recognized};
-        const vxml_cmeta_collect_completion_v3 completion = {
-            .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
-            .generation = collect.generation, .slots = &slot, .slot_count = 1u};
-        check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
-        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
-        check_equal(exit_value(&session).data.sint, (int64_t)5);
+        static const struct { const char *source; int64_t expected; size_t opens; } cases[] = {
+            {VXML_BEGIN "<form>"
+                "<grammar type='application/srgs+xml' src='form'/>"
+                "<initial><catch event='accepted'><exit expr='99'/></catch></initial>"
+                "<field name='value'><grammar type='application/srgs+xml' src='digits'/>"
+                "<filled><throw event='accepted'/></filled>"
+                "<catch event='accepted'><exit expr='value'/></catch></field>"
+                "<filled><exit expr='97'/></filled>"
+                "<catch event='accepted'><exit expr='98'/></catch></form>" VXML_END, 41, 0u},
+            {VXML_BEGIN "<form>"
+                "<grammar type='application/srgs+xml' src='form'/>"
+                "<initial><catch event='error.badfetch'><exit expr='99'/></catch></initial>"
+                "<field name='value'><grammar type='application/srgs+xml' src='digits'/>"
+                "<filled><script src='missing.js'/></filled>"
+                "<catch event='error.badfetch'><exit expr='other'/></catch></field>"
+                "<catch event='error.badfetch'><exit expr='98'/></catch></form>" VXML_END, 5, 1u}};
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            const char *source = cases[i].source;
+            const size_t prior_opens = script.opens;
+            collect = (collect_probe){0};
+            check_equal(vxml_compile_cmeta_backend(source, strlen(source), NULL, &config,
+                &vxml_quickjs_fia_backend, &limits, &program, NULL), VXML_OK);
+            check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_OK);
+            bind_script_document(&session, &store, "https://voice.example/app/current.vxml");
+            check_equal(vxml_session_start(&session), VXML_OK);
+            bool progressed = false;
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            const int recognized = 41;
+            const vxml_cmeta_collect_result_slot_v1 slot = {{"value", 5u}, &cmeta_data_int, &recognized};
+            const vxml_cmeta_collect_completion_v3 completion = {
+                .abi_version = VXML_CMETA_COLLECT_COMPLETION_ABI_V3, .struct_size = sizeof(completion),
+                .generation = collect.generation, .slots = &slot, .slot_count = 1u};
+            check_equal(vxml_session_cmeta_collect_try_complete(&session, &completion), VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            check_equal(exit_value(&session).data.sint, cases[i].expected);
+            check_equal(script.opens - prior_opens, cases[i].opens);
+            vxml_session_destroy(&session);
+            vxml_program_destroy(&program);
+        }
     }
     it("shares the dispatch budget across resource failure rethrow and another failing catch") {
         script.status = VXML_SCRIPT_RESOURCE_PROVIDER_ERROR;
@@ -2323,7 +2412,8 @@ spec("External scripts inside the QuickJS FIA transaction") {
         config.max_record_final_silence_us = 2000000u;
         const vxml_quickjs_fia_limits limits = engine_limits();
         const char *source = VXML_BEGIN "<form><record name='voice' type='audio/wav'>"
-            "<filled><script src='step.js'/><exit expr='other'/></filled>"
+            "<filled><script src='step.js'/><throw event='record.done'/></filled>"
+            "<catch event='record.done'><exit expr='other'/></catch>"
             "<catch event='error.badfetch'><script>other += 1;</script></catch>"
             "</record><catch event='error.badfetch'><exit expr='99'/></catch></form>" VXML_END;
         check_equal(vxml_compile_cmeta_backend(source, strlen(source), NULL, &config,
@@ -2368,29 +2458,41 @@ spec("External scripts inside the QuickJS FIA transaction") {
         config.max_transfer_connect_timeout_us = 5000000u;
         config.max_transfer_duration_us = 10000000u;
         const vxml_quickjs_fia_limits limits = engine_limits();
-        const char *source = VXML_BEGIN "<form><transfer name='call' dest='tel:+15551212' bridge='true'>"
-            "<filled><script>other = 99;</script><script src='missing.js'/></filled>"
-            "<catch event='error.badfetch'><exit expr='other'/></catch>"
-            "</transfer><catch event='error.badfetch'><exit expr='98'/></catch></form>" VXML_END;
-        check_equal(vxml_compile_cmeta_backend(source, strlen(source), NULL, &config,
-            &vxml_quickjs_fia_backend, &limits, &program, NULL), VXML_OK);
-        check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_OK);
-        bind_script_document(&session, &store, "https://voice.example/app/current.vxml");
-        check_equal(vxml_session_start(&session), VXML_OK);
-        bool progressed = false;
-        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
-        const vxml_cmeta_transfer_completion_v1 result = {
-            .abi_version = VXML_CMETA_TRANSFER_COMPLETION_ABI_V1, .struct_size = sizeof(result),
-            .generation = collect.generation, .kind = VXML_CMETA_TRANSFER_COMPLETION_RESULT,
-            .result = VXML_CMETA_TRANSFER_RESULT_BUSY};
-        check_equal(vxml_session_cmeta_transfer_try_complete(&session, &result), VXML_CMETA_TRANSFER_INGRESS_ACCEPTED);
-        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
-        check_equal(exit_value(&session).data.sint, (int64_t)5);
-        check_equal(collect.quiesces, (size_t)1u);
-        check_equal(collect.cancels, (size_t)0u);
-        check_equal(script.opens, (size_t)1u);
+        static const struct { const char *source; int64_t expected; size_t opens; } cases[] = {
+            {VXML_BEGIN "<form><transfer name='call' dest='tel:+15551212' bridge='true'>"
+                "<filled><script>other += 2;</script><throw event='done'/></filled>"
+                "<catch event='done'><exit expr='other'/></catch>"
+                "</transfer><catch event='done'><exit expr='98'/></catch></form>" VXML_END, 7, 0u},
+            {VXML_BEGIN "<form><transfer name='call' dest='tel:+15551212' bridge='true'>"
+                "<filled><script>other = 99;</script><script src='missing.js'/></filled>"
+                "<catch event='error.badfetch'><exit expr='other'/></catch>"
+                "</transfer><catch event='error.badfetch'><exit expr='98'/></catch></form>" VXML_END, 5, 1u}};
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            const char *source = cases[i].source;
+            const size_t prior_opens = script.opens;
+            collect = (collect_probe){0};
+            check_equal(vxml_compile_cmeta_backend(source, strlen(source), NULL, &config,
+                &vxml_quickjs_fia_backend, &limits, &program, NULL), VXML_OK);
+            check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_OK);
+            bind_script_document(&session, &store, "https://voice.example/app/current.vxml");
+            check_equal(vxml_session_start(&session), VXML_OK);
+            bool progressed = false;
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            const vxml_cmeta_transfer_completion_v1 result = {
+                .abi_version = VXML_CMETA_TRANSFER_COMPLETION_ABI_V1, .struct_size = sizeof(result),
+                .generation = collect.generation, .kind = VXML_CMETA_TRANSFER_COMPLETION_RESULT,
+                .result = VXML_CMETA_TRANSFER_RESULT_BUSY};
+            check_equal(vxml_session_cmeta_transfer_try_complete(&session, &result), VXML_CMETA_TRANSFER_INGRESS_ACCEPTED);
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            check_equal(exit_value(&session).data.sint, cases[i].expected);
+            check_equal(script.opens - prior_opens, cases[i].opens);
+            check_equal(collect.quiesces, (size_t)1u);
+            check_equal(collect.cancels, (size_t)0u);
+            vxml_session_destroy(&session);
+            vxml_program_destroy(&program);
+        }
     }
-    it("restores subdialog RETURN_DATA before dispatching its local filled script failure") {
+    it("preserves subdialog data on filled throw and rolls it back on script failure") {
         script.status = VXML_SCRIPT_RESOURCE_PROVIDER_ERROR;
         const fia_child_root initial = {{0}, 5};
         static const vxml_cmeta_name_view undefined[] = {{"child", 5u}};
@@ -2407,31 +2509,43 @@ spec("External scripts inside the QuickJS FIA transaction") {
         config.max_subdialogs = 2u;
         config.max_subdialog_uri_bytes = 128u;
         const vxml_quickjs_fia_limits limits = engine_limits();
-        const char *source = VXML_BEGIN "<form><subdialog name='child' src='child.vxml'>"
-            "<filled><script>if (dialog.child !== application.child) throw new Error();"
-            "other = dialog.child.value;</script><script src='missing.js'/></filled>"
-            "<catch event='error.badfetch'><script>other += dialog.child === undefined ? 1 : 90;</script>"
-            "<exit expr='other'/></catch></subdialog>"
-            "<catch event='error.badfetch'><exit expr='99'/></catch></form>" VXML_END;
-        check_equal(vxml_compile_cmeta_backend(source, strlen(source), NULL, &config,
-            &vxml_quickjs_fia_backend, &limits, &program, NULL), VXML_OK);
-        check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_OK);
-        bind_script_document(&session, &store, "https://voice.example/app/current.vxml");
-        check_equal(vxml_session_start(&session), VXML_OK);
-        bool progressed = false;
-        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
-        const vxml_cmeta_subdialog_result_entry_v1 entry = {
-            .name = {"value", 5u}, .value = {.kind = VXML_CMETA_VALUE_SINT, .data.sint = 41}};
-        const vxml_cmeta_subdialog_completion_v1 result = {
-            .abi_version = VXML_CMETA_SUBDIALOG_COMPLETION_ABI_V1, .struct_size = sizeof(result),
-            .generation = collect.generation, .kind = VXML_CMETA_SUBDIALOG_RETURN_DATA,
-            .entries = &entry, .entry_count = 1u};
-        check_equal(vxml_session_cmeta_subdialog_try_complete(&session, &result), VXML_CMETA_SUBDIALOG_INGRESS_ACCEPTED);
-        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
-        check_true(progressed);
-        check_equal(exit_value(&session).data.sint, (int64_t)6);
-        check_equal(script.opens, (size_t)1u);
-        check_equal(collect.cancels, (size_t)0u);
+        static const struct { const char *source; int64_t expected; size_t opens; } cases[] = {
+            {VXML_BEGIN "<form><subdialog name='child' src='child.vxml'>"
+                "<filled><throw event='done'/></filled>"
+                "<catch event='done'><exit expr='dialog.child.value'/></catch></subdialog>"
+                "<catch event='done'><exit expr='99'/></catch></form>" VXML_END, 41, 0u},
+            {VXML_BEGIN "<form><subdialog name='child' src='child.vxml'>"
+                "<filled><script>if (dialog.child !== application.child) throw new Error();"
+                "other = dialog.child.value;</script><script src='missing.js'/></filled>"
+                "<catch event='error.badfetch'><script>other += dialog.child === undefined ? 1 : 90;</script>"
+                "<exit expr='other'/></catch></subdialog>"
+                "<catch event='error.badfetch'><exit expr='99'/></catch></form>" VXML_END, 6, 1u}};
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            const char *source = cases[i].source;
+            const size_t prior_opens = script.opens;
+            collect = (collect_probe){0};
+            check_equal(vxml_compile_cmeta_backend(source, strlen(source), NULL, &config,
+                &vxml_quickjs_fia_backend, &limits, &program, NULL), VXML_OK);
+            check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_OK);
+            bind_script_document(&session, &store, "https://voice.example/app/current.vxml");
+            check_equal(vxml_session_start(&session), VXML_OK);
+            bool progressed = false;
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            const vxml_cmeta_subdialog_result_entry_v1 entry = {
+                .name = {"value", 5u}, .value = {.kind = VXML_CMETA_VALUE_SINT, .data.sint = 41}};
+            const vxml_cmeta_subdialog_completion_v1 result = {
+                .abi_version = VXML_CMETA_SUBDIALOG_COMPLETION_ABI_V1, .struct_size = sizeof(result),
+                .generation = collect.generation, .kind = VXML_CMETA_SUBDIALOG_RETURN_DATA,
+                .entries = &entry, .entry_count = 1u};
+            check_equal(vxml_session_cmeta_subdialog_try_complete(&session, &result), VXML_CMETA_SUBDIALOG_INGRESS_ACCEPTED);
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            check_true(progressed);
+            check_equal(exit_value(&session).data.sint, cases[i].expected);
+            check_equal(script.opens - prior_opens, cases[i].opens);
+            check_equal(collect.cancels, (size_t)0u);
+            vxml_session_destroy(&session);
+            vxml_program_destroy(&program);
+        }
     }
     it("keeps an unadmitted runtime Event terminal with the original failure status") {
         script.status = VXML_SCRIPT_RESOURCE_ALLOCATION_FAILED;

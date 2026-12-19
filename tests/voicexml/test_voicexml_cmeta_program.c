@@ -2521,7 +2521,16 @@ spec("VoiceXML CMeta program compiler") {
              "</block></form></vxml>", VXML_INVALID_STRUCTURE},
             {"<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
              "datamodel='cmeta'><form><block><return eventexpr='x'/>"
-             "</block></form></vxml>", VXML_UNSUPPORTED_FEATURE},
+             "</block></form></vxml>", VXML_SEMANTIC_ERROR},
+            {"<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+             "datamodel='cmeta'><form><block><return eventexpr='1' namelist='value'/>"
+             "</block></form></vxml>", VXML_INVALID_STRUCTURE},
+            {"<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+             "datamodel='cmeta'><form><block><throw eventexpr='1'/>"
+             "</block></form></vxml>", VXML_SEMANTIC_ERROR},
+            {"<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
+             "datamodel='cmeta'><form><block><throw event='a' eventexpr='1'/>"
+             "</block></form></vxml>", VXML_INVALID_STRUCTURE},
             {"<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
              "datamodel='cmeta'><form><block><return event='x' message='m'/>"
              "</block></form></vxml>", VXML_UNSUPPORTED_FEATURE},

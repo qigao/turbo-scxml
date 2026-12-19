@@ -1542,6 +1542,7 @@ static void session_data_destroy(
     vxml_free(session->record_results);
     vxml_free(session->field_shadow_reset_pending);
     vxml_free(session->event_counter_names);
+    vxml_free(session->dynamic_event);
     vxml_free(session->event_counters);
     vxml_free(session->field_mark_shadow_name_storage);
     vxml_free(session->field_mark_shadows);
@@ -1789,11 +1790,6 @@ static void transaction_commit(
         session->submit_requested = true;
     }
 }
-
-typedef struct cmeta_event_origin {
-    vxml_cmeta_event_scope_kind kind;
-    size_t owner;
-} cmeta_event_origin;
 
 static vxml_status dispatch_runtime_event(
     vxml_session_impl *impl, vxml_cmeta_name_view event,
@@ -2742,9 +2738,9 @@ static vxml_status initialize_initializers(
             return VXML_INVALID_STRUCTURE;
         }
         if (status != VXML_OK) {
-            session->backend_failure_scope = scope_count == 1u
-                ? VXML_CMETA_EVENT_DOCUMENT : VXML_CMETA_EVENT_FORM;
-            session->backend_failure_owner = scope_count == 1u ? 0u : session->active_form;
+            session->pending_event_origin = scope_count == 1u
+                ? (cmeta_event_origin){VXML_CMETA_EVENT_DOCUMENT, 0u}
+                : (cmeta_event_origin){VXML_CMETA_EVENT_FORM, session->active_form};
             return status;
         }
     }
@@ -3340,6 +3336,34 @@ static vxml_status execute_assign(
         session, program, &program->locations[action->target], &value);
 }
 
+/* A subsequent guard can reuse expression scratch, and commit can release
+ * staged bindings. Pin the name before either boundary. Only a new event
+ * transfer can replace it. A terminal return keeps it until destruction. */
+static vxml_status resolve_action_event(
+    vxml_cmeta_session_data *session, const vxml_cmeta_program_data *program,
+    const size_t *scopes, size_t scope_count, const vxml_cmeta_action_row *action,
+    vxml_cmeta_name_view *event) {
+    if (action->expression == VXML_CMETA_NO_INDEX) {
+        *event = (vxml_cmeta_name_view){action->event_name, action->event_name_size};
+        return VXML_OK;
+    }
+    vxml_cmeta_value_view value;
+    const vxml_status status = evaluate_expression(
+        session, program, true, action->expression, scopes, scope_count, &value);
+    if (status != VXML_OK) return status;
+    if (value.kind != VXML_CMETA_VALUE_STRING ||
+        !vxml_cmeta_event_token_valid(value.data.string.data, value.data.string.size)) {
+        session->backend_failure_event = (vxml_cmeta_name_view){
+            "error.semantic", sizeof("error.semantic") - 1u};
+        return VXML_SEMANTIC_ERROR;
+    }
+    if (value.data.string.size > session->dynamic_event_capacity)
+        return VXML_LIMIT_EXCEEDED;
+    memcpy(session->dynamic_event, value.data.string.data, value.data.string.size);
+    *event = (vxml_cmeta_name_view){session->dynamic_event, value.data.string.size};
+    return VXML_OK;
+}
+
 /* Exit, return and disconnect share one transactional value snapshot. */
 static vxml_status execute_terminal(
     vxml_cmeta_session_data *session,
@@ -3347,19 +3371,20 @@ static vxml_status execute_terminal(
     const size_t *scopes, size_t scope_count,
     const vxml_cmeta_action_row *action) {
     vxml_cmeta_terminal_kind kind;
+    vxml_cmeta_name_view event = {0};
     switch (action->kind) {
     case VXML_CMETA_ACTION_EXIT:
         kind = VXML_CMETA_TERMINAL_EXIT;
         break;
     case VXML_CMETA_ACTION_RETURN:
-        kind = action->event_name != NULL
-            ? VXML_CMETA_TERMINAL_RETURN_EVENT : VXML_CMETA_TERMINAL_RETURN;
-        if (kind == VXML_CMETA_TERMINAL_RETURN_EVENT
-                ? action->event_name_size == 0u ||
-                  action->exit_kind != VXML_CMETA_EXIT_EMPTY
-                : action->event_name_size != 0u ||
-                  action->exit_kind != VXML_CMETA_EXIT_NAMELIST)
-            return VXML_INVALID_STRUCTURE;
+        if (action->exit_kind == VXML_CMETA_EXIT_NAMELIST) {
+            kind = VXML_CMETA_TERMINAL_RETURN;
+        } else {
+            const vxml_status status = resolve_action_event(
+                session, program, scopes, scope_count, action, &event);
+            if (status != VXML_OK) return status;
+            kind = VXML_CMETA_TERMINAL_RETURN_EVENT;
+        }
         break;
     case VXML_CMETA_ACTION_DISCONNECT:
         kind = VXML_CMETA_TERMINAL_DISCONNECT;
@@ -3399,32 +3424,15 @@ static vxml_status execute_terminal(
     }
     session->pending_exit.kind = action->exit_kind;
     session->pending_terminal_kind = kind;
-    session->pending_terminal_event = kind == VXML_CMETA_TERMINAL_RETURN_EVENT
-        ? action->event_name : NULL;
-    session->pending_terminal_event_size = kind == VXML_CMETA_TERMINAL_RETURN_EVENT
-        ? action->event_name_size : 0u;
+    session->pending_terminal_event = event.data;
+    session->pending_terminal_event_size = event.size;
     session->exit_requested = true;
     return VXML_OK;
 }
 
-static vxml_status execute_throw(
-    vxml_cmeta_session_data *session,
-    const vxml_cmeta_action_row *action) {
-    if (session == NULL || action == NULL ||
-        action->event_name == NULL ||
-        action->event_name_size == 0u)
-        return VXML_INVALID_STRUCTURE;
-    session->thrown_event = action->event_name;
-    session->thrown_event_size = action->event_name_size;
-    session->throw_requested = true;
-    return VXML_OK;
-}
-
 static vxml_cmeta_name_view take_thrown_event(vxml_cmeta_session_data *profile) {
-    const vxml_cmeta_name_view event = {profile->thrown_event, profile->thrown_event_size};
-    profile->throw_requested = false;
-    profile->thrown_event = NULL;
-    profile->thrown_event_size = 0u;
+    const vxml_cmeta_name_view event = profile->thrown_event;
+    profile->thrown_event = (vxml_cmeta_name_view){0};
     return event;
 }
 
@@ -4059,12 +4067,9 @@ static vxml_status execute_action_range(
             case VXML_CMETA_ACTION_RETURN:
             case VXML_CMETA_ACTION_DISCONNECT:
                 return execute_terminal(session, program, scopes, scope_count, action);
-            case VXML_CMETA_ACTION_THROW: {
-                const vxml_status status =
-                    execute_throw(session, action);
-                if (status != VXML_OK) return status;
-                return VXML_OK;
-            }
+            case VXML_CMETA_ACTION_THROW:
+                return resolve_action_event(
+                    session, program, scopes, scope_count, action, &session->thrown_event);
             case VXML_CMETA_ACTION_RETHROW: {
                 const vxml_status status =
                     execute_rethrow(session);
@@ -5076,6 +5081,18 @@ vxml_status vxml_cmeta_session_init_profile(
             goto failure;
         }
     }
+    if (program->max_dynamic_event_bytes != 0u) {
+        size_t capacity = program->max_dynamic_event_bytes;
+        if (options->max_event_name_bytes != 0u && options->max_event_name_bytes < capacity)
+            capacity = options->max_event_name_bytes;
+        if (program->max_string_bytes < capacity) capacity = program->max_string_bytes;
+        profile->dynamic_event = vxml_malloc(capacity);
+        if (profile->dynamic_event == NULL) {
+            status = VXML_ALLOCATION_FAILED;
+            goto failure;
+        }
+        profile->dynamic_event_capacity = capacity;
+    }
     if (program->event_handler_count != 0u) {
         size_t name_bytes;
         size_t index;
@@ -5903,8 +5920,7 @@ static vxml_status continue_form_selection(
         if (status != VXML_OK) {
             if (!writable) return session_fail(session, status);
             transaction_reset(profile, program);
-            profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
-            profile->backend_failure_owner = form_index;
+            profile->pending_event_origin = (cmeta_event_origin){VXML_CMETA_EVENT_FORM, form_index};
             status = recover_backend_failure(session, status);
             if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
                 return status;
@@ -5950,8 +5966,8 @@ static vxml_status continue_form_selection(
                         &profile->committed_scopes[form->scope].view,
                         selected->form_item_slot, &completed))
                     return session_fail(session, VXML_ALLOCATION_FAILED);
-                profile->backend_failure_scope = VXML_CMETA_EVENT_BLOCK;
-                profile->backend_failure_owner = profile->active_block;
+                profile->pending_event_origin = (cmeta_event_origin){
+                    VXML_CMETA_EVENT_BLOCK, profile->active_block};
             }
             status = recover_backend_failure(session, status);
             if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
@@ -5959,7 +5975,7 @@ static vxml_status continue_form_selection(
             continue;
         }
         transaction_commit(profile, program);
-        if (profile->throw_requested) {
+        if (profile->thrown_event.data != NULL) {
             exit_snapshot_destroy(&profile->pending_exit);
             status = dispatch_runtime_event(session, take_thrown_event(profile),
                 (cmeta_event_origin){VXML_CMETA_EVENT_BLOCK, profile->active_block},
@@ -9505,6 +9521,26 @@ static vxml_status filled_should_run(
         mailbox->root_fields, mailbox->slot_count, out);
 }
 
+/* INITIAL may supply several fields. The owning field comes from the
+ * filled row, not necessarily the item that admitted the recognition. */
+static cmeta_event_origin filled_event_origin(
+    const vxml_cmeta_session_data *profile, const vxml_cmeta_filled_row *filled) {
+    if (filled->mode != VXML_CMETA_FILLED_FIELD)
+        return (cmeta_event_origin){VXML_CMETA_EVENT_FORM, filled->form};
+    if (filled->field != VXML_CMETA_NO_INDEX)
+        return (cmeta_event_origin){VXML_CMETA_EVENT_FIELD, filled->field};
+    if (profile->active_record != VXML_CMETA_NO_INDEX)
+        return (cmeta_event_origin){VXML_CMETA_EVENT_RECORD, profile->active_record};
+    if (profile->active_transfer != VXML_CMETA_NO_INDEX)
+        return (cmeta_event_origin){VXML_CMETA_EVENT_TRANSFER, profile->active_transfer};
+    return (cmeta_event_origin){VXML_CMETA_EVENT_SUBDIALOG, profile->active_subdialog};
+}
+
+static bool filled_control_pending(const vxml_cmeta_session_data *profile) {
+    return profile->exit_requested || profile->submit_requested ||
+        profile->pending_navigation_uri != NULL || profile->thrown_event.data != NULL;
+}
+
 static vxml_status execute_filled_handler(
     vxml_cmeta_session_data *profile,
     const vxml_cmeta_program_data *program,
@@ -9527,30 +9563,11 @@ static vxml_status execute_filled_handler(
     status = execute_action_range(
         profile, program, form, form->scope,
         scopes, 2u, filled->first_action, filled->action_end);
-    if (status != VXML_OK) {
-        profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
-        profile->backend_failure_owner = profile->active_form;
-        if (filled->mode == VXML_CMETA_FILLED_FIELD) {
-            if (filled->field != VXML_CMETA_NO_INDEX) {
-                profile->backend_failure_scope = VXML_CMETA_EVENT_FIELD;
-                profile->backend_failure_owner = filled->field;
-            } else if (profile->active_record != VXML_CMETA_NO_INDEX) {
-                profile->backend_failure_scope = VXML_CMETA_EVENT_RECORD;
-                profile->backend_failure_owner = profile->active_record;
-            } else if (profile->active_transfer != VXML_CMETA_NO_INDEX) {
-                profile->backend_failure_scope = VXML_CMETA_EVENT_TRANSFER;
-                profile->backend_failure_owner = profile->active_transfer;
-            } else if (profile->active_subdialog != VXML_CMETA_NO_INDEX) {
-                profile->backend_failure_scope = VXML_CMETA_EVENT_SUBDIALOG;
-                profile->backend_failure_owner = profile->active_subdialog;
-            }
-        }
+    if (status != VXML_OK || profile->thrown_event.data != NULL)
+        profile->pending_event_origin = filled_event_origin(profile, filled);
+    if (status != VXML_OK || !profile->exit_requested)
         exit_snapshot_destroy(&profile->pending_exit);
-        return status;
-    }
-    if (!profile->exit_requested)
-        exit_snapshot_destroy(&profile->pending_exit);
-    return VXML_OK;
+    return status;
 }
 
 static vxml_status execute_filled_process(
@@ -9580,8 +9597,7 @@ static vxml_status execute_filled_process(
             status = execute_filled_handler(
                 profile, program, form,
                 &program->filled[selected->filled]);
-            if (status != VXML_OK || profile->exit_requested ||
-                profile->pending_navigation_uri != NULL)
+            if (status != VXML_OK || filled_control_pending(profile))
                 return status;
         }
     }
@@ -9604,8 +9620,7 @@ static vxml_status execute_filled_process(
         if (!run) continue;
         status = execute_filled_handler(
             profile, program, form, filled);
-        if (status != VXML_OK || profile->exit_requested ||
-            profile->pending_navigation_uri != NULL)
+        if (status != VXML_OK || filled_control_pending(profile))
             return status;
     }
     return VXML_OK;
@@ -9665,8 +9680,7 @@ static vxml_status execute_transfer_filled_process(
             return VXML_INVALID_STRUCTURE;
         status = execute_filled_handler(
             profile, program, form, filled);
-        if (status != VXML_OK || profile->exit_requested ||
-            profile->pending_navigation_uri != NULL)
+        if (status != VXML_OK || filled_control_pending(profile))
             return status;
     }
 
@@ -9689,8 +9703,7 @@ static vxml_status execute_transfer_filled_process(
         if (!run) continue;
         status = execute_filled_handler(
             profile, program, form, filled);
-        if (status != VXML_OK || profile->exit_requested ||
-            profile->pending_navigation_uri != NULL)
+        if (status != VXML_OK || filled_control_pending(profile))
             return status;
     }
     return VXML_OK;
@@ -9728,8 +9741,7 @@ static vxml_status execute_subdialog_filled_process(
             return VXML_INVALID_STRUCTURE;
         status = execute_filled_handler(
             profile, program, form, filled);
-        if (status != VXML_OK || profile->exit_requested ||
-            profile->pending_navigation_uri != NULL)
+        if (status != VXML_OK || filled_control_pending(profile))
             return status;
     }
 
@@ -9752,8 +9764,7 @@ static vxml_status execute_subdialog_filled_process(
         if (!run) continue;
         status = execute_filled_handler(
             profile, program, form, filled);
-        if (status != VXML_OK || profile->exit_requested ||
-            profile->pending_navigation_uri != NULL)
+        if (status != VXML_OK || filled_control_pending(profile))
             return status;
     }
     return VXML_OK;
@@ -9889,8 +9900,7 @@ static vxml_status execute_initial_filled_process(
         status = execute_filled_handler(
             profile, program, form,
             &program->filled[field->filled]);
-        if (status != VXML_OK || profile->exit_requested ||
-            profile->pending_navigation_uri != NULL)
+        if (status != VXML_OK || filled_control_pending(profile))
             return status;
     }
 
@@ -9912,8 +9922,7 @@ static vxml_status execute_initial_filled_process(
         if (!run) continue;
         status = execute_filled_handler(
             profile, program, form, filled);
-        if (status != VXML_OK || profile->exit_requested ||
-            profile->pending_navigation_uri != NULL)
+        if (status != VXML_OK || filled_control_pending(profile))
             return status;
     }
     return VXML_OK;
@@ -9921,6 +9930,27 @@ static vxml_status execute_initial_filled_process(
 
 static vxml_status dispatch_and_rearm_collect(
     vxml_session *session, const char *name, size_t size);
+
+/* Each provider has committed its result and settled its mailbox before
+ * control transfers. A catch can now inspect or clear the committed item. */
+static vxml_status finish_filled_process(
+    vxml_session_impl *impl, const vxml_cmeta_program_data *program,
+    vxml_cmeta_session_data *profile, const vxml_cmeta_form_row *form) {
+    if (profile->thrown_event.data != NULL) {
+        const vxml_status status = dispatch_runtime_event(
+            impl, take_thrown_event(profile), profile->pending_event_origin, VXML_SEMANTIC_ERROR);
+        if (status != VXML_OK || impl->state != VXML_SESSION_RUNNING) return status;
+    } else if (profile->submit_requested || profile->pending_navigation_uri != NULL) {
+        const vxml_status status = publish_pending_control(impl, profile);
+        return status == VXML_OK ? VXML_OK : session_fail(impl, status);
+    } else if (profile->exit_requested) {
+        terminal_publish(impl, profile);
+        impl->state = VXML_SESSION_EXITED;
+        impl->error = VXML_OK;
+        return VXML_OK;
+    }
+    return continue_form_selection(impl, program, profile, form, profile->active_form);
+}
 
 vxml_status vxml_session_cmeta_collect_run_ready(
     vxml_session *session,
@@ -10367,23 +10397,7 @@ vxml_status vxml_session_cmeta_collect_run_ready(
             VXML_CMETA_COLLECT_MAILBOX_DISARMED,
             memory_order_release);
 
-        if (profile->submit_requested ||
-            profile->pending_navigation_uri != NULL) {
-            status = publish_pending_control(
-                impl, profile);
-            if (status != VXML_OK)
-                return session_fail(impl, status);
-            return VXML_OK;
-        }
-        if (profile->exit_requested) {
-            terminal_publish(impl, profile);
-            impl->state = VXML_SESSION_EXITED;
-            impl->error = VXML_OK;
-            return VXML_OK;
-        }
-
-        return continue_form_selection(
-            impl, program, profile, form, profile->active_form);
+        return finish_filled_process(impl, program, profile, form);
 
 invalid_ready:
         profile->collect_in_flight = false;
@@ -10667,11 +10681,8 @@ static vxml_status execute_event_handler(
         handler->first_action, handler->action_end);
     if (status != VXML_OK) return status;
     terminal_pending_reset(profile);
-    profile->throw_requested = false;
     profile->rethrow_requested = false;
     profile->handler_reprompt_requested = false;
-    profile->thrown_event = NULL;
-    profile->thrown_event_size = 0u;
     profile->event_dispatch_active = true;
     status = execute_action_range(
         profile, program, form, execution_scope,
@@ -10680,11 +10691,8 @@ static vxml_status execute_event_handler(
     profile->event_dispatch_active = false;
     if (status != VXML_OK) {
         exit_snapshot_destroy(&profile->pending_exit);
-        profile->throw_requested = false;
         profile->rethrow_requested = false;
         profile->handler_reprompt_requested = false;
-        profile->thrown_event = NULL;
-        profile->thrown_event_size = 0u;
         return status;
     }
     transaction_commit(profile, program);
@@ -10809,7 +10817,7 @@ static vxml_status dispatch_event_impl(
             if (start_scope >= 3u) return session_fail(impl, unhandled_status);
             new_event = false;
             continue;
-        } else if (profile->throw_requested) {
+        } else if (profile->thrown_event.data != NULL) {
             event = take_thrown_event(profile);
             start_scope = event_origin_rank(current_origin);
             unhandled_status = VXML_SEMANTIC_ERROR;
@@ -10831,11 +10839,9 @@ static vxml_status cmeta_raise_event_impl(
 static vxml_status recover_backend_failure(vxml_session_impl *impl, vxml_status status) {
     vxml_cmeta_session_data *profile = impl->profile_data;
     const vxml_cmeta_name_view event = profile->backend_failure_event;
-    const cmeta_event_origin origin = {
-        profile->backend_failure_scope, profile->backend_failure_owner};
     profile->backend_failure_event = (vxml_cmeta_name_view){0};
     if (event.data == NULL) return session_fail(impl, status);
-    return dispatch_runtime_event(impl, event, origin, status);
+    return dispatch_runtime_event(impl, event, profile->pending_event_origin, status);
 }
 
 static vxml_status dispatch_runtime_event(
@@ -11319,22 +11325,7 @@ vxml_status vxml_session_cmeta_record_run_ready(
         memory_order_release);
     profile->active_record = VXML_CMETA_NO_INDEX;
 
-    if (profile->submit_requested ||
-        profile->pending_navigation_uri != NULL) {
-        status = publish_pending_control(
-            impl, profile);
-        if (status != VXML_OK)
-            return session_fail(impl, status);
-        return VXML_OK;
-    }
-    if (profile->exit_requested) {
-        terminal_publish(impl, profile);
-        impl->state = VXML_SESSION_EXITED;
-        impl->error = VXML_OK;
-        return VXML_OK;
-    }
-    return continue_form_selection(
-        impl, program, profile, form, profile->active_form);
+    return finish_filled_process(impl, program, profile, form);
 }
 
 
@@ -11620,23 +11611,7 @@ vxml_status vxml_session_cmeta_transfer_run_ready(
      */
     if (impl->state != VXML_SESSION_RUNNING)
         return VXML_OK;
-    if (profile->submit_requested ||
-        profile->pending_navigation_uri != NULL) {
-        status = publish_pending_control(impl, profile);
-        if (status != VXML_OK)
-            return session_fail(impl, status);
-        return VXML_OK;
-    }
-    if (profile->exit_requested) {
-        terminal_publish(impl, profile);
-        impl->state = VXML_SESSION_EXITED;
-        impl->error = VXML_OK;
-        return VXML_OK;
-    }
-
-    return continue_form_selection(
-        impl, program, profile, form,
-        profile->active_form);
+    return finish_filled_process(impl, program, profile, form);
 }
 
 vxml_status vxml_session_cmeta_subdialog_run_ready(
@@ -11782,22 +11757,7 @@ vxml_status vxml_session_cmeta_subdialog_run_ready(
         subdialog_mailbox_payload_reset(mailbox);
         profile->active_subdialog = VXML_CMETA_NO_INDEX;
 
-        if (profile->submit_requested ||
-            profile->pending_navigation_uri != NULL) {
-            status = publish_pending_control(
-                impl, profile);
-            if (status != VXML_OK)
-                return session_fail(impl, status);
-            return VXML_OK;
-        }
-        if (profile->exit_requested) {
-            terminal_publish(impl, profile);
-            impl->state = VXML_SESSION_EXITED;
-            impl->error = VXML_OK;
-            return VXML_OK;
-        }
-        return continue_form_selection(
-            impl, program, profile, form, profile->active_form);
+        return finish_filled_process(impl, program, profile, form);
     }
 
     subdialog_mailbox_payload_reset(mailbox);
@@ -14706,9 +14666,10 @@ static bool terminal_control_valid(
         return profile->terminal_exit.kind == VXML_CMETA_EXIT_EMPTY &&
             profile->terminal_event != NULL &&
             profile->terminal_event_size != 0u &&
-            terminal_span_valid(
-                program->strings, program->string_size,
-                profile->terminal_event, profile->terminal_event_size);
+            ((profile->terminal_event == profile->dynamic_event &&
+              profile->terminal_event_size <= profile->dynamic_event_capacity) ||
+             terminal_span_valid(program->strings, program->string_size,
+                 profile->terminal_event, profile->terminal_event_size));
     default:
         return false;
     }

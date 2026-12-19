@@ -3,7 +3,8 @@
 `vxml_session_cmeta_raise(session, event_name, event_name_size)` synchronously
 injects one event on the session owner thread. The caller owns the bytes until
 return. The program owns immutable handler names, condition expressions and
-literal throws. Each session owns its counters and staged writes.
+literal throws. Each session owns its counters, staged writes and evaluated
+event names.
 
 ## Selection and counters
 
@@ -51,10 +52,25 @@ events increment `app.retry`. A `help` occurrence has an independent count.
 
 ## Transfer and failure
 
-A literal `<throw event="app.retry"/>` in a block or handler, including an
-`if` branch, commits preceding actions and skips the remaining actions.
-A nonterminal handler returns to form selection after a block throw. The
-block remains visited until cleared. A handler throw starts a new occurrence
+A `throw` in a block, handler or `filled`, including an `if` branch, commits
+preceding actions and skips the remaining actions. Exactly one of `event`
+and `eventexpr` is required. For example, `<throw eventexpr="route"/>`
+evaluates the string binding once against staged state. An invalid name
+raises `error.semantic`. A name beyond the reserved buffer fails with
+`VXML_LIMIT_EXCEEDED`. The session copies the name before committing bindings
+or evaluating guards. The buffer is allocated only for programs with
+dynamic names and bounded by the compile-time event and string limits and
+any nonzero session event-name limit.
+
+Under the [VoiceXML form interpretation algorithm](https://www.w3.org/TR/voicexml20/),
+an item-level throw starts at the item holding the `filled`, including when
+an INITIAL result populated a different field. Form-level `filled` starts
+at the dialog. A throw or submit stops all remaining `filled` actions. The
+owner commits the result and settles the provider mailbox before dispatch
+so a handler can read or clear that result. A script failure rolls back
+the staged result instead. Nonterminal handlers resume form selection.
+The visited block or filled item remains set until cleared.
+A handler throw starts a new occurrence
 at the visited scope. The handler-only `<rethrow/>` extension continues at the
 next outer scope with the original occurrence, even after a committed clear.
 
@@ -67,8 +83,7 @@ A handled event returns `VXML_OK`. Invalid caller bytes are rejected with
 `VXML_INVALID_ARGUMENT`. An uncaught explicit event fails the session with
 `VXML_SEMANTIC_ERROR`. An uncaught backend failure retains its status.
 Exhausting counter storage or dispatch depth fails with `VXML_LIMIT_EXCEEDED`.
-Handler-local `var`, `throw` in `filled`, dynamic event names and throw
-messages remain outside this subset.
+Handler-local `var` and throw messages remain outside this subset.
 
 ## Migration
 
