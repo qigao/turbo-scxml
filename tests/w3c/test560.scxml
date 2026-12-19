@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="sendParam">
+  <state id="sendParam">
+    <onentry>
+      <send event="sample" target="#_internal">
+        <param name="value" expr="1"/>
+      </send>
+    </onentry>
+    <transition event="sample" cond="_event.data.value === 1" target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

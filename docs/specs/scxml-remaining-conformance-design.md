@@ -178,8 +178,28 @@ retained with current names and boundaries:
   Use a distinct processor name and explicit boolean guards for documents
   shared with the previous SDK. The QuickJS regression suite runs the
   [local W3C transformations](../../tests/w3c/README.md) for assertions
-  278, 444, 448, 449, 451, 456 and 569. The standard `ecmascript` profile
+  278, 444, 448, 449, 451, 456, 560, 562 and 569. Tests 560 and 562 use
+  `#_internal` to exercise event conversion independently of transport.
+  The standard `ecmascript` profile
   remains outside the admitted datamodels.
+- In the sandbox, plain UTF-8 event content and inline completion text
+  collapse XML whitespace to single spaces and trim both ends. The original
+  byte count must fit the metadata limit before normalization. XML, typed
+  scalar payloads and CMeta sessions keep their existing representation.
+  Documents that require literal whitespace should send a typed string.
+- Named internal parameters and completion data can select or reorder
+  fields from the root layout. Only the selected fields are visible on
+  `_event.data`. The shared bridge checks each field's offset and native
+  type and charges the session's remaining property budget. It uses
+  `salts_quickjs_push_cmeta` from the pinned SaltsUtils SDK for booleans,
+  strings, integers up to 32 bits and flat structures composed of these.
+  The SDK owns the conversion and the context owns the resulting JS values.
+  Using its default conversion for every type would change 64-bit integers
+  to BigInt and ordinary enums to symbolic strings. The interpreter retains
+  numeric conversion, nested property accounting and transactional writes
+  for its stricter profile. No new SDK or runtime loader is required.
+  For rollback, restore the previous SDK and remove documents that rely
+  on projected event fields or normalized text.
 - scripts run synchronously; Promise/async work is rejected;
 - schema-backed state and the staged supplemental scope are imported into a
   fresh working context and exported transactionally;

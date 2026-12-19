@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="quickjs-sandbox" initial="sendText">
+  <state id="sendText">
+    <onentry>
+      <send event="sample" target="#_internal">
+        <content>
+          one   two
+          three
+        </content>
+      </send>
+    </onentry>
+    <transition event="sample" cond="_event.data === 'one two three'" target="pass"/>
+    <transition event="*" target="fail"/>
+  </state>
+  <final id="pass"/>
+  <state id="fail"/>
+</scxml>

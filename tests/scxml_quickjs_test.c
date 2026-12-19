@@ -1035,6 +1035,65 @@ spec("SCXML optional QuickJS sandbox profile") {
         check_null(program.impl);
     }
 
+    it("exposes only selected event fields and preserves values when param order changes") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' datamodel='quickjs-sandbox'>"
+            "<state id='first'><onentry>"
+            "<send target='#_internal' event='sample'><param name='marker' expr='17'/></send>"
+            "</onentry><transition event='sample' cond='Object.keys(_event.data).length === 1 "
+            "&amp;&amp; _event.data.marker === 17 &amp;&amp; _event.data.value === undefined' target='second'/>"
+            "</state><state id='second'><onentry>"
+            "<send target='#_internal' event='again'>"
+            "<param name='marker' expr='23'/><param name='value' expr='42'/></send>"
+            "</onentry><transition event='again' cond='_event.data.marker === 23 "
+            "&amp;&amp; _event.data.value === 42 &amp;&amp; value === 9 &amp;&amp; marker === 8' "
+            "target='pass'/></state><final id='pass'/></scxml>";
+        cflow_statechart_instance_status init_status = CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){9, 8}, &init_status);
+        check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("charges projected event fields against the remaining QuickJS property budget") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' datamodel='quickjs-sandbox'>"
+            "<state id='first'><onentry>"
+            "<send target='#_internal' event='sample'><param name='marker' expr='17'/></send>"
+            "</onentry><transition event='sample' cond='_event.data.marker === 17' target='fail'/>"
+            "<transition event='error.execution' target='pass'/></state>"
+            "<state id='fail'/><final id='pass'/></scxml>";
+        const quickjs_test_state initial = {9, 8};
+        scxml_quickjs_compile_options_v1 options =
+            scxml_quickjs_default_compile_options(&quickjs_test_data);
+        options.max_properties = 2u;
+        cflow_statechart_instance_status init_status = CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
+        const cflow_statechart_instance_stats stats = quickjs_run_to_idle_with_options(
+            source, &options, &initial, &init_status, NULL, 0u);
+        check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
+    it("normalizes completion text and keeps a projected donedata param separate from root state") {
+        static const char source[] =
+            "<scxml xmlns='http://www.w3.org/2005/07/scxml' version='1.0' datamodel='quickjs-sandbox'>"
+            "<state id='message'><final id='text'><donedata><content>  left\t \n right   </content>"
+            "</donedata></final><transition event='done.state.message' "
+            "cond='_event.data === &quot;left right&quot;' target='result'/></state>"
+            "<state id='result'><final id='number'><donedata><param name='marker' expr='13'/>"
+            "</donedata></final><transition event='done.state.result' "
+            "cond='_event.data.marker === 13 &amp;&amp; _event.data.value === undefined "
+            "&amp;&amp; marker === 8' target='pass'/></state><final id='pass'/></scxml>";
+        cflow_statechart_instance_status init_status = CFLOW_STATECHART_INSTANCE_INVALID_ARGUMENT;
+        const cflow_statechart_instance_stats stats =
+            quickjs_run_to_idle(source, (quickjs_test_state){9, 8}, &init_status);
+        check_equal(init_status, CFLOW_STATECHART_INSTANCE_OK);
+        check_true(stats.done);
+        check_false(stats.errored);
+    }
+
     it("rejects the unavailable external script in W3C assertion 301") {
         size_t source_size = 0u;
         char *source = quickjs_read_w3c_fixture(
@@ -1063,7 +1122,7 @@ spec("SCXML optional QuickJS sandbox profile") {
         static const char *const runnable[] = {
             "test278.scxml", "test302.scxml", "test303.scxml", "test304.scxml",
             "test444.scxml", "test448.scxml", "test449.scxml", "test451.scxml",
-            "test456.scxml", "test569.scxml"};
+            "test456.scxml", "test560.scxml", "test562.scxml", "test569.scxml"};
         size_t index;
         for (index = 0u;
              index < sizeof(runnable) / sizeof(runnable[0]); ++index) {

@@ -6,6 +6,9 @@
 
 bool scxml_analyze_checked_add(size_t left, size_t right, size_t *out);
 bool scxml_analyze_checked_multiply(size_t left, size_t right, size_t *out);
+size_t scxml_analyze_copy_event_bytes(
+    const scxml_session_impl *session, scxml_content_kind kind,
+    char *destination, const void *bytes, size_t size);
 bool scxml_analyze_attach_event_content(
     scxml_session_impl *session,
     scxml_external_event_metadata_row *row,

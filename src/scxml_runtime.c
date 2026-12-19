@@ -2888,11 +2888,9 @@ static scxml_execute_outcome materialize_done_data_inline(
             "SCXML inline donedata exceeds its admitted bound";
         return SCXML_EXECUTE_FATAL;
     }
-    if (byte_count != 0u)
-        memcpy(operation->slot->data,
-               operation->descriptor->content.bytes, byte_count);
-    operation->slot->data[byte_count] = '\0';
-    operation->slot->data_size = byte_count;
+    operation->slot->data_size = scxml_analyze_copy_event_bytes(
+        operation->session, operation->descriptor->content.kind,
+        operation->slot->data, operation->descriptor->content.bytes, byte_count);
     operation->slot->state = SCXML_COMPLETION_DATA_READY;
     return SCXML_EXECUTE_CONTINUE;
 }

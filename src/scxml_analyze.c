@@ -42,6 +42,36 @@ static bool payload_scalar_to_text(
         &converted, storage, capacity, out_data, out_size);
 }
 
+static bool xml_space(char value) {
+    return value == ' ' || value == '\t' || value == '\r' || value == '\n';
+}
+
+/* Callers admit the original size before copying to event storage. Only
+ * plain text in the ECMAScript profile undergoes space normalization. */
+size_t scxml_analyze_copy_event_bytes(
+    const scxml_session_impl *session, scxml_content_kind kind,
+    char *destination, const void *bytes, size_t size) {
+    size_t written = 0u;
+    if (session->program->quickjs_profile && kind == SCXML_CONTENT_TEXT_UTF8) {
+        const char *source = bytes;
+        bool separator = false;
+        for (size_t i = 0u; i < size; ++i) {
+            if (xml_space(source[i])) {
+                separator = written != 0u;
+                continue;
+            }
+            if (separator) destination[written++] = ' ';
+            destination[written++] = source[i];
+            separator = false;
+        }
+    } else if (size != 0u) {
+        memcpy(destination, bytes, size);
+        written = size;
+    }
+    destination[written] = '\0';
+    return written;
+}
+
 bool scxml_analyze_attach_event_content(
     scxml_session_impl *session,
     scxml_external_event_metadata_row *row,
@@ -66,10 +96,8 @@ bool scxml_analyze_attach_event_content(
         if (content->byte_count > SCXML_EVENT_METADATA_CAPACITY ||
             (content->byte_count != 0u && content->bytes == NULL))
             return false;
-        if (content->byte_count != 0u)
-            memcpy(row->data, content->bytes, content->byte_count);
-        row->data[content->byte_count] = '\0';
-        row->data_size = content->byte_count;
+        row->data_size = scxml_analyze_copy_event_bytes(
+            session, content->kind, row->data, content->bytes, content->byte_count);
         return true;
     }
     if (content->kind != SCXML_CONTENT_CMETA ||
@@ -302,10 +330,6 @@ bool scxml_analyze_is_xml_nmtoken(xml_string_view token) {
         }
     }
     return true;
-}
-
-static bool xml_space(char value) {
-    return value == ' ' || value == '\t' || value == '\r' || value == '\n';
 }
 
 static bool is_xml_whitespace(xml_string_view value) {

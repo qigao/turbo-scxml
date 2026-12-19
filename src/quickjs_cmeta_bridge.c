@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if TURBOSCXML_HAS_QUICKJS
+#include <bindings/quickjs/cmeta.h>
+#endif
+
 static const int64_t quickjs_cmeta_max_safe_integer =
     INT64_C(9007199254740991);
 static const int64_t quickjs_cmeta_min_safe_integer =
@@ -190,54 +194,27 @@ bool quickjs_cmeta_bridge_init(
 
 #if TURBOSCXML_HAS_QUICKJS
 
-static bool quickjs_cmeta_read_signed(
-    const cmeta_data_desc *descriptor,
-    const void *object,
-    int64_t *out) {
-    const size_t size = descriptor->storage_type->size;
-    if (size == sizeof(int8_t)) {
-        int8_t value;
-        memcpy(&value, object, size);
-        *out = value;
-    } else if (size == sizeof(int16_t)) {
-        int16_t value;
-        memcpy(&value, object, size);
-        *out = value;
-    } else if (size == sizeof(int32_t)) {
-        int32_t value;
-        memcpy(&value, object, size);
-        *out = value;
-    } else if (size == sizeof(int64_t)) {
-        memcpy(out, object, size);
-    } else {
-        return false;
-    }
-    return true;
+/* Salts projects 64-bit integers as BigInt and enums as symbols. The
+ * interpreter profiles require exact Number values for both. Float imports
+ * also retain the profiles' IEEE-754 semantics. */
+static bool binding_scalar(const cmeta_data_desc *data) {
+    return data->kind == CMETA_DATA_BOOL || data->kind == CMETA_DATA_STRING ||
+        ((data->kind == CMETA_DATA_SINT || data->kind == CMETA_DATA_UINT) &&
+         data->storage_type->size <= sizeof(uint32_t));
 }
 
-static bool quickjs_cmeta_read_unsigned(
-    const cmeta_data_desc *descriptor,
-    const void *object,
-    uint64_t *out) {
-    const size_t size = descriptor->storage_type->size;
-    if (size == sizeof(uint8_t)) {
-        uint8_t value;
-        memcpy(&value, object, size);
-        *out = value;
-    } else if (size == sizeof(uint16_t)) {
-        uint16_t value;
-        memcpy(&value, object, size);
-        *out = value;
-    } else if (size == sizeof(uint32_t)) {
-        uint32_t value;
-        memcpy(&value, object, size);
-        *out = value;
-    } else if (size == sizeof(uint64_t)) {
-        memcpy(out, object, size);
-    } else {
-        return false;
-    }
-    return true;
+static JSValue push_binding_value(
+    quickjs_cmeta_bridge *bridge, const cmeta_data_desc *data,
+    const void *object, size_t properties) {
+    const salts_quickjs_limits limits = {
+        .max_depth = 1u,
+        .max_items = bridge->limits.max_properties - bridge->properties,
+        .max_bytes = bridge->limits.max_string_bytes};
+    JSValue result = JS_UNDEFINED;
+    if (salts_quickjs_push_cmeta(bridge->context, data, object, limits, &result) != CMETA_OK)
+        return JS_EXCEPTION;
+    bridge->properties += properties;
+    return result;
 }
 
 static bool quickjs_cmeta_write_signed(
@@ -308,6 +285,21 @@ static bool quickjs_cmeta_export_collection(
     quickjs_cmeta_bridge *bridge, const cmeta_data_desc *descriptor,
     JSValueConst value, void *object, size_t depth);
 
+/* A read-only event can project or reorder fields over the original
+ * storage layout. Use the physical offset, including for aliased data
+ * names. Ordinary ordered shapes resolve in constant time per field. */
+static const cmeta_field_desc *import_layout_field(
+    const cmeta_data_struct_shape *shape, size_t index) {
+    const size_t offset = shape->fields[index].offset;
+    const cmeta_field_desc *field = cmeta_struct_field(shape->layout, index);
+    if (field != NULL && field->offset == offset) return field;
+    for (size_t i = 0u; i < shape->layout->field_count; ++i) {
+        field = cmeta_struct_field(shape->layout, i);
+        if (field->offset == offset) return field;
+    }
+    return NULL;
+}
+
 JSValue quickjs_cmeta_import_value(
     quickjs_cmeta_bridge *bridge,
     const cmeta_data_desc *descriptor,
@@ -320,26 +312,26 @@ JSValue quickjs_cmeta_import_value(
         depth > bridge->limits.max_conversion_depth)
         return JS_EXCEPTION;
     context = bridge->context;
-    if (!cmeta_type_equal(descriptor->storage_type, storage_type))
+    if (!cmeta_type_equal(descriptor->storage_type, storage_type) ||
+        bridge->properties > bridge->limits.max_properties)
         return JS_EXCEPTION;
+    if (binding_scalar(descriptor))
+        return push_binding_value(bridge, descriptor, object, 0u);
     switch (descriptor->kind) {
-    case CMETA_DATA_BOOL: {
-        bool value;
-        memcpy(&value, object, sizeof(value));
-        return JS_NewBool(context, value);
-    }
     case CMETA_DATA_SINT: {
         int64_t value;
-        if (!quickjs_cmeta_read_signed(descriptor, object, &value) ||
-            value < quickjs_cmeta_min_safe_integer ||
+        if (storage_type->size != sizeof(value)) return JS_EXCEPTION;
+        memcpy(&value, object, sizeof(value));
+        if (value < quickjs_cmeta_min_safe_integer ||
             value > quickjs_cmeta_max_safe_integer)
             return JS_EXCEPTION;
         return JS_NewFloat64(context, (double)value);
     }
     case CMETA_DATA_UINT: {
         uint64_t value;
-        if (!quickjs_cmeta_read_unsigned(descriptor, object, &value) ||
-            value > UINT64_C(9007199254740991))
+        if (storage_type->size != sizeof(value)) return JS_EXCEPTION;
+        memcpy(&value, object, sizeof(value));
+        if (value > UINT64_C(9007199254740991))
             return JS_EXCEPTION;
         return JS_NewFloat64(context, (double)value);
     }
@@ -364,17 +356,6 @@ JSValue quickjs_cmeta_import_value(
         }
         return JS_NewFloat64(context, value);
     }
-    case CMETA_DATA_STRING: {
-        const unsigned char *data = NULL;
-        size_t size = 0u;
-        if (cmeta_data_buffer_read(
-                descriptor, object,
-                bridge->limits.max_string_bytes,
-                &data, &size) != CMETA_OK)
-            return JS_EXCEPTION;
-        return JS_NewStringLen(
-            context, (const char *)data, size);
-    }
     case CMETA_DATA_STRUCT: {
         const cmeta_data_struct_shape *shape =
             (const cmeta_data_struct_shape *)descriptor->shape;
@@ -382,26 +363,35 @@ JSValue quickjs_cmeta_import_value(
         size_t index;
         if (shape == NULL || shape->layout == NULL ||
             shape->fields == NULL ||
-            shape->field_count != shape->layout->field_count)
+            shape->field_count > shape->layout->field_count ||
+            shape->field_count > bridge->limits.max_properties - bridge->properties ||
+            depth == bridge->limits.max_conversion_depth)
             return JS_EXCEPTION;
+        /* Charge the entire flat projection against the shared budget.
+         * Containers and profile-specific values need recursive accounting. */
+        bool flat = true;
+        for (index = 0u; index < shape->field_count; ++index) {
+            const cmeta_data_field_desc *field = &shape->fields[index];
+            const cmeta_field_desc *layout = import_layout_field(shape, index);
+            if (field->name == NULL || field->value == NULL || layout == NULL ||
+                !cmeta_type_equal(field->value->storage_type, layout->type))
+                return JS_EXCEPTION;
+            if (!binding_scalar(field->value)) flat = false;
+        }
+        if (flat) return push_binding_value(bridge, descriptor, object, shape->field_count);
         result = JS_NewObject(context);
         if (JS_IsException(result)) return result;
         for (index = 0u; index < shape->field_count; ++index) {
             const cmeta_data_field_desc *field =
                 &shape->fields[index];
-            const cmeta_field_desc *layout_field =
-                cmeta_struct_field(shape->layout, index);
             JSValue value;
-            if (field->name == NULL || field->value == NULL ||
-                layout_field == NULL ||
-                layout_field->offset != field->offset ||
-                !quickjs_cmeta_property_budget(bridge)) {
+            if (!quickjs_cmeta_property_budget(bridge)) {
                 JS_FreeValue(context, result);
                 return JS_EXCEPTION;
             }
             value = quickjs_cmeta_import_value(
                 bridge, field->value,
-                layout_field->type,
+                field->value->storage_type,
                 (const unsigned char *)object + field->offset,
                 depth + 1u);
             if (JS_IsException(value) ||

@@ -6,8 +6,8 @@ The inventory follows the upstream 10 March 2015 report: 200 assertions expand
 to 202 test documents because assertion 403 has three starts. Of those
 documents, 168 are mandatory and 34 optional. TurboSCXML records all 168
 mandatory local transformations, 13 BasicHTTP optional transformations, the
-targetless SCXML Event Processor transformation and seven ECMAScript
-transformations as PASS. The remaining 13 optional documents are N/A.
+targetless SCXML Event Processor transformation and nine ECMAScript
+transformations as PASS. The remaining 11 optional documents are N/A.
 The inventory test checks fixture coverage. The QuickJS-enabled
 `scxml_quickjs_test` runs the script and ECMAScript fixtures with
 `datamodel="quickjs-sandbox"`, mapping data names to typed fields where
@@ -136,6 +136,8 @@ mixed completion-data outcomes.
 | `test449.scxml` | [test449.txml](https://www.w3.org/Voice/2013/scxml-irp/449/test449.txml) | The conditional converts the string to true. |
 | `test451.scxml` | [test451.txml](https://www.w3.org/Voice/2013/scxml-irp/451/test451.txml) | The other region is active when the guard runs. |
 | `test456.scxml` | [test456.txml](https://www.w3.org/Voice/2013/scxml-irp/456/test456.txml) | The guard sees the mutation made by the entry script. |
+| `test560.scxml` | [test560.txml](https://www.w3.org/Voice/2013/scxml-irp/560/test560.txml) | An internal send exposes a named integer parameter as a property of `_event.data`. |
+| `test562.scxml` | [test562.txml](https://www.w3.org/Voice/2013/scxml-irp/562/test562.txml) | An internal send exposes plain multiline text as a space-normalized string. |
 | `test569.scxml` | [test569.txml](https://www.w3.org/Voice/2013/scxml-irp/569/test569.txml) | The named processor exposes a nonempty location. |
 | `test301.scxml` | [test301.txml](https://www.w3.org/Voice/2013/scxml-irp/301/test301.txml) | A timeout from the compile-time script resource provider rejects the document before program publication. |
 | `test302.scxml` | [test302.txml](https://www.w3.org/Voice/2013/scxml-irp/302/test302.txml) | A root script runs before the initial configuration evaluates its first transition. |
