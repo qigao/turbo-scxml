@@ -435,6 +435,24 @@ spec("Internal QuickJS and CMeta FIA composition") {
         check_equal(committed(&session)->other, 6);
         check_equal(collect.commits, (size_t)1u);
     }
+    it("converts catch conditions to boolean once per matching handler") {
+        check_equal(compile(VXML_BEGIN "<form><block><throw event='notice.deep'/></block>"
+            "<catch event='missing' cond='++other'><exit expr='99'/></catch>"
+            "<catch event='notice notice.deep' cond='++other'><exit expr='other'/></catch>"
+            "</form>" VXML_END, &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(exit_value(&session).data.sint, (int64_t)6);
+    }
+    it("rolls back catch guard writes before dispatching the script error") {
+        check_equal(compile(VXML_BEGIN "<form><block><throw event='notice'/></block>"
+            "<catch event='notice' cond='(++other, false)'/>"
+            "<catch event='notice' cond='(() => { throw 1; })()'><exit expr='99'/></catch>"
+            "<error cond='other === 5'><exit expr='other'/></error></form>" VXML_END, &program), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(exit_value(&session).data.sint, (int64_t)5);
+    }
     it("rolls block selection effects back before recovering an action failure") {
         check_equal(compile(VXML_BEGIN "<form><block cond='++other === 6'>"
             "<script>throw new Error();</script></block>"
@@ -1987,10 +2005,10 @@ spec("External scripts inside the QuickJS FIA transaction") {
             script.partial = true;
             check_equal(compile(VXML_BEGIN "<form><block><script>other = 99;</script>"
                 "<script src='missing.js'/><exit expr='99'/></block>"
-                "<catch event='error'><exit expr='-1'/></catch>"
                 "<catch event='error.badfetch'><exit expr='other + 10'/></catch>"
                 "<catch event='error.unsupported.format'><exit expr='other + 20'/></catch>"
                 "<catch event='error.noresource'><exit expr='other + 30'/></catch>"
+                "<catch event='error'><exit expr='-1'/></catch>"
                 "</form>" VXML_END, &program), VXML_OK);
             check_equal(vxml_session_init_quickjs_fia(&session, &program, &options, &scripts), VXML_OK);
             bind_script_document(&session, &store, "https://voice.example/app/current.vxml");

@@ -8577,7 +8577,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("resets one field recovery count after successful collect completion") {
+    it("retains the visited field count after collection until clear or form reentry") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form>"
@@ -8643,7 +8643,9 @@ spec("VoiceXML CMeta session execution") {
         check_equal(vxml_session_get_state(&session),
                     VXML_SESSION_RUNNING);
         check_equal(field_recovery_count(
-                        &session, 0u, "noinput"), (unsigned)0u);
+                        &session, 0u, "noinput"), (unsigned)2u);
+        check_equal(field_recovery_count(
+                        &session, 1u, "noinput"), (unsigned)0u);
 
         request = (vxml_cmeta_collect_request_v2){0};
         check_equal(vxml_session_cmeta_collect_request_v2(
@@ -8716,7 +8718,7 @@ spec("VoiceXML CMeta session execution") {
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'><form><field name='value'>"
             "<grammar type='application/srgs+xml' src='a'/>"
-            "<noinput><assign name='other' expr='5'/><reprompt/>"
+            "<noinput><assign name='other' expr='5'/><reprompt/><clear namelist='value'/>"
             "<assign name='text' expr='&quot;abc&quot;'/></noinput>"
             "</field></form></vxml>";
         const vxml_cmeta_name_view undefined[] = {
@@ -8814,7 +8816,7 @@ spec("VoiceXML CMeta session execution") {
         vxml_program_destroy(&program);
     }
 
-    it("selects the innermost most-specific catch deterministically") {
+    it("breaks equal catch counts by inner scope then source order") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
             "datamodel='cmeta'>"
@@ -8860,7 +8862,7 @@ spec("VoiceXML CMeta session execution") {
         check_equal(
             ((const vxml_cmeta_session_root *)
                 session_data(&session)->committed_root.storage)->other,
-            4);
+            3);
 
         check_equal(vxml_session_cmeta_raise(
                         &session,
@@ -8874,6 +8876,101 @@ spec("VoiceXML CMeta session execution") {
             3);
 
         vxml_session_destroy(&session);
+        vxml_program_destroy(&program);
+    }
+
+    it("uses the highest eligible count across scopes and counts each prefix once per item") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<catch event='app' count='3'><assign name='other' expr='30'/></catch>"
+            "<form>"
+            "<catch event='app..&#x9;help' count='2'><assign name='other' expr='20'/></catch>"
+            "<field name='value'><grammar type='application/srgs+xml' src='a'/>"
+            "<catch event='app' count='3' cond='flag'><assign name='other' expr='99'/></catch>"
+            "<help cond='flag'><assign name='other' expr='98'/></help>"
+            "<catch event='app.deep app help'><assign name='other' expr='10'/></catch>"
+            "<catch event='reset'><clear namelist='value'/></catch>"
+            "<catch event='.'><assign name='other' expr='1'/></catch>"
+            "</field></form></vxml>";
+        static const struct { const char *event; int expected; } steps[] = {
+            {"app.deep.more", 10}, {"app.other", 20}, {"help", 10},
+            {"app.deep", 30}, {"help", 20}, {"apple", 1}, {"reset", 1},
+            {"fresh.name", 1}, {"app", 10}};
+        const vxml_cmeta_name_view undefined = {"value", 5u};
+        const vxml_cmeta_compile_options_v1 compile = event_compile_options();
+        const vxml_cmeta_session_root root = {0};
+        cmeta_collect_probe probe = {.prepare_status = VXML_OK};
+        vxml_cmeta_collect_adapter_v3 adapter =
+            cmeta_collect_adapter(VXML_CMETA_COLLECT_CAP_SRGS_XML);
+        vxml_cmeta_session_options_v1 options = event_session_options(&root, &adapter, &probe);
+        vxml_program program = {0};
+        vxml_session session = {0};
+        options.initially_undefined = &undefined;
+        options.initially_undefined_count = 1u;
+        options.max_event_counters = 7u;
+        options.max_execution_steps = 16u;
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL, &compile,
+                                       &program, NULL), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        for (size_t i = 0u; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+            check_equal(vxml_session_cmeta_raise(&session, steps[i].event, strlen(steps[i].event)),
+                        VXML_OK);
+            check_equal(((const vxml_cmeta_session_root *)
+                session_data(&session)->committed_root.storage)->other, steps[i].expected);
+        }
+        check_equal(field_recovery_count(&session, 0u, "app"), (unsigned)1u);
+        check_equal(field_recovery_count(&session, 0u, "app.deep"), (unsigned)0u);
+        vxml_session_destroy(&session);
+        vxml_program_destroy(&program);
+    }
+
+    it("commits a nested block throw and resumes selection with per-block counts") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<form><catch event='notice' count='2'><exit expr='99'/></catch>"
+            "<catch cond='other == 5'><assign name='other' expr='6'/></catch>"
+            "<catch><assign name='late' expr='other'/></catch>"
+            "<block><assign name='other' expr='5'/><if cond='true'>"
+            "<throw event='notice'/><exit expr='98'/></if><exit expr='97'/></block>"
+            "<block><throw event='notice'/></block><block><exit expr='late'/></block>"
+            "</form></vxml>";
+        const vxml_cmeta_compile_options_v1 compile = event_compile_options();
+        const vxml_cmeta_session_root root = {0};
+        vxml_cmeta_session_options_v1 options = event_session_options(&root, NULL, NULL);
+        options.max_execution_steps = 16u;
+        vxml_program program = {0};
+        vxml_session session = {0};
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL, &compile,
+                                       &program, NULL), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+        check_equal(((const vxml_cmeta_session_root *)
+            session_data(&session)->committed_root.storage)->late, 6);
+        vxml_session_destroy(&session);
+        vxml_program_destroy(&program);
+    }
+
+    it("fails closed on uncaught block throws and bounded prefix storage exhaustion") {
+        static const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<form><catch event='other'/><block><throw event='a.b'/></block></form></vxml>";
+        const vxml_cmeta_compile_options_v1 compile = event_compile_options();
+        const vxml_cmeta_session_root root = {0};
+        vxml_cmeta_session_options_v1 options = event_session_options(&root, NULL, NULL);
+        vxml_program program = {0};
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u, NULL, &compile,
+                                       &program, NULL), VXML_OK);
+        for (size_t slots = 1u; slots <= 2u; ++slots) {
+            vxml_session session = {0};
+            options.max_event_counters = slots;
+            check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+            const vxml_status expected = slots == 1u ? VXML_LIMIT_EXCEEDED : VXML_SEMANTIC_ERROR;
+            check_equal(vxml_session_start(&session), expected);
+            check_equal(vxml_session_get_state(&session), VXML_SESSION_FAILED);
+            vxml_session_destroy(&session);
+        }
         vxml_program_destroy(&program);
     }
 
@@ -8995,10 +9092,11 @@ spec("VoiceXML CMeta session execution") {
             "<catch event='app.retry'><assign name='late' expr='1'/></catch>"
             "<form>"
             "<catch event='app.retry'><assign name='late' expr='2'/></catch>"
+            "<catch event='app.retry' count='2'><assign name='late' expr='99'/></catch>"
             "<field name='value'>"
             "<grammar type='application/srgs+xml' src='a'/>"
             "<catch event='app.retry'>"
-            "<assign name='other' expr='3'/><rethrow/>"
+            "<assign name='other' expr='3'/><clear namelist='value'/><rethrow/>"
             "</catch></field></form></vxml>";
         const vxml_cmeta_name_view undefined[] = {
             {"value", sizeof("value") - 1u}};
@@ -9036,6 +9134,11 @@ spec("VoiceXML CMeta session execution") {
             ((const vxml_cmeta_session_root *)
                 session_data(&session)->committed_root.storage)->late,
             2);
+        check_equal(field_recovery_count(&session, 0u, "app.retry"), (unsigned)0u);
+        check_equal(vxml_session_cmeta_raise(&session, "app.retry", sizeof("app.retry") - 1u),
+                    VXML_OK);
+        check_equal(((const vxml_cmeta_session_root *)
+            session_data(&session)->committed_root.storage)->late, 2);
 
         vxml_session_destroy(&session);
         vxml_program_destroy(&program);

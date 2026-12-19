@@ -60,8 +60,8 @@ prompt_count =
 
 The value saturates at `UINT_MAX`.
 
-The existing transactional retry-reset path resets those counters on form
-entry, successful field completion and committed `clear`.
+Form entry and a committed `clear` of the field reset those counters.
+Successful collection leaves them intact for the rest of that visit.
 
 `reprompt` only publishes the existing one-shot control bit. It does not
 increment retry state, so querying the prompt after consuming reprompt returns

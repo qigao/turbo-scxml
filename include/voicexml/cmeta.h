@@ -227,7 +227,8 @@ typedef struct vxml_cmeta_session_options_v1 {
     /* Optional V2 multi-slot completion capacity; zero keeps V1. */
     size_t max_collect_result_slots;
 
-    /* Optional scoped Event runtime bounds. */
+    /* One slot per distinct (visited owner, event name or dot prefix).
+     * For example, a.b.c needs three slots on a fresh item. */
     size_t max_event_counters;
     size_t max_event_name_bytes;
     size_t max_event_dispatch_depth;
@@ -1227,10 +1228,14 @@ vxml_status vxml_session_cmeta_run_ready(
 
 /**
  * Synchronously inject one byte-counted VoiceXML Event into the active CMeta
- * session. The complete catch/throw chain is one bounded transaction.
+ * session. The highest eligible count wins across matching scopes, then
+ * the innermost scope and first declaration. Each selection and handler
+ * body share a transaction. A throw commits preceding actions.
  *
- * Event bytes are borrowed only for this call. Uncaught or cyclic rethrow
- * fails the Session without partially committing handler effects.
+ * Event bytes are borrowed only for this call. Returns VXML_OK on handling,
+ * VXML_INVALID_ARGUMENT for malformed names, VXML_SEMANTIC_ERROR for an
+ * uncaught explicit event, or VXML_LIMIT_EXCEEDED on counter/depth exhaustion.
+ * Example: vxml_session_cmeta_raise(session, "app.retry", 9u).
  * For a menu or admitted initial, exact noinput and nomatch settle the current
  * attempt as described by vxml_session_cmeta_noinput().
  */

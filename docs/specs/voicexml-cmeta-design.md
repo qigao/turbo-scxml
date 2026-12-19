@@ -24,14 +24,12 @@ The following elements and attributes enter the accepted profile:
 - `exit@expr` or `exit@namelist`;
 - root `datamodel="cmeta"` for the CMeta compiler entry point.
 
-The following remain explicitly unsupported: `value`, `prompt`, `audio`,
+The original block-only slice excluded `value`, `prompt`, `audio`,
 SSML, grammar, recognition, collection, fields, `filled`, `record`, `transfer`,
 media callbacks, prompt/event counters, QuickJS, DOM objects, scripts, `data`,
-and network access. VoiceXML `value` is prompt/log rendering content, so it is
-deferred rather than evaluated and discarded. `log` and non-whitespace PCDATA
-in executable content are likewise rejected: the latter is implicit prompt
-content. `clear` resets block form-item eligibility in this slice, but its
-prompt/event-counter effects are deferred.
+and network access. See the [current support matrix](voicexml-support-matrix.md)
+for subsequent additions and the [scoped event contract](voicexml-scoped-events.md)
+for the effects of `clear` on item counters.
 
 Normative behavior is drawn from VoiceXML 2.0 sections on variables,
 assignment, clear, conditionals, blocks, forms, and exit:
@@ -293,12 +291,12 @@ steps so a document such as an unconditional self-clearing block fails with
 in an untaken branch remain undeclared. `clear` with a namelist
 sets each closest declared user variable or named block item to undefined.
 `clear` without a namelist resets all named and anonymous block form-item
-variables in the current form but does not clear ordinary variables. Prompt
-and event counters do not exist in this slice.
+variables in the current form but does not clear ordinary variables.
+Committed clears reset the affected items' event counters.
 
 `exit@expr` and `exit@namelist` are mutually exclusive. Their simultaneous use
 is classified as the standard `error.badfetch` error and maps to
-`VXML_INVALID_STRUCTURE` until scoped event handling exists. An undeclared
+`VXML_INVALID_STRUCTURE` during compilation. An undeclared
 namelist reference or failed runtime expression is `error.semantic` and maps
 to `VXML_SEMANTIC_ERROR`. Neither attribute produces an
 empty result. `expr` produces one unnamed scalar entry. `namelist` snapshots
@@ -330,12 +328,10 @@ dialog execution ends, not after each block visit, so executable declarations
 and values survive a `clear`-driven revisit. Document/dialog/application/
 form-item scopes remain committed.
 
-Whole-block rollback is a deliberate CMeta safety extension. VoiceXML's
-standard imperative executable-content model does not roll back earlier writes
-when a later element throws. This profile chooses failure atomicity while it
-has no scoped catch handlers. A future event-handling slice must either retain
-this documented extension or revise the transaction boundary before catches
-can observe failed executable content.
+Whole-block rollback on execution failure is a deliberate CMeta extension.
+A literal `throw` is a successful transfer. The block guard and preceding
+writes commit before catch selection. A backend exception discards staged
+block writes before dispatching the mapped event.
 
 ## Internal reuse boundary
 

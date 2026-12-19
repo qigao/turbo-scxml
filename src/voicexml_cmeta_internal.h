@@ -401,7 +401,8 @@ typedef enum vxml_cmeta_event_scope_kind {
     VXML_CMETA_EVENT_INITIAL,
     VXML_CMETA_EVENT_SUBDIALOG,
     VXML_CMETA_EVENT_RECORD,
-    VXML_CMETA_EVENT_TRANSFER
+    VXML_CMETA_EVENT_TRANSFER,
+    VXML_CMETA_EVENT_BLOCK
 } vxml_cmeta_event_scope_kind;
 
 typedef struct vxml_cmeta_event_handler_row {
@@ -410,6 +411,7 @@ typedef struct vxml_cmeta_event_handler_row {
     const char *event;
     size_t event_size;
     unsigned count;
+    size_t condition;
     size_t first_action;
     size_t action_end;
 } vxml_cmeta_event_handler_row;
@@ -420,6 +422,8 @@ typedef struct vxml_cmeta_event_counter {
     char *event;
     size_t event_size;
     unsigned count;
+    unsigned dispatch_count;
+    bool clear_pending;
 } vxml_cmeta_event_counter;
 
 typedef enum vxml_cmeta_data_destination_kind {
@@ -481,6 +485,30 @@ typedef struct vxml_cmeta_action_row {
     size_t data_index;
     bool clear_all_form_items;
 } vxml_cmeta_action_row;
+
+static inline bool cmeta_namelist_next(
+    xml_string_view list, size_t *cursor,
+    xml_string_view *out_name) {
+    size_t start;
+    while (*cursor < list.size &&
+           (list.data[*cursor] == ' ' || list.data[*cursor] == '\t' ||
+            list.data[*cursor] == '\r' || list.data[*cursor] == '\n'))
+        ++*cursor;
+    if (*cursor == list.size) return false;
+    start = *cursor;
+    while (*cursor < list.size &&
+           list.data[*cursor] != ' ' && list.data[*cursor] != '\t' &&
+           list.data[*cursor] != '\r' && list.data[*cursor] != '\n')
+        ++*cursor;
+    out_name->data = list.data + start;
+    out_name->size = *cursor - start;
+    return true;
+}
+
+static inline xml_string_view cmeta_event_prefix(xml_string_view name) {
+    while (name.size != 0u && name.data[name.size - 1u] == '.') --name.size;
+    return name;
+}
 
 static inline bool vxml_cmeta_event_token_valid(
     const char *data, size_t size) {
@@ -898,8 +926,7 @@ typedef struct vxml_cmeta_session_data {
     size_t field_recording_shadow_count;
     vxml_cmeta_event_counter *event_counters;
     size_t event_counter_count;
-    unsigned char *retry_reset_pending;
-    unsigned char *initial_retry_reset_pending;
+    unsigned char *field_shadow_reset_pending;
     size_t event_counter_capacity;
     char *event_counter_names;
     size_t event_name_stride;

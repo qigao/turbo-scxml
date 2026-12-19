@@ -1540,8 +1540,7 @@ static void session_data_destroy(
     vxml_free(session->record_mailbox.media_type);
     vxml_free(session->record_result_media_storage);
     vxml_free(session->record_results);
-    vxml_free(session->initial_retry_reset_pending);
-    vxml_free(session->retry_reset_pending);
+    vxml_free(session->field_shadow_reset_pending);
     vxml_free(session->event_counter_names);
     vxml_free(session->event_counters);
     vxml_free(session->field_mark_shadow_name_storage);
@@ -1604,92 +1603,68 @@ static bool recovery_event_name(const char *name, size_t size) {
          (size == sizeof("nomatch") - 1u && memcmp(name, "nomatch", size) == 0));
 }
 
-static void reset_owner_retry_counters(
-    vxml_cmeta_session_data *session,
-    vxml_cmeta_event_scope_kind scope_kind,
-    size_t owner) {
-    size_t index;
-    if (session == NULL) return;
-    for (index = 0u; index < session->event_counter_count; ++index) {
-        vxml_cmeta_event_counter *counter =
-            &session->event_counters[index];
-        if (counter->scope_kind == scope_kind &&
-            counter->owner == owner &&
-            recovery_event_name(counter->event, counter->event_size))
-            counter->count = 0u;
+/* A failed action after clear must preserve every committed occurrence. */
+static void mark_event_clear(
+    vxml_cmeta_session_data *session, const vxml_cmeta_program_data *program,
+    bool all_items, size_t root_field, size_t slot) {
+    for (size_t i = 0u; i < session->event_counter_count; ++i) {
+        vxml_cmeta_event_counter *counter = &session->event_counters[i];
+        const size_t owner = counter->owner;
+        bool matches = false;
+        switch (counter->scope_kind) {
+        case VXML_CMETA_EVENT_DOCUMENT:
+        case VXML_CMETA_EVENT_FORM:
+            continue;
+        case VXML_CMETA_EVENT_FIELD:
+            matches = program->fields[owner].root_field == root_field;
+            break;
+        case VXML_CMETA_EVENT_SUBDIALOG:
+            matches = program->subdialogs[owner].root_field == root_field;
+            break;
+        case VXML_CMETA_EVENT_INITIAL:
+            matches = program->initials[owner].form_item_slot == slot;
+            break;
+        case VXML_CMETA_EVENT_BLOCK:
+            matches = program->blocks[owner].form_item_slot == slot;
+            break;
+        case VXML_CMETA_EVENT_RECORD:
+            matches = program->records[owner].form_item_slot == slot;
+            break;
+        case VXML_CMETA_EVENT_TRANSFER:
+            matches = program->transfers[owner].result_slot == slot;
+            break;
+        }
+        if (all_items || matches) counter->clear_pending = true;
     }
 }
 
-static void reset_field_retry_counters(
-    vxml_cmeta_session_data *session, size_t field_index) {
-    reset_owner_retry_counters(
-        session, VXML_CMETA_EVENT_FIELD, field_index);
-}
-
-static void reset_initial_retry_counters(
-    vxml_cmeta_session_data *session, size_t initial_index) {
-    reset_owner_retry_counters(
-        session, VXML_CMETA_EVENT_INITIAL, initial_index);
-}
-
-static void reset_form_retry_counters(
-    vxml_cmeta_session_data *session,
-    const vxml_cmeta_program_data *program,
-    const vxml_cmeta_form_row *form) {
-    size_t offset;
-    if (session == NULL || program == NULL || form == NULL ||
-        !range_valid(form->first_field, form->field_count,
-                     program->field_count) ||
-        !range_valid(form->first_initial, form->initial_count,
-                     program->initial_count))
-        return;
-    for (offset = 0u; offset < form->field_count; ++offset)
-        reset_field_retry_counters(
-            session, form->first_field + offset);
-    for (offset = 0u; offset < form->initial_count; ++offset)
-        reset_initial_retry_counters(
-            session, form->first_initial + offset);
-}
-
-static void mark_field_retry_reset(
+static void mark_field_shadow_reset(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
     size_t field_index) {
     if (session == NULL || program == NULL ||
-        session->retry_reset_pending == NULL ||
+        session->field_shadow_reset_pending == NULL ||
         field_index >= program->field_count)
         return;
-    session->retry_reset_pending[field_index] = 1u;
+    session->field_shadow_reset_pending[field_index] = 1u;
 }
 
-static void mark_initial_retry_reset(
-    vxml_cmeta_session_data *session,
-    const vxml_cmeta_program_data *program,
-    size_t initial_index) {
-    if (session == NULL || program == NULL ||
-        session->initial_retry_reset_pending == NULL ||
-        initial_index >= program->initial_count)
-        return;
-    session->initial_retry_reset_pending[initial_index] = 1u;
-}
-
-static void apply_retry_resets(
+static void apply_item_resets(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program) {
     size_t index;
     if (session == NULL || program == NULL)
         return;
-    if (session->retry_reset_pending != NULL)
+    if (session->field_shadow_reset_pending != NULL)
         for (index = 0u; index < program->field_count; ++index)
-            if (session->retry_reset_pending[index] != 0u) {
-                reset_field_retry_counters(session, index);
+            if (session->field_shadow_reset_pending[index] != 0u) {
                 field_recording_shadow_reset(session, index);
                 field_mark_shadow_reset(session, index);
             }
-    if (session->initial_retry_reset_pending != NULL)
-        for (index = 0u; index < program->initial_count; ++index)
-            if (session->initial_retry_reset_pending[index] != 0u)
-                reset_initial_retry_counters(session, index);
+    for (index = 0u; index < session->event_counter_count; ++index) {
+        vxml_cmeta_event_counter *counter = &session->event_counters[index];
+        if (counter->clear_pending) counter->count = 0u;
+    }
 }
 
 static void transaction_reset(
@@ -1716,13 +1691,10 @@ static void transaction_reset(
     if (session->declared_count != 0u)
         memset(session->staged_declared, 0, session->declared_count);
     if (program->field_count != 0u &&
-        session->retry_reset_pending != NULL)
-        memset(session->retry_reset_pending, 0, program->field_count);
-    if (program->initial_count != 0u &&
-        session->initial_retry_reset_pending != NULL)
-        memset(
-            session->initial_retry_reset_pending, 0,
-            program->initial_count);
+        session->field_shadow_reset_pending != NULL)
+        memset(session->field_shadow_reset_pending, 0, program->field_count);
+    for (index = 0u; index < session->event_counter_count; ++index)
+        session->event_counters[index].clear_pending = false;
 }
 
 static bool transaction_begin(
@@ -1790,7 +1762,7 @@ static void transaction_commit(
     }
     session->committed_declared = session->staged_declared;
     session->staged_declared = declared_swap;
-    apply_retry_resets(session, program);
+    apply_item_resets(session, program);
     record_results_reconcile(session, program);
     transaction_reset(session, program);
     if (submit_requested) {
@@ -1818,6 +1790,14 @@ static void transaction_commit(
     }
 }
 
+typedef struct cmeta_event_origin {
+    vxml_cmeta_event_scope_kind kind;
+    size_t owner;
+} cmeta_event_origin;
+
+static vxml_status dispatch_runtime_event(
+    vxml_session_impl *impl, vxml_cmeta_name_view event,
+    cmeta_event_origin origin, vxml_status unhandled);
 static vxml_status recover_backend_failure(vxml_session_impl *impl, vxml_status status);
 static vxml_status recover_backend_process(vxml_session_impl *impl, vxml_status status);
 
@@ -3128,7 +3108,7 @@ static vxml_status assign_resolved_location(
     return status;
 }
 
-static void mark_form_retry_reset_by_root(
+static void mark_field_shadow_reset_by_root(
     vxml_cmeta_session_data *session,
     const vxml_cmeta_program_data *program,
     const vxml_cmeta_form_row *form,
@@ -3142,34 +3122,7 @@ static void mark_form_retry_reset_by_root(
     for (offset = 0u; offset < form->field_count; ++offset) {
         const size_t field_index = form->first_field + offset;
         if (program->fields[field_index].root_field == root_field)
-            mark_field_retry_reset(session, program, field_index);
-    }
-}
-
-static void mark_form_initial_retry_reset_by_slot(
-    vxml_cmeta_session_data *session,
-    const vxml_cmeta_program_data *program,
-    const vxml_cmeta_form_row *form,
-    size_t scope,
-    size_t slot) {
-    size_t offset;
-    if (session == NULL || program == NULL || form == NULL ||
-        scope != form->scope ||
-        !range_valid(
-            form->first_initial, form->initial_count,
-            program->initial_count) ||
-        (form->initial_count != 0u && program->initials == NULL))
-        return;
-    for (offset = 0u; offset < form->initial_count; ++offset) {
-        const size_t initial_index = form->first_initial + offset;
-        const vxml_cmeta_initial_row *initial =
-            &program->initials[initial_index];
-        if (initial->form == session->active_form &&
-            initial->form_item_slot == slot) {
-            mark_initial_retry_reset(
-                session, program, initial_index);
-            return;
-        }
+            mark_field_shadow_reset(session, program, field_index);
     }
 }
 
@@ -3228,6 +3181,7 @@ static vxml_status execute_clear(
             (form->record_count != 0u && program->records == NULL) ||
             (form->transfer_count != 0u && program->transfers == NULL))
             return VXML_INVALID_STRUCTURE;
+        mark_event_clear(session, program, true, VXML_CMETA_NO_INDEX, VXML_CMETA_NO_INDEX);
         for (index = 0u; index < form->block_count; ++index) {
             const vxml_cmeta_block_row *block =
                 &program->blocks[form->first_block + index];
@@ -3243,7 +3197,7 @@ static vxml_status execute_clear(
                 &program->fields[form->first_field + index];
             root_storage_clear_field(
                 &session->staged_root, program, field->root_field);
-            mark_field_retry_reset(
+            mark_field_shadow_reset(
                 session, program, form->first_field + index);
         }
         for (index = 0u; index < form->initial_count; ++index) {
@@ -3256,8 +3210,6 @@ static vxml_status execute_clear(
             cmeta_scope_view_clear_slot(
                 &session->staged_scopes[form->scope].view,
                 initial->form_item_slot);
-            mark_initial_retry_reset(
-                session, program, form->first_initial + index);
         }
         for (index = 0u; index < form->subdialog_count; ++index) {
             const vxml_cmeta_subdialog_row *subdialog =
@@ -3309,10 +3261,9 @@ static vxml_status execute_clear(
         if (resolved.scope != NULL) {
             cmeta_scope_view_clear_slot(
                 resolved.scope, resolved.candidate->location.slot);
-            mark_form_initial_retry_reset_by_slot(
-                session, program, form,
-                resolved.candidate->scope,
-                resolved.candidate->location.slot);
+            if (form != NULL && resolved.candidate->scope == form->scope)
+                mark_event_clear(session, program, false, VXML_CMETA_NO_INDEX,
+                    resolved.candidate->location.slot);
             reset_transfer_control_by_result_slot(
                 session, program, form,
                 resolved.candidate->scope,
@@ -3320,7 +3271,9 @@ static vxml_status execute_clear(
         } else {
             root_storage_clear_field(
                 resolved.root, program, resolved.candidate->root_field);
-            mark_form_retry_reset_by_root(
+            mark_event_clear(session, program, false,
+                resolved.candidate->root_field, VXML_CMETA_NO_INDEX);
+            mark_field_shadow_reset_by_root(
                 session, program, form,
                 resolved.candidate->root_field);
         }
@@ -3465,6 +3418,14 @@ static vxml_status execute_throw(
     session->thrown_event_size = action->event_name_size;
     session->throw_requested = true;
     return VXML_OK;
+}
+
+static vxml_cmeta_name_view take_thrown_event(vxml_cmeta_session_data *profile) {
+    const vxml_cmeta_name_view event = {profile->thrown_event, profile->thrown_event_size};
+    profile->throw_requested = false;
+    profile->thrown_event = NULL;
+    profile->thrown_event_size = 0u;
+    return event;
 }
 
 static vxml_status execute_rethrow(
@@ -5223,19 +5184,10 @@ vxml_status vxml_cmeta_session_init_profile(
         profile->collect_adapter = options->collect;
         profile->collect_user = options->collect_user;
         if (program->field_count != 0u) {
-            profile->retry_reset_pending =
+            profile->field_shadow_reset_pending =
                 (unsigned char *)vxml_calloc(
                     program->field_count, sizeof(unsigned char));
-            if (profile->retry_reset_pending == NULL) {
-                status = VXML_ALLOCATION_FAILED;
-                goto failure;
-            }
-        }
-        if (program->initial_count != 0u) {
-            profile->initial_retry_reset_pending =
-                (unsigned char *)vxml_calloc(
-                    program->initial_count, sizeof(unsigned char));
-            if (profile->initial_retry_reset_pending == NULL) {
+            if (profile->field_shadow_reset_pending == NULL) {
                 status = VXML_ALLOCATION_FAILED;
                 goto failure;
             }
@@ -5998,8 +5950,8 @@ static vxml_status continue_form_selection(
                         &profile->committed_scopes[form->scope].view,
                         selected->form_item_slot, &completed))
                     return session_fail(session, VXML_ALLOCATION_FAILED);
-                profile->backend_failure_scope = VXML_CMETA_EVENT_FORM;
-                profile->backend_failure_owner = form_index;
+                profile->backend_failure_scope = VXML_CMETA_EVENT_BLOCK;
+                profile->backend_failure_owner = profile->active_block;
             }
             status = recover_backend_failure(session, status);
             if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
@@ -6007,6 +5959,15 @@ static vxml_status continue_form_selection(
             continue;
         }
         transaction_commit(profile, program);
+        if (profile->throw_requested) {
+            exit_snapshot_destroy(&profile->pending_exit);
+            status = dispatch_runtime_event(session, take_thrown_event(profile),
+                (cmeta_event_origin){VXML_CMETA_EVENT_BLOCK, profile->active_block},
+                VXML_SEMANTIC_ERROR);
+            if (status != VXML_OK || session->state != VXML_SESSION_RUNNING)
+                return status;
+            continue;
+        }
         if (profile->submit_requested ||
             profile->pending_navigation_uri != NULL) {
             status = publish_pending_control(session, profile);
@@ -6372,7 +6333,8 @@ static vxml_status cmeta_session_start_profile_at_entry(
          form->menu == VXML_CMETA_NO_INDEX))
         return session_fail(session, VXML_INVALID_STRUCTURE);
     profile->active_form = form_index;
-    reset_form_retry_counters(profile, program, form);
+    /* Entering a dialog starts a fresh visit for it and all its items. */
+    profile->event_counter_count = 0u;
     profile->reprompt_requested = false;
     profile->handler_reprompt_requested = false;
     if (!transaction_begin(profile, program))
@@ -10275,7 +10237,7 @@ vxml_status vxml_session_cmeta_collect_run_ready(
             for (slot_index = 0u;
                  slot_index < mailbox->slot_count;
                  ++slot_index)
-                mark_form_retry_reset_by_root(
+                mark_field_shadow_reset_by_root(
                     profile, program, form,
                     mailbox->root_fields[slot_index]);
         }
@@ -10453,58 +10415,78 @@ semantic_ready:
     }
 }
 
-static bool event_prefix_match(
-    const char *pattern, size_t pattern_size,
-    const char *event_name, size_t event_name_size) {
-    if (pattern == NULL || pattern_size == 0u ||
-        event_name == NULL || event_name_size < pattern_size ||
-        memcmp(pattern, event_name, pattern_size) != 0)
-        return false;
-    return event_name_size == pattern_size ||
-        event_name[pattern_size] == '.';
+static vxml_cmeta_event_counter *find_event_counter(
+    vxml_cmeta_session_data *profile, cmeta_event_origin origin,
+    const char *name, size_t size) {
+    for (size_t i = 0u; i < profile->event_counter_count; ++i) {
+        vxml_cmeta_event_counter *counter = &profile->event_counters[i];
+        if (counter->scope_kind == origin.kind && counter->owner == origin.owner &&
+            counter->event_size == size && memcmp(counter->event, name, size) == 0)
+            return counter;
+    }
+    return NULL;
 }
 
-static vxml_status event_counter_next(
-    vxml_cmeta_session_data *profile,
-    vxml_cmeta_event_scope_kind scope_kind,
-    size_t owner,
-    const char *event_name, size_t event_name_size,
-    unsigned *out_count) {
-    size_t index;
-    vxml_cmeta_event_counter *counter = NULL;
-    if (profile == NULL || out_count == NULL ||
-        event_name == NULL || event_name_size == 0u ||
-        profile->event_name_stride == 0u ||
-        event_name_size >= profile->event_name_stride)
-        return VXML_INVALID_CONTRACT;
-    for (index = 0u; index < profile->event_counter_count; ++index) {
-        vxml_cmeta_event_counter *candidate =
-            &profile->event_counters[index];
-        if (candidate->scope_kind == scope_kind &&
-            candidate->owner == owner &&
-            candidate->event_size == event_name_size &&
-            memcmp(candidate->event, event_name, event_name_size) == 0) {
-            counter = candidate;
-            break;
+/* Count a throw once at the visited item or dialog, independently of how
+ * many enclosing scopes or catch patterns match. All storage is preallocated. */
+static vxml_status count_event(
+    vxml_cmeta_session_data *profile, cmeta_event_origin origin,
+    vxml_cmeta_name_view event) {
+    if (event.size >= profile->event_name_stride) return VXML_LIMIT_EXCEEDED;
+    for (size_t n = 1u; n <= event.size; ++n) {
+        if (n != event.size && event.data[n] != '.') continue;
+        vxml_cmeta_event_counter *counter =
+            find_event_counter(profile, origin, event.data, n);
+        if (counter == NULL) {
+            /* A new throw ends the previous dispatch. Slots released by
+             * clear can now be reused without losing a rethrow's snapshot. */
+            for (size_t i = 0u; i < profile->event_counter_count; ++i) {
+                if (profile->event_counters[i].count == 0u) {
+                    counter = &profile->event_counters[i];
+                    break;
+                }
+            }
+            if (counter == NULL) {
+                if (profile->event_counter_count == profile->event_counter_capacity)
+                    return VXML_LIMIT_EXCEEDED;
+                counter = &profile->event_counters[profile->event_counter_count++];
+            }
+            counter->scope_kind = origin.kind;
+            counter->owner = origin.owner;
+            counter->event_size = n;
+            memcpy(counter->event, event.data, n);
+            counter->event[n] = '\0';
+            counter->count = 0u;
+            counter->clear_pending = false;
         }
+        if (counter->count != UINT_MAX) ++counter->count;
+        counter->dispatch_count = counter->count;
     }
-    if (counter == NULL) {
-        if (profile->event_counter_count >=
-            profile->event_counter_capacity)
-            return VXML_LIMIT_EXCEEDED;
-        counter = &profile->event_counters[
-            profile->event_counter_count++];
-        counter->scope_kind = scope_kind;
-        counter->owner = owner;
-        counter->event_size = event_name_size;
-        memcpy(counter->event, event_name, event_name_size);
-        counter->event[event_name_size] = '\0';
-        counter->count = 0u;
-    }
-    if (counter->count != UINT_MAX)
-        ++counter->count;
-    *out_count = counter->count;
     return VXML_OK;
+}
+
+static unsigned matching_occurrences(
+    vxml_cmeta_session_data *profile, cmeta_event_origin origin,
+    const vxml_cmeta_event_handler_row *row, vxml_cmeta_name_view event) {
+    const xml_string_view list = {row->event, row->event_size};
+    size_t cursor = 0u;
+    unsigned occurrences = 0u;
+    xml_string_view name = {0};
+    /* Omitted event and a dots-only token match every individual event. */
+    do {
+        if (row->event != NULL && !cmeta_namelist_next(list, &cursor, &name)) break;
+        name = cmeta_event_prefix(name);
+        if (name.size > event.size ||
+            (name.size != 0u &&
+             (memcmp(name.data, event.data, name.size) != 0 ||
+              (name.size < event.size && event.data[name.size] != '.'))))
+            continue;
+        const vxml_cmeta_event_counter *counter = find_event_counter(
+            profile, origin, event.data, name.size != 0u ? name.size : event.size);
+        if (counter != NULL && counter->dispatch_count > occurrences)
+            occurrences = counter->dispatch_count;
+    } while (row->event != NULL);
+    return occurrences;
 }
 
 static bool event_scope_owner(
@@ -10584,37 +10566,52 @@ static bool event_scope_owner(
     return false;
 }
 
-static const vxml_cmeta_event_handler_row *select_event_handler(
-    const vxml_cmeta_program_data *program,
-    vxml_cmeta_event_scope_kind scope_kind,
-    size_t owner,
-    const char *event_name, size_t event_name_size,
-    unsigned occurrence) {
+static unsigned event_origin_rank(cmeta_event_origin origin) {
+    return origin.kind == VXML_CMETA_EVENT_DOCUMENT ? 2u
+        : origin.kind == VXML_CMETA_EVENT_FORM ? 1u : 0u;
+}
+
+/* VoiceXML 2.0 section 5.2.4. Iterate from inner to outer in source
+ * order. Only a strictly greater eligible count can displace the first
+ * match. Evaluate each matching guard once, including overlapping lists. */
+static vxml_status select_event_handler(
+    vxml_cmeta_session_data *profile, const vxml_cmeta_program_data *program,
+    cmeta_event_origin origin, unsigned start_scope, vxml_cmeta_name_view event,
+    const vxml_cmeta_event_handler_row **selected) {
     const vxml_cmeta_event_handler_row *best = NULL;
-    size_t index;
-    if (program == NULL || event_name == NULL ||
-        event_name_size == 0u ||
-        (program->event_handler_count != 0u &&
-         program->event_handlers == NULL))
-        return NULL;
-    for (index = 0u; index < program->event_handler_count; ++index) {
-        const vxml_cmeta_event_handler_row *row =
-            &program->event_handlers[index];
-        if (row->scope_kind != scope_kind ||
-            row->owner != owner ||
-            row->event == NULL || row->event_size == 0u ||
-            row->count == 0u || row->count > occurrence ||
-            !event_prefix_match(
-                row->event, row->event_size,
-                event_name, event_name_size))
+    for (unsigned rank = start_scope; rank < 3u; ++rank) {
+        cmeta_event_origin scope = origin;
+        if (rank != event_origin_rank(origin) &&
+            !event_scope_owner(profile, program, rank, &scope.kind, &scope.owner))
             continue;
-        if (best == NULL ||
-            row->event_size > best->event_size ||
-            (row->event_size == best->event_size &&
-             row->count > best->count))
-            best = row;
+        for (size_t i = 0u; i < program->event_handler_count; ++i) {
+            const vxml_cmeta_event_handler_row *row = &program->event_handlers[i];
+            if (row->scope_kind != scope.kind || row->owner != scope.owner) continue;
+            const unsigned occurrences = matching_occurrences(profile, origin, row, event);
+            if (occurrences == 0u) continue;
+            if (row->condition != VXML_CMETA_NO_INDEX) {
+                size_t scopes[2] = {program->document_scope, program->document_scope};
+                const bool local = scope.kind != VXML_CMETA_EVENT_DOCUMENT;
+                if (local) {
+                    if (profile->active_form >= program->form_count)
+                        return VXML_INVALID_STRUCTURE;
+                    scopes[0] = program->forms[profile->active_form].scope;
+                }
+                bool accepted = false;
+                const vxml_status status = evaluate_condition(
+                    profile, program, true, row->condition, scopes, local ? 2u : 1u, &accepted);
+                if (status != VXML_OK) {
+                    *selected = row;
+                    return status;
+                }
+                if (!accepted) continue;
+            }
+            if (row->count <= occurrences && (best == NULL || row->count > best->count))
+                best = row;
+        }
     }
-    return best;
+    *selected = best;
+    return VXML_OK;
 }
 
 static vxml_status execute_event_handler(
@@ -10676,18 +10673,12 @@ static vxml_status execute_event_handler(
     profile->thrown_event = NULL;
     profile->thrown_event_size = 0u;
     profile->event_dispatch_active = true;
-    if (!transaction_begin(profile, program)) {
-        profile->event_dispatch_active = false;
-        exit_snapshot_destroy(&profile->pending_exit);
-        return VXML_ALLOCATION_FAILED;
-    }
     status = execute_action_range(
         profile, program, form, execution_scope,
         scopes, scope_count,
         handler->first_action, handler->action_end);
     profile->event_dispatch_active = false;
     if (status != VXML_OK) {
-        transaction_reset(profile, program);
         exit_snapshot_destroy(&profile->pending_exit);
         profile->throw_requested = false;
         profile->rethrow_requested = false;
@@ -10718,16 +10709,6 @@ static vxml_status execute_event_handler(
     return VXML_OK;
 }
 
-typedef struct cmeta_event_origin {
-    vxml_cmeta_event_scope_kind kind;
-    size_t owner;
-} cmeta_event_origin;
-
-static unsigned event_origin_rank(cmeta_event_origin origin) {
-    return origin.kind == VXML_CMETA_EVENT_DOCUMENT ? 2u
-        : origin.kind == VXML_CMETA_EVENT_FORM ? 1u : 0u;
-}
-
 static vxml_status dispatch_event_impl(
     vxml_session *session,
     const char *event_name,
@@ -10737,12 +10718,9 @@ static vxml_status dispatch_event_impl(
     vxml_session_impl *impl;
     vxml_cmeta_program_data const *program;
     vxml_cmeta_session_data *profile;
-    const char *current_event;
-    size_t current_event_size;
+    vxml_cmeta_name_view event = {event_name, event_name_size};
     size_t depth = 0u;
-    unsigned start_scope = origin != NULL ? event_origin_rank(*origin) : 0u;
     cmeta_event_origin current_origin = origin != NULL ? *origin : (cmeta_event_origin){0};
-    bool explicit_origin = origin != NULL;
 
     if (session == NULL || session->impl == NULL ||
         event_name == NULL || event_name_size == 0u ||
@@ -10781,89 +10759,66 @@ static vxml_status dispatch_event_impl(
     if (profile->max_event_dispatch_depth == 0u)
         return session_fail(impl, VXML_INVALID_CONTRACT);
 
-    current_event = event_name;
-    current_event_size = event_name_size;
+    if (origin == NULL) {
+        unsigned rank = 0u;
+        while (rank < 3u && !event_scope_owner(
+                   profile, program, rank, &current_origin.kind, &current_origin.owner))
+            ++rank;
+        if (rank == 3u) return session_fail(impl, VXML_INVALID_STRUCTURE);
+    }
+    unsigned start_scope = event_origin_rank(current_origin);
+    bool new_event = true;
     for (;;) {
-        unsigned scope_rank;
-        bool handled = false;
-        if (++depth > profile->max_event_dispatch_depth)
+        if (depth++ >= profile->max_event_dispatch_depth)
             return session_fail(impl, VXML_LIMIT_EXCEEDED);
-
-        for (scope_rank = start_scope; scope_rank < 3u; ++scope_rank) {
-            vxml_cmeta_event_scope_kind scope_kind;
-            size_t owner;
-            unsigned occurrence;
-            const vxml_cmeta_event_handler_row *handler;
-            vxml_status status;
-
-            if (explicit_origin && scope_rank == event_origin_rank(current_origin)) {
-                scope_kind = current_origin.kind;
-                owner = current_origin.owner;
-            } else if (!event_scope_owner(
-                    profile, program, scope_rank,
-                    &scope_kind, &owner))
-                continue;
-            status = event_counter_next(
-                profile, scope_kind, owner,
-                current_event, current_event_size,
-                &occurrence);
-            if (status != VXML_OK)
-                return session_fail(impl, status);
-            handler = select_event_handler(
-                program, scope_kind, owner,
-                current_event, current_event_size,
-                occurrence);
-            if (handler == NULL) continue;
-
-            status = execute_event_handler(
-                impl, program, profile, handler);
-            if (status != VXML_OK) {
-                if (profile->backend_failure_event.data == NULL)
-                    return session_fail(impl, status);
-                /* No recursive dispatch: a failing catch consumes the same depth
-                 * budget, after execute_event_handler has rolled its values back. */
-                current_event = profile->backend_failure_event.data;
-                current_event_size = profile->backend_failure_event.size;
-                current_origin = (cmeta_event_origin){handler->scope_kind, handler->owner};
-                profile->backend_failure_event = (vxml_cmeta_name_view){0};
-                explicit_origin = true;
-                start_scope = event_origin_rank(current_origin);
-                unhandled_status = status;
-                handled = true;
-                break;
-            }
-            handled = true;
-            if (impl->state != VXML_SESSION_RUNNING)
-                return VXML_OK;
-            if (profile->throw_requested) {
-                current_event = profile->thrown_event;
-                current_event_size = profile->thrown_event_size;
-                profile->throw_requested = false;
-                profile->thrown_event = NULL;
-                profile->thrown_event_size = 0u;
-                unhandled_status = VXML_SEMANTIC_ERROR;
-                if (explicit_origin) {
-                    current_origin = (cmeta_event_origin){handler->scope_kind, handler->owner};
-                    start_scope = event_origin_rank(current_origin);
-                } else start_scope = 0u;
-                break;
-            }
-            if (profile->rethrow_requested) {
-                profile->rethrow_requested = false;
-                start_scope = scope_rank + 1u;
-                break;
-            }
-            return VXML_OK;
+        if (new_event) {
+            const vxml_status counted = count_event(profile, current_origin, event);
+            if (counted != VXML_OK) return session_fail(impl, counted);
         }
 
-        if (handled && current_event != NULL &&
-            current_event_size != 0u &&
-            start_scope < 3u)
+        /* The guards and chosen body share a transaction. A failing guard
+         * cannot publish its staged assignments or enter another handler. */
+        if (!transaction_begin(profile, program))
+            return session_fail(impl, VXML_ALLOCATION_FAILED);
+        const vxml_cmeta_event_handler_row *handler = NULL;
+        vxml_status status = select_event_handler(
+            profile, program, current_origin, start_scope, event, &handler);
+        if (status == VXML_OK && handler == NULL) {
+            transaction_reset(profile, program);
+            return session_fail(impl, unhandled_status);
+        }
+        if (status == VXML_OK)
+            status = execute_event_handler(impl, program, profile, handler);
+        if (status != VXML_OK) {
+            transaction_reset(profile, program);
+            if (handler == NULL || profile->backend_failure_event.data == NULL)
+                return session_fail(impl, status);
+            event = profile->backend_failure_event;
+            profile->backend_failure_event = (vxml_cmeta_name_view){0};
+            /* A failed inherited handler restarts lookup at its declaring
+             * scope, but the visit and its occurrence counters are unchanged. */
+            start_scope = event_origin_rank(
+                (cmeta_event_origin){handler->scope_kind, handler->owner});
+            unhandled_status = status;
+        } else if (impl->state != VXML_SESSION_RUNNING) {
+            return VXML_OK;
+        } else if (profile->rethrow_requested) {
+            profile->rethrow_requested = false;
+            start_scope = event_origin_rank(
+                (cmeta_event_origin){handler->scope_kind, handler->owner}) + 1u;
+            if (start_scope >= 3u) return session_fail(impl, unhandled_status);
+            new_event = false;
             continue;
-        return session_fail(impl, unhandled_status);
+        } else if (profile->throw_requested) {
+            event = take_thrown_event(profile);
+            start_scope = event_origin_rank(current_origin);
+            unhandled_status = VXML_SEMANTIC_ERROR;
+        } else {
+            return VXML_OK;
+        }
+        new_event = true;
     }
 }
-
 
 static vxml_status cmeta_raise_event_impl(
     vxml_session *session, const char *event_name, size_t event_name_size,
@@ -10880,11 +10835,17 @@ static vxml_status recover_backend_failure(vxml_session_impl *impl, vxml_status 
         profile->backend_failure_scope, profile->backend_failure_owner};
     profile->backend_failure_event = (vxml_cmeta_name_view){0};
     if (event.data == NULL) return session_fail(impl, status);
+    return dispatch_runtime_event(impl, event, origin, status);
+}
+
+static vxml_status dispatch_runtime_event(
+    vxml_session_impl *impl, vxml_cmeta_name_view event,
+    cmeta_event_origin origin, vxml_status status) {
     vxml_session borrowed = {.impl = impl};
     const vxml_status dispatched = dispatch_event_impl(
         &borrowed, event.data, event.size, true, &origin, status);
     /* Public raise can reject admission without changing Session state. A
-     * runtime script failure cannot leave its aborted operation RUNNING. */
+     * runtime event cannot leave its aborted operation RUNNING. */
     return dispatched != VXML_OK && impl->state == VXML_SESSION_RUNNING
         ? session_fail(impl, status) : dispatched;
 }
@@ -11309,9 +11270,6 @@ vxml_status vxml_session_cmeta_record_run_ready(
     }
 
     transaction_commit(profile, program);
-    reset_owner_retry_counters(
-        profile, VXML_CMETA_EVENT_RECORD,
-        profile->active_record);
     {
         const bool retained =
             profile->committed_scopes[form->scope].view.bound != NULL &&
@@ -11595,9 +11553,6 @@ vxml_status vxml_session_cmeta_transfer_run_ready(
             return recover_backend_process(impl, status);
         }
         transaction_commit(profile, program);
-        reset_owner_retry_counters(
-            profile, VXML_CMETA_EVENT_TRANSFER,
-            transfer_index);
     } else {
         const bool completes_item =
             mailbox->kind ==

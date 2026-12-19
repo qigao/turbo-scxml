@@ -1180,6 +1180,32 @@ spec("VoiceXML CMeta program compiler") {
         }
     }
 
+    it("bounds decoded catch names individually and rejects malformed lists") {
+        static const struct { const char *event; vxml_status expected; } cases[] = {
+            {"a bbbb", VXML_OK}, {"a&#x20;bbbb.", VXML_OK},
+            {"", VXML_INVALID_STRUCTURE}, {" &#x9; ", VXML_INVALID_STRUCTURE},
+            {"a b..c", VXML_INVALID_STRUCTURE}, {"a bbbbb", VXML_LIMIT_EXCEEDED}};
+        vxml_cmeta_compile_options_v1 options = compile_options();
+        options.max_event_handlers = 4u;
+        options.max_event_name_bytes = 4u;
+        for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            char source[256];
+            vxml_program program = {0};
+            vxml_diagnostic diagnostic = {0};
+            const int written = snprintf(source, sizeof(source),
+                "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+                "<form><catch event='%s'/><block><exit/></block></form></vxml>", cases[i].event);
+            check_true(written > 0 && (size_t)written < sizeof(source));
+            check_equal(vxml_compile_cmeta(source, strlen(source), NULL, &options,
+                                           &program, &diagnostic), cases[i].expected);
+            if (cases[i].expected != VXML_OK) {
+                check_null(program.impl);
+                check_equal(diagnostic.status, cases[i].expected);
+            }
+            vxml_program_destroy(&program);
+        }
+    }
+
     it("rejects reprompt outside scoped Event handler content") {
         static const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' "
