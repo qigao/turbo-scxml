@@ -20,7 +20,7 @@ only the seven ordinary released SDK profiles.
   downstream SDK artifact or release gate. No instrumented dependency downloads
   or mixed-instrumentation TSan claims. Historical successful TSan runs remain
   evidence for their original snapshots only.
-- The [SDK lock](../../ci/sdk-lock.json) pins CNet 0.1.30 and CHttp 0.2.5. The CHttp release declares the same CNet version in its package metadata.
+- The [SDK lock](../../ci/sdk-lock.json) pins CNet 0.1.32 and CHttp 0.2.10. The CHttp release declares the same CNet version in its package metadata.
 - Full native language, W3C, static ACE Component, Host, CNet and HTTP tests; Android cross-build
   only. Additional Linux core run disables QuickJS/ACE Component/HTTP.
 - Native tests run through `slate test`. No installer, installed-consumer, CMake ABI probe,

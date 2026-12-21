@@ -185,10 +185,10 @@ Use a separate build directory for each SDK, compiler and preset combination.
 | Package | Version | Installed root |
 | --- | --- | --- |
 | SaltsBase | 0.1.17 | `SALTS_BASE_ROOT` |
-| CMeta | 0.1.16 | `CMETA_ROOT` |
-| SaltsUtils | 0.1.17 | `SALTS_UTILS_ROOT` |
-| SaltsCNet | 0.1.30 | `SALTS_CNET_ROOT` |
-| CHttp | 0.2.5 | `CHTTP_ROOT` |
+| CMeta | 0.1.19 | `CMETA_ROOT` |
+| SaltsUtils | 0.1.20 | `SALTS_UTILS_ROOT` |
+| SaltsCNet | 0.1.32 | `SALTS_CNET_ROOT` |
+| CHttp | 0.2.10 | `CHTTP_ROOT` |
 | vcpkg-cache | 0.1.9 | `VCPKG_INSTALLED_DIR` (MSVC uses `VCPKG_INSTALLED_DIR_MSVC`) |
 
 [The release lock](ci/sdk-lock.json) records upstream producer commits, archive digests
