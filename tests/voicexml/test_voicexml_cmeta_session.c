@@ -2688,6 +2688,79 @@ spec("VoiceXML CMeta aggregate owner progress") {
         check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
         check_equal(media.cancel_calls, (size_t)1u);
     }
+    it("isolates late speech and barge-in signals across exact menu retries") {
+        const char source[] =
+            "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"
+            "<catch event='noinput nomatch'><reprompt/></catch>"
+            "<catch event='support'><exit/></catch>"
+            "<menu accept='exact'>"
+            "<prompt bargein='true' bargeintype='speech' timeout='2s'><audio src='menu.wav'/></prompt>"
+            "<choice dtmf='1' event='nomatch'>Order status</choice>"
+            "<choice dtmf='2' event='support'>Technical support</choice></menu></vxml>";
+        vxml_cmeta_compile_options_v1 compile = menu_compile_options();
+        compile.max_menu_choice_bytes = 32u;
+        compile.max_prompts = 1u;
+        compile.max_prompt_bytes = 64u;
+        compile.max_prompt_segments = 1u;
+        const vxml_cmeta_collect_adapter_v3 collector = cmeta_collect_adapter(
+            VXML_CMETA_COLLECT_CAP_MENU_CHOICE | VXML_CMETA_COLLECT_CAP_MENU_SPEECH_EXACT |
+            VXML_CMETA_COLLECT_CAP_MENU_TIMEOUT);
+        const vxml_cmeta_prompt_media_adapter_v2 player =
+            cmeta_prompt_media_adapter(VXML_CMETA_PROMPT_MEDIA_CAP_AUDIO);
+        vxml_cmeta_session_options_v1 options =
+            event_session_options(&root, &collector, &collect);
+        attach_prompt_media(&options, &player, &media);
+        check_equal(vxml_compile_cmeta(source, sizeof(source) - 1u,
+            NULL, &compile, &program, NULL), VXML_OK);
+        check_equal(vxml_session_init_cmeta(&session, &program, &options), VXML_OK);
+        check_equal(vxml_session_start(&session), VXML_OK);
+
+        vxml_cmeta_prompt_barge_v3 speech = {
+            .abi_version = VXML_CMETA_PROMPT_BARGE_ABI_V3, .struct_size = sizeof(speech),
+            .signal_type = VXML_CMETA_PROMPT_BARGEIN_SPEECH};
+        vxml_cmeta_menu_completion_v1 final = {
+            .abi_version = VXML_CMETA_MENU_COMPLETION_ABI_V1, .struct_size = sizeof(final),
+            .choice_index = 1u};
+        for (unsigned attempt = 0; attempt < 3u; ++attempt) {
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+            check_true(media.active && collect.active);
+            check_equal(collect.timeout_us, UINT64_C(2000000));
+            check_equal(collect.menu_speech[1], "Technical support");
+            if (attempt) {
+                check_equal(vxml_session_cmeta_prompt_media_barge_in(&session, &speech),
+                    VXML_CMETA_PROMPT_BARGE_STALE);
+                check_equal(vxml_session_cmeta_menu_try_complete(&session, &final),
+                    VXML_CMETA_COLLECT_INGRESS_STALE);
+                check_true(media.active && collect.active);
+            }
+            speech.collect_generation = final.generation = collect.generation;
+            if (!attempt) {
+                const vxml_cmeta_prompt_media_completion_v3 played = {
+                    .abi_version = VXML_CMETA_PROMPT_MEDIA_COMPLETION_ABI_V3,
+                    .struct_size = sizeof(played), .generation = media.generation,
+                    .outcome = VXML_CMETA_PROMPT_MEDIA_OUTCOME_COMPLETED};
+                check_equal(vxml_session_cmeta_prompt_media_try_complete(&session, &played),
+                    VXML_CMETA_PROMPT_MEDIA_INGRESS_ACCEPTED);
+                media.active = false;
+                check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+                check_equal(vxml_session_cmeta_noinput(&session), VXML_OK);
+                continue;
+            }
+            check_equal(vxml_session_cmeta_prompt_media_barge_in(&session, &speech),
+                VXML_CMETA_PROMPT_BARGE_CANCELED);
+            check_false(media.active);
+            check_true(collect.active);
+            if (attempt == 1u) check_equal(vxml_session_cmeta_nomatch(&session), VXML_OK);
+        }
+        check_equal(collect.cancel_calls, (size_t)2u);
+        check_equal(media.cancel_calls, (size_t)2u);
+        check_equal(vxml_session_cmeta_menu_try_complete(&session, &final),
+            VXML_CMETA_COLLECT_INGRESS_ACCEPTED);
+        collect.active = false;
+        check_equal(vxml_session_cmeta_run_ready(&session, &progressed), VXML_OK);
+        check_equal(vxml_session_get_state(&session), VXML_SESSION_EXITED);
+    }
     it("commits initial multi-slot recognition through the aggregate driver") {
         const char source[] =
             "<vxml xmlns='http://www.w3.org/2001/vxml' version='2.1' datamodel='cmeta'>"

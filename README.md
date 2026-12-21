@@ -410,6 +410,19 @@ SDKs, not standalone runtime bundles. They require the matching external SDK
 family. A release bundle is assembled only after the entire CI matrix passes;
 the manifest and SHA256SUMS bind its seven archives to the producer run.
 
+### Migration from 0.1.2 to 0.2.0
+
+Rebuild applications and providers together. This release changes the native ABI.
+
+- Use the [VoiceXML V3 Collect adapter and menu request](docs/specs/voicexml-menu-collect.md#migrating-to-v3)
+  and [V2 initial request](docs/specs/voicexml-initial-prompts.md#input-timing)
+  to preserve prompt timeouts. Review overlapping event handlers for the new
+  count, scope and document order rules.
+- Initialize SCXML QuickJS sessions with `scxml_quickjs_session_options_v2`.
+  Authorize external data independently of scripts. Keep XML DOM access
+  disabled unless the provider grants read access. See the
+  [data resource migration guide](docs/specs/scxml-remaining-conformance-design.md#quickjs-data-resources).
+
 ### Migration from 0.1.1 to 0.1.2
 
 Build with Slate 0.1.26 and replace downstream CMake package imports with the
@@ -435,9 +448,7 @@ matching static SDK family and its included dependency lock.
 - Use `vxml_session_submit_v4`, `vxml_session_navigation_request` and
   `vxml_dialog_manager_init_v4`. Migrate old submit/navigation projections
   and manager configurations directly.
-- Rebuild SCXML QuickJS sessions with V2 options and provide separate data
-  authorization for documents that use `<data src>`.
-- Use the VoiceXML V3 Collect adapter with V3 menu and V2 initial requests,
+- Use the VoiceXML V2 Collect adapter,
   the V2 PromptMedia adapter and V3 completion/progress records.
 - Rebuild CCXML callers against the current exact datamodel and telephony
   adapter contracts.
@@ -462,7 +473,7 @@ overwritten; any failed draft upload requires explicit maintainer cleanup.
 No release is triggered by pull requests or ordinary pushes.
 
 ```sh
-gh workflow run release-sdk.yml --ref main -f version=0.1.2 -f producer_run="$PRODUCER_RUN" -f publish=false
+gh workflow run release-sdk.yml --ref main -f version=0.2.0 -f producer_run="$PRODUCER_RUN" -f publish=false
 ```
 
 Set `PRODUCER_RUN` to the successful **main push** Native SDK CI run ID
